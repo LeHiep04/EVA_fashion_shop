@@ -22,7 +22,16 @@ app.use(
   "/uploads",
   express.static(path.resolve(__dirname, "../uploads"))
 );
-app.use(cors());
+const allowedOrigins = [
+  "http://localhost:5173",
+  "https://eva-fashion-shop.vercel.app",
+];
+
+app.use(
+  cors({
+    origin: allowedOrigins,
+  })
+);
 app.use(express.json({ limit: "1mb" }));
 
 app.get("/", (req, res) => {
