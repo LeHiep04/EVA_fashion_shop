@@ -39,16 +39,29 @@ export async function getProducts(req, res) {
 }
 
 // Lấy chi tiết sản phẩm kèm biến thể
+
 export async function getProductById(req, res) {
   try {
     const { id } = req.params;
 
+    // Lấy thông tin sản phẩm và ảnh đại diện
     const [products] = await db.query(
       `
-        SELECT *
-        FROM san_pham
-        WHERE ma_sp = ?
-          AND trang_thai <> 'HIDDEN'
+        SELECT
+          sp.*,
+          (
+            SELECT ha.url_anh
+            FROM hinh_anh_san_pham ha
+            WHERE ha.ma_sp = sp.ma_sp
+            ORDER BY
+              ha.la_anh_chinh DESC,
+              ha.thu_tu ASC,
+              ha.ma_anh ASC
+            LIMIT 1
+          ) AS hinh_anh
+        FROM san_pham sp
+        WHERE sp.ma_sp = ?
+          AND sp.trang_thai <> 'HIDDEN'
       `,
       [id]
     );
@@ -62,6 +75,7 @@ export async function getProductById(req, res) {
 
     const product = products[0];
 
+    // Lấy các biến thể của sản phẩm
     const [variants] = await db.query(
       `
         SELECT
@@ -88,7 +102,7 @@ export async function getProductById(req, res) {
       [id]
     );
 
-    res.json({
+    return res.json({
       success: true,
       data: {
         ...product,
@@ -98,13 +112,14 @@ export async function getProductById(req, res) {
   } catch (error) {
     console.error("Get product detail error:", error);
 
-    res.status(500).json({
+    return res.status(500).json({
       success: false,
       message: "Không thể tải chi tiết sản phẩm.",
       detail: error.message,
     });
   }
 }
+
 // Lấy dữ liệu danh mục cho form quản lý sản phẩm
 export async function getProductOptions(req, res) {
   try {
