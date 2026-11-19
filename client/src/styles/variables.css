@@ -1,0 +1,27 @@
+
+:root {
+  /* Brand */
+  --eva-navy: #202a3d;
+  --eva-pink: #e9bfc3;
+  --eva-pink-dark: #c58c95;
+  --eva-cream: #f8f5f0;
+  --eva-white: #ffffff;
+
+  /* Text */
+  --eva-text: #252525;
+  --eva-muted: #777777;
+  --eva-border: #eae7e2;
+
+  /* Typography */
+  --eva-heading-font: "Playfair Display", serif;
+  --eva-body-font: "DM Sans", sans-serif;
+
+  /* Layout */
+  --eva-container: 1240px;
+  --eva-header-height: 88px;
+
+  /* Effects */
+  --eva-radius: 4px;
+  --eva-shadow: 0 8px 30px rgba(32, 42, 61, 0.08);
+  --eva-transition: 0.25s ease;
+}

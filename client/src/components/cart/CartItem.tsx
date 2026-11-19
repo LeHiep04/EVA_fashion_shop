@@ -1,0 +1,114 @@
+
+import { Link } from "react-router-dom";
+import { Minus, Plus, Trash2 } from "lucide-react";
+
+import type { CartItem as CartItemData } from "../../contexts/cart-context";
+import {
+  formatPrice,
+  getProductImage,
+} from "../../services/productService";
+
+interface CartItemProps {
+  item: CartItemData;
+  onUpdateQuantity: (variantId: number, quantity: number) => void;
+  onRemove: (variantId: number) => void;
+}
+
+function CartItem({
+  item,
+  onUpdateQuantity,
+  onRemove,
+}: CartItemProps) {
+  const { product, variant, quantity } = item;
+
+  const price = Number(
+    variant.gia_rieng ??
+    product.gia_khuyen_mai ??
+    product.gia
+  );
+
+  return (
+    <article className="cart-item">
+      <Link
+        to={`/products/${product.ma_sp}`}
+        className="cart-item-image-link"
+      >
+        <img
+          src={getProductImage(product)}
+          alt={product.ten_sp}
+          className="cart-item-image"
+        />
+      </Link>
+
+      <div className="cart-item-info">
+        <span className="cart-item-label">EVA COLLECTION</span>
+
+        <Link
+          to={`/products/${product.ma_sp}`}
+          className="cart-item-name"
+        >
+          {product.ten_sp}
+        </Link>
+
+        <div className="cart-variant-info">
+          <span>Size: {variant.ten_size}</span>
+          <span>Màu: {variant.ten_mau}</span>
+        </div>
+
+        <p className="cart-item-price">
+          {formatPrice(price)}
+        </p>
+
+        <div className="cart-quantity">
+          <button
+            type="button"
+            onClick={() =>
+              onUpdateQuantity(
+                variant.ma_bien_the,
+                quantity - 1
+              )
+            }
+            disabled={quantity <= 1}
+            aria-label="Giảm số lượng"
+          >
+            <Minus size={14} />
+          </button>
+
+          <span>{quantity}</span>
+
+          <button
+            type="button"
+            onClick={() =>
+              onUpdateQuantity(
+                variant.ma_bien_the,
+                quantity + 1
+              )
+            }
+            disabled={quantity >= variant.so_luong_ton}
+            aria-label="Tăng số lượng"
+          >
+            <Plus size={14} />
+          </button>
+        </div>
+      </div>
+
+      <div className="cart-item-actions">
+        <strong>
+          {formatPrice(price * quantity)}
+        </strong>
+
+        <button
+          type="button"
+          className="cart-remove-button"
+          onClick={() => onRemove(variant.ma_bien_the)}
+          aria-label={`Xóa ${product.ten_sp} khỏi giỏ hàng`}
+          title="Xóa sản phẩm"
+        >
+          <Trash2 size={17} />
+        </button>
+      </div>
+    </article>
+  );
+}
+
+export default CartItem;

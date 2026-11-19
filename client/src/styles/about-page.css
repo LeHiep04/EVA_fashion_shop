@@ -1,0 +1,282 @@
+@import url('https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700;800&display=swap');
+.about-page {
+  color: #292727;
+  font-family: "Be Vietnam Pro", sans-serif;
+}
+
+/* HERO */
+
+.about-hero {
+  display: grid;
+  grid-template-columns: 1.1fr 0.9fr;
+  min-height: 620px;
+  background: #f6f2ed;
+}
+
+.about-hero-image {
+  min-height: 620px;
+  overflow: hidden;
+}
+
+.about-hero-image img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.about-hero-content {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  padding: 70px 9%;
+}
+
+.about-eyebrow {
+  color: #a17b70;
+  font-size: 11px;
+  letter-spacing: 1.5px;
+  font-weight: 600;
+  margin-bottom: 22px;
+}
+
+.about-hero h1 {
+  font-family: Georgia, "Times New Roman", serif;
+  font-size: clamp(35px, 4vw, 55px);
+  font-weight: 400;
+  line-height: 1.3;
+  margin: 0;
+}
+
+.about-hero h1 em {
+  color: #a17b70;
+}
+
+.about-hero-content > p {
+  color: #77716c;
+  font-size: 14px;
+  line-height: 1.9;
+  margin: 25px 0 30px;
+  max-width: 450px;
+}
+
+.about-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  width: fit-content;
+  background: #292727;
+  color: #fff;
+  text-decoration: none;
+  padding: 15px 24px;
+  font-size: 13px;
+  transition: 0.25s;
+}
+
+.about-button:hover {
+  background: #a17b70;
+}
+
+/* STORY */
+
+.about-story {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8%;
+  align-items: center;
+  padding: 100px 10%;
+}
+
+.about-story-image {
+  aspect-ratio: 4 / 5;
+  overflow: hidden;
+}
+
+.about-story-image img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.about-story-content h2 {
+  font-family: "Be Vietnam Pro", sans-serif;
+  font-weight: 400;
+  font-size: clamp(30px, 3vw, 42px);
+  line-height: 1.35;
+  margin: 0 0 25px;
+}
+
+.about-story-content p {
+  color: #77716c;
+  font-size: 14px;
+  line-height: 2;
+  margin-bottom: 18px;
+}
+
+/* VALUES */
+
+.about-values {
+  background: #f6f2ed;
+  padding: 85px 8%;
+}
+
+.about-section-heading {
+  text-align: center;
+  margin-bottom: 55px;
+}
+
+.about-section-heading h2 {
+  font-family: "Be Vietnam Pro", sans-serif;
+  font-size: clamp(30px, 3vw, 42px);
+  font-weight: 400;
+  margin: 0;
+}
+
+.about-values-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 30px;
+}
+
+.about-value-card {
+  text-align: center;
+  padding: 35px 25px;
+  background: #fff;
+}
+
+.about-value-icon {
+  color: #a17b70;
+  margin-bottom: 20px;
+}
+
+.about-value-card h3 {
+  font-family: "Be Vietnam Pro", sans-serif;
+  font-weight: 400;
+  font-size: 23px;
+  margin: 0 0 15px;
+}
+
+.about-value-card p {
+  color: #77716c;
+  font-size: 13px;
+  line-height: 1.9;
+}
+
+/* STATEMENT */
+
+.about-statement {
+  text-align: center;
+  padding: 90px 20px;
+}
+
+.about-statement h2 {
+  font-family: Georgia, "Times New Roman", serif;
+  font-size: clamp(40px, 5vw, 65px);
+  font-weight: 400;
+  line-height: 1.25;
+  margin: 0;
+  color: #a17b70;
+}
+
+.about-statement p {
+  color: #77716c;
+  font-size: 14px;
+  margin: 20px 0 30px;
+}
+
+.about-statement .about-button {
+  margin: auto;
+}
+
+/* RESPONSIVE */
+
+@media (max-width: 900px) {
+  .about-hero {
+    grid-template-columns: 1fr 1fr;
+    min-height: auto;
+  }
+
+  .about-hero-image {
+    min-height: 500px;
+  }
+
+  .about-hero-content {
+    padding: 45px 7%;
+  }
+
+  .about-story {
+    padding: 70px 7%;
+    gap: 5%;
+  }
+
+  .about-values {
+    padding: 70px 5%;
+  }
+
+  .about-values-grid {
+    gap: 15px;
+  }
+
+  .about-value-card {
+    padding: 25px 15px;
+  }
+}
+
+@media (max-width: 600px) {
+  .about-hero {
+    grid-template-columns: 1fr;
+  }
+
+  .about-hero-image {
+    min-height: 420px;
+  }
+
+  .about-hero-content {
+    padding: 50px 25px;
+  }
+
+  .about-story {
+    grid-template-columns: 1fr;
+    gap: 35px;
+    padding: 60px 25px;
+  }
+
+  .about-story-image {
+    aspect-ratio: 4 / 5;
+  }
+
+  .about-values-grid {
+    grid-template-columns: 1fr;
+    gap: 20px;
+  }
+
+  .about-values {
+    padding: 60px 25px;
+  }
+
+  .about-value-card {
+    padding: 30px 25px;
+  }
+
+  .about-statement {
+    padding: 65px 20px;
+  }
+}
+/* Fix Vietnamese typography */
+.styles-page,
+.about-page {
+  letter-spacing: normal;
+  word-spacing: normal;
+  font-kerning: normal;
+  text-rendering: optimizeLegibility;
+}
+
+.styles-page h1,
+.styles-page h2,
+.styles-page h3,
+.about-page h1,
+.about-page h2,
+.about-page h3,
+.styles-page p,
+.about-page p {
+  letter-spacing: normal;
+}

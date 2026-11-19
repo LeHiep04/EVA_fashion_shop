@@ -1,0 +1,27 @@
+# Dependencies
+node_modules/
+**/node_modules/
+
+# Build
+dist/
+**/dist/
+
+# Environment & secrets
+.env
+.env.*
+!.env.example
+
+# Uploads
+uploads/
+**/uploads/
+
+# Logs
+*.log
+
+# Local files
+.postman/
+backup/
+postman/
+server.backup.js
+client_structure.txt
+test-db.js

@@ -1,0 +1,262 @@
+
+import { useEffect, useState } from "react";
+import { Link, useParams } from "react-router-dom";
+import { ArrowLeft, MapPin, Package, CreditCard } from "lucide-react";
+
+import {
+  getMyOrderById,
+  type OrderDetail as OrderDetailType,
+} from "../services/orderService";
+
+import { formatPrice } from "../services/productService";
+
+import "../styles/order-detail.css";
+
+const statusLabels: Record<string, string> = {
+  PENDING: "Chờ xác nhận",
+  CONFIRMED: "Đã xác nhận",
+  PACKING: "Đang đóng gói",
+  SHIPPING: "Đang giao hàng",
+  COMPLETED: "Đã hoàn thành",
+  CANCELLED: "Đã hủy",
+};
+
+const statusSteps = [
+  { key: "PENDING", label: "Chờ xác nhận" },
+  { key: "CONFIRMED", label: "Đã xác nhận" },
+  { key: "PACKING", label: "Đang đóng gói" },
+  { key: "SHIPPING", label: "Đang giao hàng" },
+  { key: "COMPLETED", label: "Hoàn thành" },
+];
+
+function OrderDetail() {
+  const { id } = useParams<{ id: string }>();
+
+  const [order, setOrder] = useState<OrderDetailType | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    let cancelled = false;
+
+    const fetchOrder = async () => {
+      try {
+        const data = await getMyOrderById(Number(id));
+
+        if (!cancelled) {
+          setOrder(data);
+        }
+      } catch (err) {
+        if (!cancelled) {
+          setError(
+            err instanceof Error
+              ? err.message
+              : "Không thể tải chi tiết đơn hàng."
+          );
+        }
+      } finally {
+        if (!cancelled) {
+          setLoading(false);
+        }
+      }
+    };
+
+    if (!id || !Number.isSafeInteger(Number(id)) || Number(id) <= 0) {
+    void Promise.resolve().then(() => {
+        if (!cancelled) {
+        setError("Mã đơn hàng không hợp lệ.");
+        setLoading(false);
+        }
+    });
+    } else {
+    void fetchOrder();
+    }
+
+    return () => {
+      cancelled = true;
+    };
+  }, [id]);
+
+  const formatDate = (date: string) =>
+    new Date(date).toLocaleString("vi-VN");
+
+  if (loading) {
+    return (
+      <main className="order-detail-page">
+        <div className="order-detail-message">Đang tải chi tiết đơn hàng...</div>
+      </main>
+    );
+  }
+
+  if (error || !order) {
+    return (
+      <main className="order-detail-page">
+        <div className="order-detail-message error">
+          {error || "Không tìm thấy đơn hàng."}
+          <Link to="/orders">Quay lại đơn hàng</Link>
+        </div>
+      </main>
+    );
+  }
+
+  const currentStep = statusSteps.findIndex(
+    (step) => step.key === order.trang_thai
+  );
+
+  return (
+    <main className="order-detail-page">
+      <div className="order-detail-container">
+        <div className="order-detail-breadcrumb">
+          <Link to="/">Trang chủ</Link>
+          <span>/</span>
+          <Link to="/orders">Đơn hàng của tôi</Link>
+          <span>/</span>
+          <span>Chi tiết đơn hàng</span>
+        </div>
+
+        <header className="order-detail-heading">
+          <Link to="/orders" className="order-detail-back">
+            <ArrowLeft size={16} />
+            Quay lại đơn hàng
+          </Link>
+
+          <span>ORDER DETAILS</span>
+          <h1>Đơn hàng #{order.ma_dh}<span>.</span></h1>
+          <p>Đặt hàng lúc {formatDate(order.ngay_dat)}</p>
+        </header>
+
+        <section className="order-detail-card">
+          <div className="order-detail-card-heading">
+            <Package size={20} />
+            <h2>Trạng thái đơn hàng</h2>
+          </div>
+
+          {order.trang_thai === "CANCELLED" ? (
+            <div className="order-cancelled">
+              Đơn hàng đã bị hủy.
+            </div>
+          ) : (
+            <div className="order-timeline">
+              {statusSteps.map((step, index) => (
+                <div
+                  className={`order-timeline-step ${
+                    index <= currentStep ? "active" : ""
+                  }`}
+                  key={step.key}
+                >
+                  <span className="order-timeline-dot" />
+                  <span>{step.label}</span>
+                </div>
+              ))}
+            </div>
+          )}
+
+          <p className="order-current-status">
+            Trạng thái hiện tại:{" "}
+            <strong>
+              {statusLabels[order.trang_thai] || order.trang_thai}
+            </strong>
+          </p>
+        </section>
+
+        <div className="order-detail-grid">
+          <div className="order-detail-main">
+            <section className="order-detail-card">
+              <div className="order-detail-card-heading">
+                <Package size={20} />
+                <h2>Sản phẩm đã đặt</h2>
+              </div>
+
+              <div className="order-items">
+                {order.chi_tiet.map((item) => (
+                  <div className="order-item" key={item.ma_bien_the}>
+                    <div className="order-item-info">
+                      <strong>{item.ten_san_pham}</strong>
+                      <span>SKU: {item.sku}</span>
+                      <span>
+                        Màu: {item.ten_mau} · Size: {item.ten_size}
+                      </span>
+                      <span>Số lượng: {item.so_luong}</span>
+                    </div>
+
+                    <strong>{formatPrice(Number(item.thanh_tien))}</strong>
+                  </div>
+                ))}
+              </div>
+            </section>
+
+            <section className="order-detail-card">
+              <div className="order-detail-card-heading">
+                <MapPin size={20} />
+                <h2>Thông tin giao hàng</h2>
+              </div>
+
+              <div className="order-shipping-info">
+                <strong>{order.nguoi_nhan}</strong>
+                <span>{order.sdt_nguoi_nhan}</span>
+                <p>
+                  {order.dia_chi_chi_tiet}, {order.phuong_xa},{" "}
+                  {order.quan_huyen}, {order.tinh_thanh}
+                </p>
+              </div>
+            </section>
+          </div>
+
+          <aside className="order-detail-sidebar">
+            <section className="order-detail-card">
+              <div className="order-detail-card-heading">
+                <CreditCard size={20} />
+                <h2>Thanh toán</h2>
+              </div>
+
+              <div className="order-payment-row">
+                <span>Phương thức</span>
+                <strong>
+                  {order.phuong_thuc === "COD"
+                    ? "Thanh toán khi nhận hàng"
+                    : order.phuong_thuc || "Chưa xác định"}
+                </strong>
+              </div>
+
+              <div className="order-payment-row">
+                <span>Trạng thái</span>
+                <strong>
+                  {order.trang_thai_thanh_toan || "Chưa xác định"}
+                </strong>
+              </div>
+
+              <div className="order-payment-row">
+                <span>Tạm tính</span>
+                <strong>{formatPrice(Number(order.tam_tinh))}</strong>
+              </div>
+
+              <div className="order-payment-row">
+                <span>Giảm giá</span>
+                <strong>-{formatPrice(Number(order.tien_giam))}</strong>
+              </div>
+
+              <div className="order-payment-row">
+                <span>Phí vận chuyển</span>
+                <strong>{formatPrice(Number(order.phi_van_chuyen))}</strong>
+              </div>
+
+              <div className="order-payment-total">
+                <span>Tổng thanh toán</span>
+                <strong>{formatPrice(Number(order.tong_tien))}</strong>
+              </div>
+            </section>
+
+            {order.ghi_chu && (
+              <section className="order-detail-card">
+                <h2>Ghi chú đơn hàng</h2>
+                <p>{order.ghi_chu}</p>
+              </section>
+            )}
+          </aside>
+        </div>
+      </div>
+    </main>
+  );
+}
+
+export default OrderDetail;

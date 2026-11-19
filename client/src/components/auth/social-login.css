@@ -1,0 +1,40 @@
+.social-login {
+  margin-top: 24px;
+}
+
+.social-divider {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  margin-bottom: 22px;
+  color: #888;
+  font-size: 13px;
+}
+
+.social-divider::before,
+.social-divider::after {
+  content: "";
+  flex: 1;
+  height: 1px;
+  background: #e5e5e5;
+}
+
+.social-google-button {
+  display: flex;
+  justify-content: center;
+  min-height: 44px;
+}
+
+.social-error {
+  margin-top: 12px;
+  color: #c62828;
+  text-align: center;
+  font-size: 13px;
+}
+
+.social-loading {
+  margin-top: 12px;
+  color: #666;
+  text-align: center;
+  font-size: 13px;
+}

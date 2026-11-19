@@ -1,0 +1,397 @@
+
+import db from "../config/database.js";
+
+const ORDER_STATUSES = [
+  "PENDING",
+  "CONFIRMED",
+  "PACKING",
+  "SHIPPING",
+  "COMPLETED",
+  "CANCELLED",
+];
+
+// Lấy danh sách đơn hàng
+export const getOrders = async (req, res, next) => {
+  try {
+    const {
+      keyword = "",
+      status = "ALL",
+    } = req.query;
+
+    let sql = `
+      SELECT
+        dh.ma_dh,
+        dh.ma_kh,
+        kh.ho_ten,
+        kh.so_dien_thoai,
+        dh.ngay_dat,
+        dh.tam_tinh,
+        dh.tien_giam,
+        dh.phi_van_chuyen,
+        dh.tong_tien,
+        dh.trang_thai,
+        dh.ghi_chu,
+        dc.nguoi_nhan,
+        dc.so_dien_thoai AS sdt_nguoi_nhan,
+        dc.dia_chi_chi_tiet,
+        dc.phuong_xa,
+        dc.quan_huyen,
+        dc.tinh_thanh,
+        tt.phuong_thuc,
+        tt.trang_thai AS trang_thai_thanh_toan,
+        (
+          SELECT COUNT(*)
+          FROM chi_tiet_don_hang ct
+          WHERE ct.ma_dh = dh.ma_dh
+        ) AS so_loai_san_pham
+      FROM don_hang dh
+      INNER JOIN khach_hang kh ON dh.ma_kh = kh.ma_kh
+      LEFT JOIN dia_chi dc ON dh.ma_dia_chi = dc.ma_dia_chi
+      LEFT JOIN thanh_toan tt ON dh.ma_dh = tt.ma_dh
+      WHERE (
+        CAST(dh.ma_dh AS CHAR) LIKE ?
+        OR kh.ho_ten LIKE ?
+        OR kh.so_dien_thoai LIKE ?
+      )
+    `;
+
+    const search = `%${keyword}%`;
+    const params = [search, search, search];
+
+    if (status !== "ALL") {
+      if (!ORDER_STATUSES.includes(status)) {
+        return res.status(400).json({
+          success: false,
+          message: "Trạng thái đơn hàng không hợp lệ",
+        });
+      }
+
+      sql += " AND dh.trang_thai = ?";
+      params.push(status);
+    }
+
+    sql += " ORDER BY dh.ngay_dat DESC";
+
+    const [rows] = await db.query(sql, params);
+
+    res.json({
+      success: true,
+      data: rows,
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+// Xem chi tiết đơn hàng
+export const getOrderById = async (req, res, next) => {
+  try {
+    const { id } = req.params;
+
+    const [orders] = await db.query(
+      `
+        SELECT
+          dh.*,
+          kh.ho_ten,
+          kh.so_dien_thoai,
+          (
+          SELECT COUNT(*)
+          FROM chi_tiet_don_hang ct
+          WHERE ct.ma_dh = dh.ma_dh
+          ) AS so_loai_san_pham,
+          dc.nguoi_nhan,
+          dc.so_dien_thoai AS sdt_nguoi_nhan,
+          dc.dia_chi_chi_tiet,
+          dc.phuong_xa,
+          dc.quan_huyen,
+          dc.tinh_thanh,
+          tt.phuong_thuc,
+          tt.ma_giao_dich,
+          tt.so_tien,
+          tt.trang_thai AS trang_thai_thanh_toan,
+          tt.thoi_gian AS thoi_gian_thanh_toan
+        FROM don_hang dh
+        INNER JOIN khach_hang kh ON dh.ma_kh = kh.ma_kh
+        LEFT JOIN dia_chi dc ON dh.ma_dia_chi = dc.ma_dia_chi
+        LEFT JOIN thanh_toan tt ON dh.ma_dh = tt.ma_dh
+        WHERE dh.ma_dh = ?
+      `,
+      
+      [id]
+    );
+
+    if (orders.length === 0) {
+      return res.status(404).json({
+        success: false,
+        message: "Không tìm thấy đơn hàng",
+      });
+    }
+
+    const [details] = await db.query(
+      `
+        SELECT
+          ct.ma_bien_the,
+          ct.ten_san_pham,
+          ct.sku,
+          ct.don_gia,
+          ct.so_luong,
+          ct.thanh_tien,
+          ms.ten_mau,
+          ks.ten_size
+        FROM chi_tiet_don_hang ct
+        INNER JOIN bien_the_san_pham bt
+          ON ct.ma_bien_the = bt.ma_bien_the
+        INNER JOIN mau_sac ms ON bt.ma_mau = ms.ma_mau
+        INNER JOIN kich_thuoc ks ON bt.ma_size = ks.ma_size
+        WHERE ct.ma_dh = ?
+      `,
+      [id]
+    );
+
+    res.json({
+      success: true,
+      data: {
+        ...orders[0],
+        chi_tiet: details,
+      },
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+// Thống kê đơn hàng
+export const getOrderStats = async (req, res, next) => {
+  try {
+    const [rows] = await db.query(`
+      SELECT
+        COUNT(*) AS tong_don,
+        COALESCE(SUM(CASE WHEN trang_thai = 'PENDING' THEN 1 ELSE 0 END), 0) AS cho_xac_nhan,
+        COALESCE(SUM(CASE WHEN trang_thai = 'CONFIRMED' THEN 1 ELSE 0 END), 0) AS da_xac_nhan,
+        COALESCE(SUM(CASE WHEN trang_thai = 'PACKING' THEN 1 ELSE 0 END), 0) AS dang_dong_goi,
+        COALESCE(SUM(CASE WHEN trang_thai = 'SHIPPING' THEN 1 ELSE 0 END), 0) AS dang_giao,
+        COALESCE(SUM(CASE WHEN trang_thai = 'COMPLETED' THEN 1 ELSE 0 END), 0) AS hoan_thanh,
+        COALESCE(SUM(CASE WHEN trang_thai = 'CANCELLED' THEN 1 ELSE 0 END), 0) AS da_huy
+      FROM don_hang
+    `);
+
+    res.json({
+      success: true,
+      data: rows[0],
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+// Cập nhật trạng thái đơn hàng
+export const updateOrderStatus = async (req, res, next) => {
+  try {
+    const id = Number(req.params.id);
+    const { trang_thai } = req.body;
+
+    if (!Number.isSafeInteger(id) || id <= 0) {
+      return res.status(400).json({
+        success: false,
+        message: "Mã đơn hàng không hợp lệ.",
+      });
+    }
+
+    if (!ORDER_STATUSES.includes(trang_thai)) {
+      return res.status(400).json({
+        success: false,
+        message: "Trạng thái đơn hàng không hợp lệ.",
+      });
+    }
+
+    const [orders] = await db.query(
+      `SELECT trang_thai FROM don_hang WHERE ma_dh = ?`,
+      [id]
+    );
+
+    if (orders.length === 0) {
+      return res.status(404).json({
+        success: false,
+        message: "Không tìm thấy đơn hàng.",
+      });
+    }
+
+    const currentStatus = orders[0].trang_thai;
+
+    if (currentStatus === trang_thai) {
+      return res.json({
+        success: true,
+        message: "Trạng thái đơn hàng không thay đổi.",
+      });
+    }
+
+    const allowedTransitions = {
+      PENDING: ["CONFIRMED", "CANCELLED"],
+      CONFIRMED: ["PACKING", "CANCELLED"],
+      PACKING: ["SHIPPING", "CANCELLED"],
+      SHIPPING: ["COMPLETED"],
+      COMPLETED: [],
+      CANCELLED: [],
+    };
+
+    if (!allowedTransitions[currentStatus]?.includes(trang_thai)) {
+      return res.status(400).json({
+        success: false,
+        message: `Không thể chuyển đơn hàng từ ${currentStatus} sang ${trang_thai}.`,
+      });
+    }
+
+    const [result] = await db.query(
+      `UPDATE don_hang
+       SET trang_thai = ?
+       WHERE ma_dh = ? AND trang_thai = ?`,
+      [trang_thai, id, currentStatus]
+    );
+
+    if (result.affectedRows === 0) {
+      return res.status(409).json({
+        success: false,
+        message: "Đơn hàng đã được cập nhật bởi thao tác khác. Vui lòng tải lại.",
+      });
+    }
+
+    res.json({
+      success: true,
+      message: "Cập nhật trạng thái đơn hàng thành công.",
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+// Lấy danh sách đơn hàng của khách hàng đang đăng nhập
+export const getMyOrders = async (req, res, next) => {
+  try {
+    const ma_tk = req.user.ma_tk;
+
+    const [rows] = await db.query(
+      `
+        SELECT
+          dh.ma_dh,
+          dh.ngay_dat,
+          dh.tam_tinh,
+          dh.tien_giam,
+          dh.phi_van_chuyen,
+          dh.tong_tien,
+          dh.trang_thai,
+          tt.phuong_thuc,
+          tt.trang_thai AS trang_thai_thanh_toan,
+          (
+            SELECT COUNT(*)
+            FROM chi_tiet_don_hang ct
+            WHERE ct.ma_dh = dh.ma_dh
+          ) AS so_loai_san_pham,
+          (
+            SELECT COALESCE(SUM(ct.so_luong), 0)
+            FROM chi_tiet_don_hang ct
+            WHERE ct.ma_dh = dh.ma_dh
+          ) AS tong_so_luong
+        FROM don_hang dh
+        INNER JOIN khach_hang kh
+          ON dh.ma_kh = kh.ma_kh
+        LEFT JOIN thanh_toan tt
+          ON dh.ma_dh = tt.ma_dh
+        WHERE kh.ma_tk = ?
+        ORDER BY dh.ngay_dat DESC
+      `,
+      [ma_tk]
+    );
+
+    res.json({
+      success: true,
+      data: rows,
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+// Khách hàng xem chi tiết đơn hàng của chính mình
+export const getMyOrderById = async (req, res, next) => {
+  try {
+    const id = Number(req.params.id);
+    const ma_tk = req.user.ma_tk;
+
+    if (!Number.isSafeInteger(id) || id <= 0) {
+      return res.status(400).json({
+        success: false,
+        message: "Mã đơn hàng không hợp lệ.",
+      });
+    }
+
+    const [orders] = await db.query(
+      `
+        SELECT
+          dh.*,
+          kh.ho_ten,
+          kh.so_dien_thoai,
+          dc.nguoi_nhan,
+          dc.so_dien_thoai AS sdt_nguoi_nhan,
+          dc.dia_chi_chi_tiet,
+          dc.phuong_xa,
+          dc.quan_huyen,
+          dc.tinh_thanh,
+          tt.phuong_thuc,
+          tt.ma_giao_dich,
+          tt.so_tien,
+          tt.trang_thai AS trang_thai_thanh_toan,
+          tt.thoi_gian AS thoi_gian_thanh_toan
+        FROM don_hang dh
+        INNER JOIN khach_hang kh
+          ON dh.ma_kh = kh.ma_kh
+        LEFT JOIN dia_chi dc
+          ON dh.ma_dia_chi = dc.ma_dia_chi
+        LEFT JOIN thanh_toan tt
+          ON dh.ma_dh = tt.ma_dh
+        WHERE dh.ma_dh = ?
+          AND kh.ma_tk = ?
+      `,
+      [id, ma_tk]
+    );
+
+    if (orders.length === 0) {
+      return res.status(404).json({
+        success: false,
+        message: "Không tìm thấy đơn hàng.",
+      });
+    }
+
+    const [details] = await db.query(
+      `
+        SELECT
+          ct.ma_bien_the,
+          ct.ten_san_pham,
+          ct.sku,
+          ct.don_gia,
+          ct.so_luong,
+          ct.thanh_tien,
+          ms.ten_mau,
+          ks.ten_size
+        FROM chi_tiet_don_hang ct
+        INNER JOIN bien_the_san_pham bt
+          ON ct.ma_bien_the = bt.ma_bien_the
+        INNER JOIN mau_sac ms
+          ON bt.ma_mau = ms.ma_mau
+        INNER JOIN kich_thuoc ks
+          ON bt.ma_size = ks.ma_size
+        WHERE ct.ma_dh = ?
+      `,
+      [id]
+    );
+
+    res.json({
+      success: true,
+      data: {
+        ...orders[0],
+        chi_tiet: details,
+      },
+    });
+  } catch (error) {
+    next(error);
+  }
+};

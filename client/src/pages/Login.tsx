@@ -1,0 +1,128 @@
+
+import { useState, type FormEvent } from "react";
+import { Link, useNavigate, useLocation } from "react-router-dom";
+import { Eye, EyeOff } from "lucide-react";
+import SocialLogin from "../components/auth/SocialLogin";
+import AuthLayout from "../components/auth/AuthLayout";
+import { useAuth } from "../contexts/useAuth";
+
+const Login = () => {
+  const { login } = useAuth();
+  const navigate = useNavigate();
+
+  const [email, setEmail] = useState("");
+  const [matKhau, setMatKhau] = useState("");
+  const [showPassword, setShowPassword] = useState(false);
+  const [error, setError] = useState("");
+  const [loading, setLoading] = useState(false);
+
+  const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    setError("");
+    setLoading(true);
+
+    try {
+      await login({
+        email,
+        mat_khau: matKhau,
+      });
+
+      navigate("/");
+    } catch (err) {
+      const error = err as {
+        response?: { data?: { message?: string } };
+        message?: string;
+      };
+
+      setError(
+        error.response?.data?.message ||
+        error.message ||
+        "Đăng nhập thất bại. Vui lòng thử lại."
+      );
+    } finally {
+      setLoading(false);
+    }
+  };
+    const location = useLocation();
+
+    const successMessage = (
+    location.state as { message?: string } | null
+    )?.message;
+
+  return (
+    <AuthLayout
+      title="Chào mừng trở lại"
+      subtitle="Đăng nhập để tiếp tục hành trình phong cách của bạn."
+      footerText="Chưa có tài khoản?"
+      footerLink="/register"
+      footerLinkText="Đăng ký ngay"
+    >
+      <form className="auth-form" onSubmit={handleSubmit}>
+        {error && <div className="auth-error">{error}</div>}
+        {successMessage && (
+        <div className="auth-success">{successMessage}</div>
+        )}
+        <div className="auth-field">
+          <label htmlFor="login-email">Email</label>
+          <input
+            id="login-email"
+            type="email"
+            placeholder="Nhập địa chỉ email"
+            value={email}
+            onChange={(e) => setEmail(e.target.value)}
+            required
+            autoComplete="email"
+          />
+        </div>
+
+        <div className="auth-field">
+          <label htmlFor="login-password">Mật khẩu</label>
+
+          <div className="auth-password-wrapper">
+            <input
+              id="login-password"
+              type={showPassword ? "text" : "password"}
+              placeholder="Nhập mật khẩu"
+              value={matKhau}
+              onChange={(e) => setMatKhau(e.target.value)}
+              required
+              autoComplete="current-password"
+            />
+
+            <button
+              type="button"
+              className="auth-password-toggle"
+              onClick={() => setShowPassword(!showPassword)}
+              aria-label={showPassword ? "Ẩn mật khẩu" : "Hiện mật khẩu"}
+            >
+              {showPassword ? <EyeOff size={19} /> : <Eye size={19} />}
+            </button>
+          </div>
+        </div>
+
+        <div className="auth-form-options">
+          <span></span>
+          <Link to="/login" className="auth-small-link">
+            Quên mật khẩu?
+          </Link>
+        </div>
+
+        <button
+          type="submit"
+          className="auth-submit"
+          disabled={loading}
+        >
+          {loading ? "ĐANG ĐĂNG NHẬP..." : "ĐĂNG NHẬP"}
+        </button>
+
+        <p className="auth-terms">
+          Bằng việc đăng nhập, bạn đồng ý với các chính sách của EVA.
+        </p>
+      </form>
+    <SocialLogin />
+    </AuthLayout>
+  );
+  
+};
+
+export default Login;

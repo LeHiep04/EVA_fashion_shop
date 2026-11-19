@@ -1,0 +1,77 @@
+
+.admin-category-status {
+  display: inline-flex;
+  align-items: center;
+  padding: 6px 10px;
+  border-radius: 20px;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.admin-category-status.active {
+  color: #15803d;
+  background: #dcfce7;
+}
+
+.admin-category-status.hidden {
+  color: #64748b;
+  background: #f1f5f9;
+}
+
+.category-modal-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+  background: rgba(15, 23, 42, 0.5);
+}
+
+.category-modal {
+  width: 100%;
+  max-width: 480px;
+  padding: 28px;
+  border-radius: 14px;
+  background: #fff;
+  box-shadow: 0 15px 50px rgba(0, 0, 0, 0.15);
+}
+
+.category-modal h2 {
+  margin: 0 0 24px;
+  color: #1e293b;
+  font-size: 22px;
+}
+
+.category-modal label {
+  display: block;
+  margin: 16px 0 8px;
+  color: #334155;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.category-modal input,
+.category-modal textarea {
+  width: 100%;
+  padding: 11px 12px;
+  border: 1px solid #e2e8f0;
+  border-radius: 8px;
+  outline: none;
+  font: inherit;
+  font-size: 14px;
+  resize: vertical;
+}
+
+.category-modal input:focus,
+.category-modal textarea:focus {
+  border-color: #c08457;
+}
+
+.category-modal-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
+  margin-top: 24px;
+}
