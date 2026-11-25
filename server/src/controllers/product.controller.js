@@ -1,5 +1,9 @@
 import db from "../config/database.js";
 import fs from "fs/promises";
+import {
+  uploadProductImages,
+  cleanupUploadedImages,
+} from "../services/cloudinary-upload.service.js";
 
 // Lấy danh sách sản phẩm
 export async function getProducts(req, res) {
@@ -294,6 +298,7 @@ async function saveProductSizeGuide(connection, productId, sizeGuide) {
 // Thêm sản phẩm mới
 export async function createProduct(req, res) {
   let connection;
+  const uploadedAssetIds = [];
 
   try {
     const {
@@ -535,20 +540,18 @@ export async function createProduct(req, res) {
     const productId = productResult.insertId;
 
 
-    
-
-    // Lưu hình ảnh
-    const uploadedImages = files.map((file, index) => ({
-      url: `/uploads/${file.filename}`,
-      fileIndex: index,
-    }));
+    // Upload ảnh từ máy lên Cloudinary
+    const uploadedImages = await uploadProductImages(
+      files,
+      uploadedAssetIds
+    );
 
     const allNewImages = [
-      ...imageUrls.map((url) => ({ url, type: "url" })),
-      ...uploadedImages.map((image) => ({
-        ...image,
-        type: "file",
+      ...imageUrls.map((url) => ({
+        url,
+        type: "url",
       })),
+      ...uploadedImages,
     ];
 
     // Xác định ảnh đại diện
@@ -632,14 +635,8 @@ export async function createProduct(req, res) {
       await connection.rollback();
     }
 
-    // Xóa ảnh đã upload nếu thao tác database thất bại
-    if (req.files?.length) {
-      await Promise.all(
-        req.files.map((file) =>
-          fs.unlink(file.path).catch(() => {})
-        )
-      );
-    }
+    // Dọn ảnh Cloudinary mới nếu thêm sản phẩm thất bại
+    await cleanupUploadedImages(uploadedAssetIds);
 
     console.error("Create product error:", error);
 
@@ -754,6 +751,7 @@ export async function getAdminProductById(req, res) {
 export async function updateProduct(req, res) {
   let connection;
   let transactionStarted = false;
+  const uploadedAssetIds = [];
 
   try {
     const { id } = req.params;
@@ -1220,12 +1218,11 @@ export async function updateProduct(req, res) {
     }
 
     
-    // Thêm ảnh mới
-    const uploadedImages = files.map((file, index) => ({
-      url: `/uploads/${file.filename}`,
-      type: "file",
-      fileIndex: index,
-    }));
+    // Upload ảnh mới từ máy lên Cloudinary
+    const uploadedImages = await uploadProductImages(
+      files,
+      uploadedAssetIds
+    );
 
     const allNewImages = [
       ...imageUrls.map((url) => ({
@@ -1346,21 +1343,6 @@ export async function updateProduct(req, res) {
     }
     await connection.commit();
     transactionStarted = false;
-    // Xóa file ảnh cũ sau khi transaction thành công
-    for (const image of removedImages) {
-      if (image.url_anh?.startsWith("/uploads/")) {
-        const filename = image.url_anh.split("/").pop();
-
-        if (filename) {
-          const filePath = new URL(
-            `../../uploads/${filename}`,
-            import.meta.url
-          );
-
-          await fs.unlink(filePath).catch(() => {});
-        }
-      }
-    }
 
     res.json({
       success: true,
@@ -1372,10 +1354,8 @@ export async function updateProduct(req, res) {
       transactionStarted = false;
     }
 
-    // Dọn ảnh mới nếu cập nhật thất bại
-    for (const file of req.files || []) {
-      await fs.unlink(file.path).catch(() => {});
-    }
+    // Dọn ảnh Cloudinary mới nếu cập nhật thất bại
+    await cleanupUploadedImages(uploadedAssetIds);
 
     console.error("Update product error:", error);
 
