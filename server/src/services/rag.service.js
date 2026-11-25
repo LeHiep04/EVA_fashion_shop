@@ -47,6 +47,9 @@ async function searchQdrant(vector) {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
+        ...(process.env.QDRANT_API_KEY
+          ? { "api-key": process.env.QDRANT_API_KEY }
+          : {}),
       },
       body: JSON.stringify({
         query: vector,
