@@ -14,7 +14,12 @@ import {
 const GEMINI_MODEL =
   process.env.GEMINI_MODEL || "gemini-3.1-flash-lite";
 
+if (!process.env.GEMINI_API_KEY) {
+  throw new Error("Thiếu GEMINI_API_KEY trong Environment Variables");
+}
+
 const ai = new GoogleGenAI({
+  vertexai: false,
   apiKey: process.env.GEMINI_API_KEY,
 });
 

@@ -11,7 +11,12 @@ const EMBEDDING_MODEL =
 
 const VECTOR_SIZE = 768;
 
+if (!process.env.GEMINI_API_KEY) {
+  throw new Error("Thiếu GEMINI_API_KEY trong Environment Variables");
+}
+
 const ai = new GoogleGenAI({
+  vertexai: false,
   apiKey: process.env.GEMINI_API_KEY,
 });
 
