@@ -104,6 +104,89 @@ async function generateWithRetry(params) {
 }
 
 
+function normalizeProductText(value) {
+  return String(value)
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/đ/g, "d")
+    .replace(/Đ/g, "D")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, " ")
+    .trim()
+    .replace(/\s+/g, " ");
+}
+
+// Tìm sản phẩm được nhắc tới trong một tin nhắn
+function findProductMention(text, products) {
+  const normalized = normalizeProductText(text);
+
+  // Ưu tiên mã sản phẩm vì tên có thể trùng nhau
+  const idMatch = normalized.match(
+    /\b(?:ma san pham|ma sp|ma|id)\s*(\d+)\b/
+  );
+
+  if (idMatch) {
+    const product = products.find(
+      (item) => Number(item.ma_sp) === Number(idMatch[1])
+    );
+
+    return product
+      ? { status: "found", product }
+      : { status: "not_found", product: null };
+  }
+
+  // Nếu không có mã, thử đối chiếu tên sản phẩm
+  const matches = products.filter((product) => {
+    const name = normalizeProductText(product.ten_sp);
+
+    // Bỏ qua tên quá ngắn như "áo"
+    if (name.length < 7) return false;
+
+    return (` ${normalized} `).includes(` ${name} `);
+  });
+
+  if (matches.length === 1) {
+    return {
+      status: "found",
+      product: matches[0],
+    };
+  }
+
+  if (matches.length > 1) {
+    return {
+      status: "ambiguous",
+      product: null,
+    };
+  }
+
+  return null;
+}
+
+// Ưu tiên tin nhắn hiện tại, sau đó tìm trong lịch sử
+function resolveSizeProduct(question, history, products) {
+  const messages = [
+    question,
+    ...history
+      .filter((item) => item.role === "user")
+      .map((item) =>
+        item.parts?.map((part) => part.text ?? "").join(" ") ?? ""
+      )
+      .reverse(),
+  ];
+
+  for (const text of messages) {
+    const result = findProductMention(text, products);
+
+    if (result) return result;
+  }
+
+  return {
+    status: "unknown",
+    product: null,
+  };
+}
+
+
 export async function chatWithAI(question, history = []) {
   const totalStart = Date.now();
 
@@ -123,10 +206,37 @@ export async function chatWithAI(question, history = []) {
   // 3. Chuẩn bị thông tin sản phẩm
   const productContext = buildProductContext(products);
 
-  // Lấy bảng size từ MySQL
-  const sizeContext = await getProductSizeContext(products);
+  
+  // Xác định sản phẩm từ câu hỏi và lịch sử hội thoại
+  const sizeTarget = resolveSizeProduct(
+    question,
+    history,
+    products
+  );
 
-  console.log("[AI] Đã lấy thông tin bảng size");
+  let sizeContext;
+
+  if (sizeTarget.status === "found") {
+    const product = sizeTarget.product;
+
+    // Chỉ truy vấn bảng size của đúng sản phẩm
+    sizeContext = await getProductSizeContext([product]);
+
+    console.log(
+      `[AI] Bảng size sản phẩm ID ${product.ma_sp}: ${product.ten_sp}`
+    );
+  } else if (sizeTarget.status === "ambiguous") {
+    sizeContext =
+      "Có nhiều sản phẩm trùng tên. Hãy hỏi khách mã sản phẩm trước khi tư vấn size.";
+  } else if (sizeTarget.status === "not_found") {
+    sizeContext =
+      "Không tìm thấy mã sản phẩm khách cung cấp. Hãy đề nghị khách kiểm tra lại mã.";
+  } else {
+    sizeContext =
+      "Chưa xác định được sản phẩm cụ thể. Nếu khách cần tư vấn size, hãy hỏi tên hoặc mã sản phẩm.";
+  }
+
+  console.log("[AI] Đã chuẩn bị thông tin bảng size");
 
   // 4. Truy xuất tài liệu RAG
   const ragStart = Date.now();

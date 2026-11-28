@@ -80,21 +80,22 @@ export async function getProductSizeContext(products) {
 
   return sizes
     .map((size) => `
-San pham: ${size.ten_sp}
-Size: ${size.ten_size}
-Chieu cao: ${
-      size.chieu_cao_min != null && size.chieu_cao_max != null
-        ? `${size.chieu_cao_min} - ${size.chieu_cao_max} cm`
-        : "Chua co thong tin"
-    }
-Can nang: ${
-      size.can_nang_min != null && size.can_nang_max != null
-        ? `${size.can_nang_min} - ${size.can_nang_max} kg`
-        : "Chua co thong tin"
-    }
-Vong nguc: ${size.vong_nguc ?? "Chua co thong tin"} cm
-Vong eo: ${size.vong_eo ?? "Chua co thong tin"} cm
-Ghi chu: ${size.ghi_chu || "Khong co"}
-    `)
-    .join("\n");
-}
+  Ma san pham: ${size.ma_sp}
+  San pham: ${size.ten_sp}
+  Size: ${size.ten_size}
+  Chieu cao: ${
+        size.chieu_cao_min != null && size.chieu_cao_max != null
+          ? `${size.chieu_cao_min} - ${size.chieu_cao_max} cm`
+          : "Chua co thong tin"
+      }
+  Can nang: ${
+        size.can_nang_min != null && size.can_nang_max != null
+          ? `${size.can_nang_min} - ${size.can_nang_max} kg`
+          : "Chua co thong tin"
+      }
+  Vong nguc: ${size.vong_nguc ?? "Chua co thong tin"} cm
+  Vong eo: ${size.vong_eo ?? "Chua co thong tin"} cm
+  Ghi chu: ${size.ghi_chu || "Khong co"}
+      `)
+      .join("\n");
+  }
