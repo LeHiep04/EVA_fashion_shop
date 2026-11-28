@@ -99,3 +99,55 @@ export async function getProductSizeContext(products) {
       `)
       .join("\n");
   }
+
+export async function getProductsByPriceFilter({
+  category,
+  maxPrice,
+}) {
+  const categoryMap = {
+    ao: ["Áo", "Áo thun"],
+    ao_thun: ["Áo thun"],
+    quan: ["Quần"],
+    vay: ["Váy"],
+    phu_kien: ["Phụ kiện"],
+  };
+
+  const categories = categoryMap[category];
+
+  if (
+    !categories ||
+    !Number.isFinite(maxPrice) ||
+    maxPrice <= 0
+  ) {
+    throw new Error("Bộ lọc sản phẩm không hợp lệ.");
+  }
+
+  const placeholders = categories.map(() => "?").join(",");
+
+  const [products] = await db.query(
+    `
+    SELECT
+      sp.ma_sp,
+      sp.ten_sp,
+      sp.gia,
+      sp.gia_khuyen_mai,
+      COALESCE(
+        sp.gia_khuyen_mai,
+        sp.gia
+      ) AS gia_ban
+    FROM san_pham sp
+    JOIN danh_muc dm
+      ON dm.ma_dm = sp.ma_dm
+    WHERE sp.trang_thai <> 'HIDDEN'
+      AND dm.ten_dm IN (${placeholders})
+      AND COALESCE(
+        sp.gia_khuyen_mai,
+        sp.gia
+      ) < ?
+    ORDER BY gia_ban ASC, sp.ma_sp ASC
+    `,
+    [...categories, maxPrice]
+  );
+
+  return products;
+}

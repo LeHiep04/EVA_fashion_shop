@@ -9,6 +9,7 @@ import {
   getFeaturedProducts,
   buildProductContext,
   getProductSizeContext,
+  getProductsByPriceFilter,
 } from "./product.service.js";
 
 const GEMINI_MODEL =
@@ -308,6 +309,101 @@ function selectProductsForAI(
   return products;
 }
 
+
+function parseSimplePriceFilter(question) {
+  const text = normalizeProductText(question);
+
+  // Chỉ xử lý câu tìm sản phẩm đơn giản.
+  // Những câu cần tư vấn vẫn chuyển cho Gemini.
+  const complexKeywords = [
+    /\bphoi do\b/,
+    /\btu van\b/,
+    /\bso sanh\b/,
+    /\bket hop\b/,
+    /\bchat lieu\b/,
+    /\bbao quan\b/,
+    /\bsize\b/,
+    /\bphu hop voi\b/,
+    /\bnen chon\b/,
+  ];
+
+  if (complexKeywords.some((pattern) => pattern.test(text))) {
+    return null;
+  }
+
+  let category = null;
+
+  if (/\bphu kien\b/.test(text)) {
+    category = "phu_kien";
+  } else if (/\bao thun\b/.test(text)) {
+    category = "ao_thun";
+  } else if (/\bao\b/.test(text)) {
+    category = "ao";
+  } else if (/\bquan\b/.test(text)) {
+    category = "quan";
+  } else if (/\b(vay|dam)\b/.test(text)) {
+    category = "vay";
+  }
+
+  if (!category) return null;
+
+  const normalized = question
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/đ/g, "d")
+    .toLowerCase();
+
+  // Hỗ trợ: 200.000đ, 200000đ, 200k, 200 nghìn
+  const match = normalized.match(
+    /\bduoi\s+(\d[\d.,]*)\s*(k|nghin|ngan|trieu|d|dong)?\b/
+  );
+
+  if (!match) return null;
+
+  const amount = Number(
+    match[1].replace(/[.,]/g, "")
+  );
+
+  if (!Number.isFinite(amount) || amount <= 0) {
+    return null;
+  }
+
+  const unit = match[2];
+
+  const maxPrice =
+    unit === "k" ||
+    unit === "nghin" ||
+    unit === "ngan"
+      ? amount * 1000
+      : unit === "trieu"
+        ? amount * 1000000
+        : amount;
+
+  return { category, maxPrice };
+}
+
+function buildFilteredProductReply(products, maxPrice) {
+  const formatPrice = (value) =>
+    Number(value).toLocaleString("vi-VN") + "đ";
+
+  if (!products.length) {
+    return `Hiện tại EVA chưa có sản phẩm phù hợp với mức giá dưới ${formatPrice(maxPrice)}. Bạn muốn mình tìm ở mức giá khác không?`;
+  }
+
+  const lines = products.map(
+    (product, index) =>
+      `${index + 1}. **${product.ten_sp}** (mã ${product.ma_sp}): **${formatPrice(product.gia_ban)}**`
+  );
+
+  return [
+    `EVA hiện có ${products.length} sản phẩm phù hợp với mức giá dưới ${formatPrice(maxPrice)}:`,
+    "",
+    ...lines,
+    "",
+    "Bạn muốn mình tư vấn thêm về mẫu nào không?",
+  ].join("\n");
+}
+
 export async function chatWithAI(question, history = []) {
   const totalStart = Date.now();
 
@@ -324,6 +420,32 @@ export async function chatWithAI(question, history = []) {
     };
   }
 
+
+  // Lọc danh mục và giá trực tiếp từ MySQL
+  const priceFilter = parseSimplePriceFilter(question);
+
+  if (priceFilter) {
+    const filteredProducts =
+      await getProductsByPriceFilter(priceFilter);
+
+    console.log(
+      `[AI] Direct MySQL Filter: ${filteredProducts.length} sản phẩm`
+    );
+
+    console.log(
+      `[AI] TỔNG THỜI GIAN: ${Date.now() - totalStart}ms`
+    );
+
+    return {
+      model: "MySQL",
+      reply: buildFilteredProductReply(
+        filteredProducts,
+        priceFilter.maxPrice
+      ),
+      sources: [],
+      rag: false,
+    };
+  }
 
   // Xác định sản phẩm từ câu hỏi và lịch sử hội thoại
   const sizeTarget = resolveSizeProduct(
@@ -378,9 +500,18 @@ export async function chatWithAI(question, history = []) {
     `[AI] Product Context: ${selectedProducts.length}/${products.length} sản phẩm`
   );
 
+
+  const needsSizeContext =
+    /\b(size|kich thuoc|chieu cao|can nang|vong nguc|vong eo|so do|mac vua|chon co)\b/.test(
+      normalizeProductText(question)
+    );
+
   let sizeContext;
 
-  if (sizeTarget.status === "found") {
+  if (!needsSizeContext) {
+    sizeContext =
+      "Khách hiện không yêu cầu tư vấn size.";
+  } else if (sizeTarget.status === "found") {
     const product = sizeTarget.product;
 
     // Chỉ truy vấn bảng size của đúng sản phẩm
