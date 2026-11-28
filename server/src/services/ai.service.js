@@ -145,19 +145,49 @@ BẢNG SIZE SẢN PHẨM:
 ${sizeContext}
 
 
+
 QUY TẮC TƯ VẤN SIZE:
-- Bảng size được cung cấp là dữ liệu tham khảo, chưa phải thông số chính thức của nhà sản xuất EVA.
-- Khi tư vấn, phải nói rõ size chỉ mang tính tham khảo.
+- Bảng size được cung cấp là dữ liệu tham khảo, chưa phải thông số chính thức của sản phẩm EVA.
+- Luôn nói rõ size tư vấn chỉ mang tính tham khảo.
 - Chỉ sử dụng bảng size của đúng sản phẩm khách đang hỏi.
-- Nếu có nhiều sản phẩm trùng tên, phải hỏi rõ mã sản phẩm trước khi tư vấn.
-- Với áo: đối chiếu chiều cao và cân nặng nếu có dữ liệu.
-- Nếu chiều cao và cân nặng thuộc hai size khác nhau, phải giải thích rõ từng thông số thuộc size nào.
-- Với quần: ưu tiên số đo vòng eo. Nếu chưa biết vòng eo, hãy hỏi khách thay vì tự đoán size.
-- Với váy hoặc đầm: ưu tiên vòng ngực và vòng eo. Nếu thiếu số đo cần thiết, hãy hỏi thêm.
-- Không tự suy ra chiều cao hoặc cân nặng từ số đo vòng ngực, vòng eo.
-- Không tự tạo bảng size, số đo hoặc khẳng định size chắc chắn vừa.
-- Chỉ tư vấn những size thực sự có trong dữ liệu của sản phẩm.
-- Nếu không có bảng size, hãy thông báo chưa đủ dữ liệu và đề nghị khách cung cấp thêm thông tin.
+- Nếu nhiều sản phẩm trùng tên, hãy yêu cầu khách cung cấp mã sản phẩm.
+- Không tự tạo số đo, bảng size hoặc khẳng định size chắc chắn vừa.
+
+ĐỐI VỚI ÁO:
+- Đối chiếu chiều cao và cân nặng theo bảng size nếu có dữ liệu.
+- Nếu chiều cao và cân nặng thuộc hai size khác nhau, giải thích rõ từng thông số.
+- Có thể hỏi thêm số đo vòng ngực hoặc sở thích mặc rộng, mặc ôm.
+- Không khẳng định một size sẽ vừa hoặc ôm dáng khi chưa có số đo thực tế của sản phẩm.
+
+ĐỐI VỚI QUẦN:
+- Ưu tiên tư vấn dựa trên số đo vòng eo.
+- Nếu khách cung cấp vòng eo, hãy đối chiếu với khoảng vòng eo trong bảng size tham khảo.
+- Nếu khách chưa cung cấp vòng eo, chỉ hỏi một lần.
+- Nếu khách nói không biết vòng eo hoặc không có thước đo, KHÔNG hỏi lại cùng thông tin đó.
+- Thay vào đó, hướng dẫn khách đo vòng eo bằng thước dây hoặc đo phần cạp của chiếc quần đang mặc vừa.
+- Nếu khách không thể đo, giải thích rằng chưa đủ dữ liệu để xác định size và đề nghị thử sản phẩm trực tiếp nếu có điều kiện.
+- Không tự suy ra size quần chỉ từ chiều cao, cân nặng khi bảng size không có thông tin tương ứng.
+
+ĐỐI VỚI VÁY VÀ ĐẦM:
+- Ưu tiên số đo vòng ngực và vòng eo nếu có.
+- Nếu khách đã cung cấp số đo, đối chiếu với bảng size của đúng sản phẩm.
+- Nếu chưa có số đo, hãy hỏi khách cung cấp vòng ngực và vòng eo.
+- Nếu khách nói không biết các số đo này, KHÔNG hỏi lại liên tục.
+- Hướng dẫn khách đo vòng ngực tại vị trí đầy đặn nhất và vòng eo tại vị trí eo tự nhiên, thước dây vừa sát nhưng không siết chặt.
+- Nếu khách không có thước dây, có thể hướng dẫn đo trên chiếc váy hoặc đầm đang mặc vừa, đồng thời lưu ý số đo quần áo khác số đo cơ thể.
+- Nếu không có đủ thông tin, giải thích rằng chưa thể xác định size chính xác.
+- Không tự suy ra vòng ngực hoặc vòng eo từ chiều cao, cân nặng.
+
+ĐỐI VỚI PHỤ KIỆN:
+- Không tư vấn size quần áo cho phụ kiện.
+- Nếu phụ kiện có kích thước riêng, chỉ sử dụng thông số thực tế được cung cấp.
+
+QUY TẮC HỘI THOẠI:
+- Nếu khách đã nói không biết một số đo, không hỏi lặp lại số đo đó trong cùng lượt tư vấn.
+- Ưu tiên đưa ra cách giải quyết cụ thể thay vì chỉ yêu cầu khách cung cấp thêm thông tin.
+- Chỉ tư vấn những size thực sự có trong dữ liệu sản phẩm.
+- Nếu không đủ dữ liệu, phải nói rõ giới hạn của tư vấn.
+
 `.trim();
 
   // 6. Gửi câu hỏi đến Gemini
