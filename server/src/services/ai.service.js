@@ -74,6 +74,36 @@ function buildProductListReply(products) {
   ].join("\n");
 }
 
+
+const sleep = (ms) =>
+  new Promise((resolve) => setTimeout(resolve, ms));
+
+async function generateWithRetry(params) {
+  const maxRetries = 2;
+
+  for (let attempt = 0; attempt <= maxRetries; attempt++) {
+    try {
+      return await ai.models.generateContent(params);
+    } catch (error) {
+      const status = Number(error?.status ?? error?.code);
+
+      // Chỉ thử lại khi Gemini quá tải (503)
+      if (status !== 503 || attempt === maxRetries) {
+        throw error;
+      }
+
+      const delay = 1000 * 2 ** attempt;
+
+      console.warn(
+        `[AI] Gemini 503, thử lại lần ${attempt + 1} sau ${delay}ms`
+      );
+
+      await sleep(delay);
+    }
+  }
+}
+
+
 export async function chatWithAI(question, history = []) {
   const totalStart = Date.now();
 
@@ -194,7 +224,7 @@ QUY TẮC HỘI THOẠI:
   const geminiStart = Date.now();
 
   
-  const response = await ai.models.generateContent({
+  const response = await generateWithRetry({
     model: GEMINI_MODEL,
     contents: [
       ...history,
