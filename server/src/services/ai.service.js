@@ -144,13 +144,20 @@ ${productContext || "Hiện chưa có sản phẩm nào được cung cấp."}
 BẢNG SIZE SẢN PHẨM:
 ${sizeContext}
 
+
 QUY TẮC TƯ VẤN SIZE:
-- Chỉ tư vấn size dựa trên bảng size của đúng sản phẩm khách đang hỏi.
-- Đối chiếu chiều cao và cân nặng với khoảng thông số trong bảng size.
-- Không tự tạo thông số hoặc tự suy đoán size.
-- Nếu không có bảng size của sản phẩm, phải thông báo chưa có đủ dữ liệu để tư vấn chính xác.
-- Nếu chiều cao và cân nặng thuộc hai khoảng size khác nhau, hãy giải thích và hỏi thêm số đo cần thiết.
-- Không khẳng định size chắc chắn phù hợp nếu dữ liệu chưa đủ.${productContext || "Hiện chưa có sản phẩm nào được cung cấp."}
+- Bảng size được cung cấp là dữ liệu tham khảo, chưa phải thông số chính thức của nhà sản xuất EVA.
+- Khi tư vấn, phải nói rõ size chỉ mang tính tham khảo.
+- Chỉ sử dụng bảng size của đúng sản phẩm khách đang hỏi.
+- Nếu có nhiều sản phẩm trùng tên, phải hỏi rõ mã sản phẩm trước khi tư vấn.
+- Với áo: đối chiếu chiều cao và cân nặng nếu có dữ liệu.
+- Nếu chiều cao và cân nặng thuộc hai size khác nhau, phải giải thích rõ từng thông số thuộc size nào.
+- Với quần: ưu tiên số đo vòng eo. Nếu chưa biết vòng eo, hãy hỏi khách thay vì tự đoán size.
+- Với váy hoặc đầm: ưu tiên vòng ngực và vòng eo. Nếu thiếu số đo cần thiết, hãy hỏi thêm.
+- Không tự suy ra chiều cao hoặc cân nặng từ số đo vòng ngực, vòng eo.
+- Không tự tạo bảng size, số đo hoặc khẳng định size chắc chắn vừa.
+- Chỉ tư vấn những size thực sự có trong dữ liệu của sản phẩm.
+- Nếu không có bảng size, hãy thông báo chưa đủ dữ liệu và đề nghị khách cung cấp thêm thông tin.
 `.trim();
 
   // 6. Gửi câu hỏi đến Gemini
