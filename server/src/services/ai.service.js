@@ -187,6 +187,72 @@ function resolveSizeProduct(question, history, products) {
 }
 
 
+function isSimplePriceQuestion(question) {
+  const text = normalizeProductText(question);
+
+  // Phải thực sự hỏi về giá
+  const asksPrice =
+    /\b(gia|bao nhieu tien|bao nhieu dong)\b/.test(text);
+
+  if (!asksPrice) return false;
+
+  // Các yêu cầu phức tạp vẫn để Gemini xử lý
+  const otherIntents = [
+    /\bchat lieu\b/,
+    /\bbao quan\b/,
+    /\bsize\b/,
+    /\bkich thuoc\b/,
+    /\bphoi do\b/,
+    /\bgoi y\b/,
+    /\btu van\b/,
+    /\bso sanh\b/,
+    /\bkhac nhau\b/,
+    /\bvi sao\b/,
+    /\btai sao\b/,
+    /\bnhung\b/,
+    /\bcac mau\b/,
+    /\bduoi\b/,
+    /\btren\b/,
+    /\bre hon\b/,
+    /\bdat hon\b/,
+  ];
+
+  return !otherIntents.some((pattern) =>
+    pattern.test(text)
+  );
+}
+
+function buildDirectPriceReply(product) {
+  const price = Number(product.gia);
+  const salePrice =
+    product.gia_khuyen_mai == null
+      ? null
+      : Number(product.gia_khuyen_mai);
+
+  const formatPrice = (value) =>
+    value.toLocaleString("vi-VN") + "đ";
+
+  if (!Number.isFinite(price) || price < 0) {
+    return null;
+  }
+
+  const hasSale =
+    salePrice !== null &&
+    Number.isFinite(salePrice) &&
+    salePrice >= 0 &&
+    salePrice < price;
+
+  if (hasSale) {
+    return `Chào bạn! Sản phẩm **${product.ten_sp} (mã ${product.ma_sp})** hiện có giá khuyến mãi **${formatPrice(salePrice)}**, giảm từ giá gốc **${formatPrice(price)}** nhé!
+
+Bạn có muốn mình tư vấn thêm về sản phẩm này không?`;
+  }
+
+  return `Chào bạn! Sản phẩm **${product.ten_sp} (mã ${product.ma_sp})** hiện có giá **${formatPrice(price)}** nhé!
+
+Bạn có muốn mình tư vấn thêm về sản phẩm này không?`;
+}
+
 function isBroadProductQuestion(question) {
   const text = normalizeProductText(question);
 
@@ -266,6 +332,36 @@ export async function chatWithAI(question, history = []) {
     products
   );
 
+
+  // Trả lời giá trực tiếp từ MySQL khi đã
+  // xác định đúng một sản phẩm.
+  if (
+    isSimplePriceQuestion(question) &&
+    !isBroadProductQuestion(question) &&
+    sizeTarget.status === "found" &&
+    sizeTarget.product
+  ) {
+    const reply = buildDirectPriceReply(
+      sizeTarget.product
+    );
+
+    if (reply) {
+      console.log(
+        `[AI] Direct MySQL Price: ${sizeTarget.product.ma_sp}`
+      );
+
+      console.log(
+        `[AI] TỔNG THỜI GIAN: ${Date.now() - totalStart}ms`
+      );
+
+      return {
+        model: "MySQL",
+        reply,
+        sources: [],
+        rag: false,
+      };
+    }
+  }
 
   const selectedProducts = selectProductsForAI(
     question,
