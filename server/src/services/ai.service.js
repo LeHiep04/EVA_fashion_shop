@@ -187,6 +187,61 @@ function resolveSizeProduct(question, history, products) {
 }
 
 
+function isBroadProductQuestion(question) {
+  const text = normalizeProductText(question);
+
+  const patterns = [
+    /\bso sanh\b/,
+    /\bkhac nhau\b/,
+    /\bgoi y\b/,
+    /\btu van phoi do\b/,
+    /\bphoi do\b/,
+    /\bket hop\b/,
+    /\bnhung san pham\b/,
+    /\bcac san pham\b/,
+    /\bnhung mau\b/,
+    /\bcac mau\b/,
+    /\bmau nao\b/,
+    /\bsan pham nao\b/,
+    /\bco ao nao\b/,
+    /\bco quan nao\b/,
+    /\bco vay nao\b/,
+    /\bduoi \d+/,
+    /\btren \d+/,
+    /\bre hon\b/,
+    /\bdat hon\b/,
+    /\bkhuyen mai nao\b/,
+    /\btim san pham\b/,
+  ];
+
+  return patterns.some((pattern) => pattern.test(text));
+}
+
+function selectProductsForAI(
+  question,
+  history,
+  products,
+  sizeTarget
+) {
+  // Các câu tìm kiếm, so sánh, phối đồ cần
+  // giữ danh sách sản phẩm đầy đủ.
+  if (isBroadProductQuestion(question)) {
+    return products;
+  }
+
+  // Câu hỏi về một sản phẩm cụ thể.
+  if (
+    sizeTarget.status === "found" &&
+    sizeTarget.product
+  ) {
+    return [sizeTarget.product];
+  }
+
+  // Không xác định chắc chắn sản phẩm:
+  // giữ đầy đủ dữ liệu để tránh bỏ sót.
+  return products;
+}
+
 export async function chatWithAI(question, history = []) {
   const totalStart = Date.now();
 
@@ -203,15 +258,28 @@ export async function chatWithAI(question, history = []) {
     };
   }
 
-  // 3. Chuẩn bị thông tin sản phẩm
-  const productContext = buildProductContext(products);
 
-  
   // Xác định sản phẩm từ câu hỏi và lịch sử hội thoại
   const sizeTarget = resolveSizeProduct(
     question,
     history,
     products
+  );
+
+
+  const selectedProducts = selectProductsForAI(
+    question,
+    history,
+    products,
+    sizeTarget
+  );
+
+  const productContext = buildProductContext(
+    selectedProducts
+  );
+
+  console.log(
+    `[AI] Product Context: ${selectedProducts.length}/${products.length} sản phẩm`
   );
 
   let sizeContext;
