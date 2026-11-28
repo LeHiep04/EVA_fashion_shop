@@ -6,9 +6,18 @@ export interface AIChatResponse {
   reply: string;
 }
 
-const sendMessage = async (message: string): Promise<AIChatResponse> => {
+export interface AIChatHistory {
+  role: "user" | "model";
+  text: string;
+}
+
+const sendMessage = async (
+  message: string,
+  history: AIChatHistory[] = []
+): Promise<AIChatResponse> => {
   const response = await api.post<AIChatResponse>("/ai/chat", {
     message,
+    history,
   });
 
   return response.data;

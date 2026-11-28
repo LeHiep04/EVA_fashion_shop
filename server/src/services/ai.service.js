@@ -74,7 +74,7 @@ function buildProductListReply(products) {
   ].join("\n");
 }
 
-export async function chatWithAI(question) {
+export async function chatWithAI(question, history = []) {
   const totalStart = Date.now();
 
   // 1. Lấy sản phẩm thực tế từ MySQL
@@ -193,15 +193,23 @@ QUY TẮC HỘI THOẠI:
   // 6. Gửi câu hỏi đến Gemini
   const geminiStart = Date.now();
 
+  
   const response = await ai.models.generateContent({
     model: GEMINI_MODEL,
-    contents: question,
+    contents: [
+      ...history,
+      {
+        role: "user",
+        parts: [{ text: question }],
+      },
+    ],
     config: {
       systemInstruction: systemPrompt,
       temperature: 0.7,
       maxOutputTokens: 300,
     },
   });
+
 
   console.log(
     `[AI] Gemini hoàn tất: ${Date.now() - geminiStart}ms`

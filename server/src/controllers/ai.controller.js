@@ -29,12 +29,12 @@ export async function checkAIHealth(req, res) {
 }
 
 // Xử lý yêu cầu chat
+
 export async function chat(req, res) {
   try {
-    const { message } = req.body;
+    const { message, history = [] } = req.body ?? {};
 
     if (
-      !message ||
       typeof message !== "string" ||
       !message.trim()
     ) {
@@ -43,7 +43,37 @@ export async function chat(req, res) {
       });
     }
 
-    const result = await chatWithAI(message.trim());
+    if (!Array.isArray(history) || history.length > 10) {
+      return res.status(400).json({
+        error: "Lich su hoi thoai khong hop le.",
+      });
+    }
+
+    const validHistory = history.every(
+      (item) =>
+        item &&
+        typeof item === "object" &&
+        ["user", "model"].includes(item.role) &&
+        typeof item.text === "string" &&
+        item.text.trim().length > 0 &&
+        item.text.length <= 2000
+    );
+
+    if (!validHistory) {
+      return res.status(400).json({
+        error: "Noi dung lich su hoi thoai khong hop le.",
+      });
+    }
+
+    const normalizedHistory = history.map((item) => ({
+      role: item.role,
+      parts: [{ text: item.text.trim() }],
+    }));
+
+    const result = await chatWithAI(
+      message.trim(),
+      normalizedHistory
+    );
 
     return res.json(result);
   } catch (error) {
@@ -55,3 +85,4 @@ export async function chat(req, res) {
     });
   }
 }
+

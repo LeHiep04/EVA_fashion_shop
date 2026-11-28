@@ -9,6 +9,7 @@ interface ChatMessage {
   id: number;
   role: "user" | "assistant";
   content: string;
+  includeInHistory?: boolean;
 }
 
 const Chatbot = () => {
@@ -20,6 +21,7 @@ const Chatbot = () => {
       role: "assistant",
       content:
         "Xin chào! Mình là EVA AI Stylist. Bạn đang muốn tìm trang phục cho dịp nào? Mình có thể giúp bạn chọn phong cách phù hợp nhé!",
+      includeInHistory: false,
     },
   ]);
 
@@ -32,54 +34,83 @@ const Chatbot = () => {
     });
   }, [messages, isLoading]);
 
-  const handleSendMessage = async () => {
-    const content = message.trim();
+  
+const handleSendMessage = async () => {
+  const content = message.trim();
 
-    if (!content || isLoading) return;
+  if (!content || isLoading) return;
 
-    const userMessage: ChatMessage = {
-      id: Date.now(),
-      role: "user",
+  // Lấy tối đa 10 tin nhắn trước đó.
+  // Không gửi lời chào mặc định hoặc thông báo lỗi.
+  const history = messages
+    .filter((item) => item.includeInHistory !== false)
+    .slice(-10)
+    .map((item) => ({
+      role: item.role === "user"
+        ? ("user" as const)
+        : ("model" as const),
+      text: item.content,
+    }));
+
+  const userMessage: ChatMessage = {
+    id: Date.now(),
+    role: "user",
+    content,
+  };
+
+  setMessages((previous) => [...previous, userMessage]);
+  setMessage("");
+  setIsLoading(true);
+
+  try {
+    const response = await aiService.sendMessage(
       content,
+      history
+    );
+
+    const botMessage: ChatMessage = {
+      id: Date.now() + 1,
+      role: "assistant",
+      content: response.reply,
     };
 
-    setMessages((previous) => [...previous, userMessage]);
-    setMessage("");
-    setIsLoading(true);
+    setMessages((previous) => [...previous, botMessage]);
+  } catch (error) {
+    console.error("Lỗi chatbot:", error);
 
-    try {
-      const response = await aiService.sendMessage(content);
+    if (
+      error &&
+      typeof error === "object" &&
+      "response" in error
+    ) {
+      console.error(
+        "API Response:",
+        (
+          error as {
+            response?: {
+              status?: number;
+              data?: unknown;
+            };
+          }
+        ).response
+      );
+    }
 
-      const botMessage: ChatMessage = {
+    setMessages((previous) => [
+      ...previous,
+      {
         id: Date.now() + 1,
         role: "assistant",
-        content: response.reply,
-      };
+        content:
+          "Xin lỗi, hiện tại mình chưa thể kết nối với hệ thống AI. Bạn thử lại sau nhé!",
+        includeInHistory: false,
+      },
+    ]);
+  } finally {
+    setIsLoading(false);
+  }
+};
 
-      setMessages((previous) => [...previous, botMessage]);
-    } catch (error) {
-        console.error("Lỗi chatbot:", error);
-
-        if (error && typeof error === "object" && "response" in error) {
-            console.error(
-            "API Response:",
-            (error as { response?: { status?: number; data?: unknown } }).response
-            );
-        }
-
-      setMessages((previous) => [
-        ...previous,
-        {
-          id: Date.now() + 1,
-          role: "assistant",
-          content:
-            "Xin lỗi, hiện tại mình chưa thể kết nối với hệ thống AI. Bạn thử lại sau nhé!",
-        },
-      ]);
-    } finally {
-      setIsLoading(false);
-    }
-  };
 
   const handleKeyDown = (
   event: KeyboardEvent<HTMLTextAreaElement>
