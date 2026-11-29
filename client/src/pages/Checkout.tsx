@@ -176,7 +176,7 @@ function Checkout() {
         </div>
 
         <header className="checkout-heading">
-          <span>SECURE CHECKOUT</span>
+          <span>THANH TOÁN AN TOÀN</span>
           <h1>Thanh toán<span>.</span></h1>
           <p>Hoàn tất thông tin để đặt hàng tại EVA.</p>
         </header>

@@ -17,7 +17,7 @@ function CartSummary({
   return (
     <aside className="cart-summary">
       <div className="cart-summary-heading">
-        <span>YOUR ORDER</span>
+        <span>ĐƠN HÀNG CỦA BẠN</span>
         <h2>Thông tin đơn hàng</h2>
       </div>
 

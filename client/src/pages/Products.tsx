@@ -1,7 +1,9 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { Search, SlidersHorizontal } from "lucide-react";
-import { Link, useSearchParams } from "react-router-dom";
+import { Link, useLocation, useSearchParams } from "react-router-dom";
+import { shopCategories } from "../data/shopCategories";
+import { getCategories } from "../services/categoryService";
 import {
   getProducts,
   getProductImage,
@@ -12,20 +14,27 @@ import type { Product } from "../types/product";
 
 const PRODUCTS_PER_PAGE = 12;
 
+const normalizeCategoryName = (name: string) =>
+  name.toLowerCase().normalize("NFD").replace(/\p{Diacritic}/gu, "");
+
 const Products = () => {
   const [products, setProducts] = useState<Product[]>([]);
+  const [categoryNames, setCategoryNames] = useState<Map<number, string> | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
 
   const [searchParams, setSearchParams] = useSearchParams();
+  const { key } = useLocation();
 
   const keyword = searchParams.get("search") || "";
-  const initialCategory = searchParams.get("category") || "all";
+  const categorySlug = searchParams.get("category");
+  const category = shopCategories.find(({ slug }) => slug === categorySlug);
 
-  const [category, setCategory] = useState(initialCategory);
   const [maxPrice, setMaxPrice] = useState("all");
   const [sort, setSort] = useState("newest");
-  const [currentPage, setCurrentPage] = useState(1);
+  const [pageSelection, setPageSelection] = useState({ key, page: 1 });
+  const currentPage = pageSelection.key === key ? pageSelection.page : 1;
+  const setCurrentPage = (page: number) => setPageSelection({ key, page });
 
   // Tải danh sách sản phẩm
   useEffect(() => {
@@ -37,13 +46,18 @@ const Products = () => {
         setError("");
       } catch (err) {
         console.error(err);
-        setError("Không thể tải sản phẩm. Hãy kiểm tra Backend.");
+        setError("Không thể tải sản phẩm. Vui lòng thử lại sau.");
       } finally {
         setLoading(false);
       }
     };
 
     loadProducts();
+    getCategories()
+      .then((categories) => {
+        setCategoryNames(new Map(categories.map(({ ma_dm, ten_dm }) => [ma_dm, ten_dm])));
+      })
+      .catch(() => setCategoryNames(new Map()));
   }, []);
 
   // Lọc và sắp xếp sản phẩm
@@ -73,19 +87,13 @@ const Products = () => {
     }
 
     // Lọc theo danh mục
-    if (category !== "all") {
-      const categoryKeywords: Record<string, string[]> = {
-        ao: ["áo", "ao"],
-        quan: ["quần", "quan"],
-        vay: ["váy", "vay"],
-        "phu-kien": ["phụ kiện", "phu kien"],
-      };
-
-      const keywords = categoryKeywords[category] || [];
-
+    if (category) {
+      const categoryPattern = new RegExp(`\\b${normalizeCategoryName(category.name)}\\b`);
       result = result.filter((product) => {
-        const name = product.ten_sp.toLowerCase();
-        return keywords.some((word) => name.includes(word));
+        const categoryName = product.ma_dm == null
+          ? undefined
+          : categoryNames?.get(product.ma_dm);
+        return categoryPattern.test(normalizeCategoryName(categoryName ?? product.ten_sp));
       });
     }
 
@@ -105,8 +113,9 @@ const Products = () => {
     }
 
     return result;
-  }, [products, keyword, category, maxPrice, sort]);
+  }, [products, keyword, category, categoryNames, maxPrice, sort]);
 
+  const loadingResults = loading || Boolean(category && !categoryNames && !error);
 
   // Tính toán phân trang
   const totalPages = Math.ceil(
@@ -123,7 +132,7 @@ const Products = () => {
   return (
     <div className="products-page">
       <div className="products-banner">
-        <span>DISCOVER YOUR STYLE</span>
+        <span>KHÁM PHÁ PHONG CÁCH CỦA RIÊNG BẠN</span>
         <h1>Bộ sưu tập EVA</h1>
         <p>Khám phá phong cách dành riêng cho bạn.</p>
       </div>
@@ -131,9 +140,9 @@ const Products = () => {
       <div className="container products-container">
         <div className="products-heading">
           <div>
-            <span className="section-eyebrow">EVA COLLECTION</span>
-            <h2>Tất cả sản phẩm</h2>
-            <p>{filteredProducts.length} sản phẩm</p>
+            <span className="section-eyebrow">BỘ SƯU TẬP EVA</span>
+            <h2>{category?.name ?? "Tất cả sản phẩm"}</h2>
+            {!loadingResults && !error && <p>{filteredProducts.length} sản phẩm</p>}
           </div>
         </div>
 
@@ -144,8 +153,6 @@ const Products = () => {
               value={keyword}
               onChange={(event) => {
                 const value = event.target.value;
-                setCurrentPage(1);
-
                 setSearchParams((prev) => {
                   const params = new URLSearchParams(prev);
 
@@ -166,17 +173,27 @@ const Products = () => {
             <SlidersHorizontal size={17} />
 
             <select
-              value={category}
+              aria-label="Danh mục"
+              value={category?.slug ?? "all"}
               onChange={(event) => {
-                setCategory(event.target.value);
-                setCurrentPage(1);
+                const value = event.target.value;
+                setSearchParams((prev) => {
+                  const params = new URLSearchParams(prev);
+
+                  if (value === "all") {
+                    params.delete("category");
+                  } else {
+                    params.set("category", value);
+                  }
+
+                  return params;
+                });
               }}
             >
               <option value="all">Tất cả danh mục</option>
-              <option value="ao">Áo</option>
-              <option value="quan">Quần</option>
-              <option value="vay">Váy</option>
-              <option value="phu-kien">Phụ kiện</option>
+              {shopCategories.map(({ slug, name }) => (
+                <option key={slug} value={slug}>{name}</option>
+              ))}
             </select>
 
             <select
@@ -206,25 +223,25 @@ const Products = () => {
           </div>
         </div>
 
-        {loading && (
+        {loadingResults && (
           <div className="products-message">
             Đang tải sản phẩm...
           </div>
         )}
 
-        {!loading && error && (
+        {!loadingResults && error && (
           <div className="products-message error-message">
             {error}
           </div>
         )}
 
-        {!loading && !error && filteredProducts.length === 0 && (
+        {!loadingResults && !error && filteredProducts.length === 0 && (
           <div className="products-message">
             Không tìm thấy sản phẩm phù hợp.
           </div>
         )}
 
-        {!loading && !error && filteredProducts.length > 0 && (
+        {!loadingResults && !error && filteredProducts.length > 0 && (
           <>
             <div className="product-grid">
               {currentProducts.map((product) => (
@@ -240,11 +257,11 @@ const Products = () => {
                     />
 
                     {product.trang_thai === "NEW" && (
-                      <span className="product-label">NEW</span>
+                      <span className="product-label">MỚI</span>
                     )}
 
                     {product.trang_thai === "ON_SALE" && (
-                      <span className="product-label">SALE</span>
+                      <span className="product-label">GIẢM GIÁ</span>
                     )}
 
                     {product.trang_thai === "OUT_OF_STOCK" && (
@@ -276,9 +293,7 @@ const Products = () => {
                 <button
                   type="button"
                   disabled={currentPage === 1}
-                  onClick={() =>
-                    setCurrentPage((prev) => prev - 1)
-                  }
+                  onClick={() => setCurrentPage(currentPage - 1)}
                 >
                   ‹
                 </button>
@@ -299,9 +314,7 @@ const Products = () => {
                 <button
                   type="button"
                   disabled={currentPage === totalPages}
-                  onClick={() =>
-                    setCurrentPage((prev) => prev + 1)
-                  }
+                  onClick={() => setCurrentPage(currentPage + 1)}
                 >
                   ›
                 </button>

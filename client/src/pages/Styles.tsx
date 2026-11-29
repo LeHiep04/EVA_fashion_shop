@@ -10,7 +10,7 @@ const styles = [
       "Ưu tiên những thiết kế tối giản, gam màu trung tính và đường nét tinh tế. Ít nhưng chất lượng, dễ phối trong mọi hoàn cảnh.",
     image:
       "https://images.unsplash.com/photo-1490481651871-ab68de25d43d?auto=format&fit=crop&w=900&q=85",
-    tag: "LESS IS MORE",
+    tag: "Tối giản",
   },
   {
     name: "Streetwear",
@@ -19,7 +19,7 @@ const styles = [
       "Phong cách đường phố với form rộng, layering và những điểm nhấn cá tính. Thể hiện chất riêng qua cách phối đồ.",
     image:
       "https://images.unsplash.com/photo-1529139574466-a303027c1d8b?auto=format&fit=crop&w=900&q=85",
-    tag: "EXPRESS YOURSELF",
+    tag: "Đường phố",
   },
   {
     name: "Y2K",
@@ -28,7 +28,7 @@ const styles = [
       "Cảm hứng thời trang đầu những năm 2000 với màu sắc nổi bật, kiểu dáng độc đáo và sự phá cách đầy thú vị.",
     image:
       "https://images.unsplash.com/photo-1539109136881-3be0616acf4b?auto=format&fit=crop&w=900&q=85",
-    tag: "RETRO VIBES",
+    tag: "Y2K",
   },
   {
     name: "Office Chic",
@@ -37,7 +37,7 @@ const styles = [
       "Sự kết hợp giữa nét thanh lịch công sở và tinh thần thời trang hiện đại, phù hợp cho công việc lẫn những buổi gặp gỡ.",
     image:
       "https://images.unsplash.com/photo-1483985988355-763728e1935b?auto=format&fit=crop&w=900&q=85",
-    tag: "MODERN ELEGANCE",
+    tag: "Công sở",
   },
 ];
 
@@ -47,7 +47,7 @@ const Styles = () => {
       {/* Hero */}
       <section className="styles-hero">
         <div className="styles-hero-content">
-          <span className="styles-eyebrow">EVA STYLE JOURNAL</span>
+          <span className="styles-eyebrow">NHẬT KÝ PHONG CÁCH EVA</span>
 
           <h1>
             Khám phá phong cách
@@ -74,8 +74,8 @@ const Styles = () => {
           />
 
           <div className="styles-hero-caption">
-            <span>YOUR STYLE</span>
-            <strong>Your own story.</strong>
+            <span>PHONG CÁCH CỦA BẠN</span>
+            <strong>Câu chuyện của bạn.</strong>
           </div>
         </div>
       </section>
@@ -83,7 +83,7 @@ const Styles = () => {
       {/* Style cards */}
       <section className="styles-explore">
         <div className="styles-section-heading">
-          <span className="styles-eyebrow">FIND YOUR INSPIRATION</span>
+          <span className="styles-eyebrow">TÌM KIẾM CẢM HỨNG</span>
           <h2>Chọn phong cách bạn yêu thích</h2>
           <p>
             Khám phá những xu hướng và tìm kiếm cảm hứng phù hợp
@@ -134,7 +134,7 @@ const Styles = () => {
           <Sparkles size={26} />
         </div>
 
-        <span className="styles-eyebrow">YOUR PERSONAL STYLE</span>
+        <span className="styles-eyebrow">PHONG CÁCH RIÊNG CỦA BẠN</span>
 
         <h2>Không biết phong cách nào phù hợp với bạn?</h2>
 

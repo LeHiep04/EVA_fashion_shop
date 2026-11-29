@@ -28,12 +28,12 @@ const AuthLayout = ({
         </Link>
 
         <div className="auth-visual-content">
-          <span className="auth-eyebrow">ELEGANCE & STYLE</span>
+          <span className="auth-eyebrow">THANH LỊCH & PHONG CÁCH</span>
 
           <h1>
-            Style is a way
+            Phong cách nói lên
             <br />
-            to say <i>who you are.</i>
+            <i>bạn là ai.</i>
           </h1>
 
           <p>
@@ -43,7 +43,7 @@ const AuthLayout = ({
         </div>
 
         <span className="auth-visual-bottom">
-          DISCOVER YOUR OWN STYLE
+          KHÁM PHÁ PHONG CÁCH CỦA RIÊNG BẠN
         </span>
       </section>
 
@@ -54,7 +54,7 @@ const AuthLayout = ({
           </Link>
 
           <div className="auth-heading">
-            <span className="auth-eyebrow">WELCOME TO EVA</span>
+            <span className="auth-eyebrow">CHÀO MỪNG BẠN ĐẾN VỚI EVA</span>
             <h2>{title}</h2>
             <p>{subtitle}</p>
           </div>

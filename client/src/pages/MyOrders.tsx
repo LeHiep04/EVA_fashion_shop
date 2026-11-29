@@ -75,7 +75,7 @@ function MyOrders() {
         </div>
 
         <header className="my-orders-heading">
-          <span>YOUR ORDERS</span>
+          <span>ĐƠN HÀNG</span>
           <h1>Đơn hàng của tôi<span>.</span></h1>
           <p>Theo dõi và quản lý các đơn hàng tại EVA.</p>
         </header>

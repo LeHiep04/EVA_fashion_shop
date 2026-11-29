@@ -8,7 +8,7 @@ import {
 } from "../services/productService";
 
 import type { Product } from "../types/product";
-import { Link } from "react-router-dom";
+import { Link, useLocation } from "react-router-dom";
 import {
   ArrowRight,
   ArrowUpRight,
@@ -18,42 +18,22 @@ import {
   ShieldCheck,
 } from "lucide-react";
 import HeroSlider from "../components/home/HeroSlider";
-
-const categories = [
-  {
-    name: "Áo",
-    subtitle: "Thanh lịch mỗi ngày",
-    image:
-      "https://images.unsplash.com/photo-1598554747436-c9293d6a588f?w=700",
-    link: "/products?category=ao",
-  },
-  {
-    name: "Quần",
-    subtitle: "Tự tin thể hiện cá tính",
-    image:
-      "https://images.unsplash.com/photo-1541099649105-f69ad21f3246?w=700",
-    link: "/products?category=quan",
-  },
-  {
-    name: "Váy",
-    subtitle: "Nét đẹp đầy cuốn hút",
-    image:
-      "https://images.unsplash.com/photo-1566174053879-31528523f8ae?w=700",
-    link: "/products?category=vay",
-  },
-  {
-    name: "Phụ kiện",
-    subtitle: "Hoàn thiện phong cách",
-    image:
-      "https://images.unsplash.com/photo-1611652022419-a9419f74343d?w=700",
-    link: "/products?category=phu-kien",
-  },
-];
-
+import ClothingRack from "../components/home/ClothingRack";
+import StyleSection from "../components/home/StyleSection";
+import { shopCategories } from "../data/shopCategories";
 
 const Home = () => {
   const [products, setProducts] = useState<Product[]>([]);
   const [loadingProducts, setLoadingProducts] = useState(true);
+  const { hash, key } = useLocation();
+
+  useEffect(() => {
+    if (hash === "#phong-cach") {
+      const section = document.getElementById("phong-cach");
+      section?.scrollIntoView();
+      section?.focus({ preventScroll: true });
+    }
+  }, [hash, key]);
 
   useEffect(() => {
     let mounted = true;
@@ -91,11 +71,8 @@ const Home = () => {
 
   return (
     <div className="home-page">
-      {/* Hero Banner Slider */}
       <HeroSlider />
-
-      {/* Benefits */}
-      <section className="benefits container">
+       <section className="benefits container" aria-label="Dịch vụ mua sắm tại EVA">
         <div>
           <Truck />
           <span>
@@ -120,14 +97,11 @@ const Home = () => {
           </span>
         </div>
       </section>
-
-      {/* Categories */}
+      
       <section className="section container">
         <div className="section-heading">
           <div>
-            <span className="section-eyebrow">EXPLORE EVA</span>
             <h2>Khám phá danh mục</h2>
-            <p>Những lựa chọn dành riêng cho phong cách của bạn.</p>
           </div>
 
           <Link to="/products" className="text-link">
@@ -136,13 +110,13 @@ const Home = () => {
         </div>
 
         <div className="category-grid">
-          {categories.map((category) => (
+          {shopCategories.map((category) => (
             <Link
-              to={category.link}
+              to={`/products?category=${category.slug}`}
               className="category-card"
-              key={category.name}
+              key={category.slug}
             >
-              <img src={category.image} alt={category.name} />
+              <img src={category.image} alt="" loading="lazy" />
               <div className="category-info">
                 <span>{category.subtitle}</span>
                 <h3>{category.name}</h3>
@@ -155,14 +129,16 @@ const Home = () => {
         </div>
       </section>
 
-      {/* Featured products */}
+      
+      <StyleSection />
+
+      {!loadingProducts && <ClothingRack products={products} />}
+
       <section className="section featured-section">
         <div className="container">
           <div className="section-heading">
             <div>
-              <span className="section-eyebrow">OUR SELECTION</span>
               <h2>Sản phẩm nổi bật</h2>
-              <p>Những thiết kế được yêu thích tại EVA.</p>
             </div>
 
             <Link to="/products" className="text-link">
@@ -191,8 +167,8 @@ const Home = () => {
 
                     <span className="product-label">
                       {product.trang_thai === "ON_SALE"
-                        ? "SALE"
-                        : "NEW"}
+                        ? "GIẢM GIÁ"
+                        : "MỚI"}
                     </span>
                   </div>
 
@@ -216,18 +192,18 @@ const Home = () => {
         </div>
       </section>
 
-      {/* AI consultation */}
       <section className="ai-section container">
         <div className="ai-image">
           <img
             src="https://images.unsplash.com/photo-1485230895905-ec40ba36b9bc?w=1000"
-            alt="Personal fashion styling"
+            alt=""
+            loading="lazy"
           />
         </div>
 
         <div className="ai-content">
           <span className="section-eyebrow">
-            <Sparkles size={15} /> EVA PERSONAL STYLIST
+            <Sparkles size={15} /> TRỢ LÝ THỜI TRANG EVA AI
           </span>
 
           <h2>
@@ -242,15 +218,14 @@ const Home = () => {
             những bộ đồ phù hợp với phong cách cá nhân.
           </p>
 
-          <Link to="/styles" className="primary-button">
+          <Link to="/#phong-cach" className="primary-button">
             KHÁM PHÁ PHONG CÁCH <ArrowRight size={17} />
           </Link>
         </div>
       </section>
 
-      {/* Newsletter */}
+
       <section className="newsletter">
-        <span className="section-eyebrow">STAY CONNECTED</span>
         <h2>Nhận cảm hứng thời trang từ EVA</h2>
         <p>Cập nhật bộ sưu tập mới và ưu đãi dành riêng cho bạn.</p>
 

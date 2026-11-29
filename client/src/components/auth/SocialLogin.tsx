@@ -103,13 +103,13 @@ export default function SocialLogin() {
   if (!clientId) {
     return (
       <p className="social-error">
-        Chưa cấu hình Google Client ID.
+        Đăng nhập bằng Google chưa được thiết lập.
       </p>
     );
   }
 
   return (
-    <GoogleOAuthProvider clientId={clientId}>
+    <GoogleOAuthProvider clientId={clientId} locale="vi">
       <SocialLoginContent />
     </GoogleOAuthProvider>
   );

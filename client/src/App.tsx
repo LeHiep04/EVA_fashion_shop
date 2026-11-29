@@ -1,12 +1,11 @@
 
-import { BrowserRouter, Routes, Route } from "react-router-dom";
+import { BrowserRouter, Navigate, Routes, Route } from "react-router-dom";
 
 import MainLayout from "./components/layout/MainLayout";
 import Home from "./pages/Home";
 import Products from "./pages/Products";
 import ProductDetail from "./pages/ProductDetail";
 import Cart from "./pages/Cart";
-import Styles from "./pages/Styles";
 import About from "./pages/About";
 import ProtectedRoute from "./components/auth/ProtectedRoute";
 import { AuthProvider } from "./contexts/AuthProvider";
@@ -40,7 +39,7 @@ function App() {
               <Route path="/products" element={<Products />} />
               <Route path="/products/:id" element={<ProductDetail />} />
               <Route path="/cart" element={<Cart />} />
-              <Route path="/styles" element={<Styles />} />
+              <Route path="/styles" element={<Navigate to="/#phong-cach" replace />} />
               <Route path="/about" element={<About />} />
             </Route>
 

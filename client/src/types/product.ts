@@ -14,6 +14,7 @@ export interface ProductVariant {
 
 export interface Product {
   ma_sp: number;
+  ma_dm?: number;
   ten_sp: string;
   mo_ta: string | null;
   gia: number | string;

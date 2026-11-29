@@ -262,7 +262,6 @@
   }
 }
 /* Fix Vietnamese typography */
-.styles-page,
 .about-page {
   letter-spacing: normal;
   word-spacing: normal;
@@ -270,13 +269,9 @@
   text-rendering: optimizeLegibility;
 }
 
-.styles-page h1,
-.styles-page h2,
-.styles-page h3,
 .about-page h1,
 .about-page h2,
 .about-page h3,
-.styles-page p,
 .about-page p {
   letter-spacing: normal;
 }

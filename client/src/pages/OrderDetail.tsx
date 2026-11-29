@@ -120,7 +120,7 @@ function OrderDetail() {
             Quay lại đơn hàng
           </Link>
 
-          <span>ORDER DETAILS</span>
+          <span>CHI TIẾT ĐƠN HÀNG</span>
           <h1>Đơn hàng #{order.ma_dh}<span>.</span></h1>
           <p>Đặt hàng lúc {formatDate(order.ngay_dat)}</p>
         </header>

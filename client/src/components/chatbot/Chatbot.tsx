@@ -20,7 +20,7 @@ const Chatbot = () => {
       id: 1,
       role: "assistant",
       content:
-        "Xin chào! Mình là EVA AI Stylist. Bạn đang muốn tìm trang phục cho dịp nào? Mình có thể giúp bạn chọn phong cách phù hợp nhé!",
+        "Xin chào! Mình là trợ lý thời trang EVA AI. Bạn đang muốn tìm trang phục cho dịp nào? Mình có thể giúp bạn chọn phong cách phù hợp nhé!",
       includeInHistory: false,
     },
   ]);
@@ -132,7 +132,7 @@ const handleSendMessage = async () => {
               </div>
 
               <div>
-                <h3>EVA AI Stylist</h3>
+                <h3>EVA AI</h3>
                 <span>Trợ lý tư vấn thời trang</span>
               </div>
             </div>
@@ -140,7 +140,7 @@ const handleSendMessage = async () => {
             <button
               className="chatbot-close"
               onClick={() => setIsOpen(false)}
-              aria-label="Đóng chatbot"
+              aria-label="Đóng trò chuyện"
             >
               <X size={21} />
             </button>
@@ -202,7 +202,7 @@ const handleSendMessage = async () => {
           </div>
 
           <div className="chatbot-footer">
-            EVA AI Stylist · Tư vấn phong cách cùng bạn
+            EVA AI · Tư vấn phong cách cùng bạn
           </div>
         </div>
       )}

@@ -16,7 +16,7 @@ function OrderSuccess() {
           <CheckCircle2 size={54} />
         </div>
 
-        <span className="order-success-eyebrow">ORDER COMPLETED</span>
+        <span className="order-success-eyebrow">HOÀN THÀNH ĐƠN HÀNG</span>
         <h1>Đặt hàng thành công<span>!</span></h1>
 
         <p>

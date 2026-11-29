@@ -33,10 +33,10 @@ function Cart() {
 
         <header className="cart-heading">
           <span className="cart-heading-eyebrow">
-            YOUR SELECTION
+           BỘ SƯU TẬP CỦA BẠN
           </span>
 
-          <h1>Shopping Bag<span>.</span></h1>
+          <h1>GIỎ HÀNG<span>.</span></h1>
 
           <p>
             Bạn đang có{" "}

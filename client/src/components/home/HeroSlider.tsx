@@ -9,7 +9,7 @@ const slides = [
     id: 1,
     image:
       "https://images.unsplash.com/photo-1483985988355-763728e1935b?w=2000",
-    eyebrow: "NEW COLLECTION · 2026",
+    eyebrow: "BỘ SƯU TẬP MỚI · 2026",
     title: "Vẻ đẹp của bạn, phong cách của riêng bạn.",
     description:
       "Khám phá những thiết kế tinh tế, hiện đại và tìm thấy phiên bản tuyệt vời nhất của chính mình.",
@@ -20,7 +20,7 @@ const slides = [
     id: 2,
     image:
       "https://images.unsplash.com/photo-1529139574466-a303027c1d8b?w=2000",
-    eyebrow: "EVA STREETWEAR",
+    eyebrow: "PHONG CÁCH ĐƯỜNG PHỐ EVA",
     title: "Tự tin thể hiện cá tính.",
     description:
       "Khẳng định phong cách riêng với những thiết kế trẻ trung và năng động.",
@@ -31,12 +31,12 @@ const slides = [
     id: 3,
     image:
       "https://images.unsplash.com/photo-1490481651871-ab68de25d43d?w=2000",
-    eyebrow: "EVA MINIMAL COLLECTION",
+    eyebrow: "BỘ SƯU TẬP TỐI GIẢN EVA",
     title: "Đơn giản nhưng khác biệt.",
     description:
       "Tìm kiếm vẻ đẹp tinh tế từ những thiết kế tối giản và thanh lịch.",
-    button: "KHÁM PHÁ BỘ SƯU TẬP",
-    link: "/styles",
+    button: "KHÁM PHÁ PHONG CÁCH",
+    link: "/#phong-cach",
   },
 ];
 
@@ -102,7 +102,7 @@ function HeroSlider() {
         type="button"
         className="hero-nav hero-prev"
         onClick={prevSlide}
-        aria-label="Banner trước"
+        aria-label="Ảnh giới thiệu trước"
       >
         <ChevronLeft size={24} />
       </button>
@@ -111,7 +111,7 @@ function HeroSlider() {
         type="button"
         className="hero-nav hero-next"
         onClick={nextSlide}
-        aria-label="Banner tiếp theo"
+        aria-label="Ảnh giới thiệu tiếp theo"
       >
         <ChevronRight size={24} />
       </button>
@@ -125,7 +125,7 @@ function HeroSlider() {
             className={`hero-dot ${
               index === currentSlide ? "active" : ""
             }`}
-            aria-label={`Chuyển đến banner ${index + 1}`}
+            aria-label={`Chuyển đến ảnh giới thiệu ${index + 1}`}
             aria-current={index === currentSlide ? "true" : undefined}
           />
         ))}

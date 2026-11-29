@@ -41,7 +41,7 @@ function CartItem({
       </Link>
 
       <div className="cart-item-info">
-        <span className="cart-item-label">EVA COLLECTION</span>
+        <span className="cart-item-label">BỘ SƯU TẬP EVA</span>
 
         <Link
           to={`/products/${product.ma_sp}`}
@@ -51,7 +51,7 @@ function CartItem({
         </Link>
 
         <div className="cart-variant-info">
-          <span>Size: {variant.ten_size}</span>
+          <span>Kích thước: {variant.ten_size}</span>
           <span>Màu: {variant.ten_mau}</span>
         </div>
 

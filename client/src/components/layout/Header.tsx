@@ -1,6 +1,6 @@
 
-import { useState } from "react";
-import { Link, NavLink, useNavigate } from "react-router-dom";
+import { useEffect, useRef, useState } from "react";
+import { Link, NavLink, useLocation, useNavigate } from "react-router-dom";
 import {
   Search,
   ShoppingBag,
@@ -14,6 +14,7 @@ import {
 
 import { useCart } from "../../contexts/useCart";
 import { useAuth } from "../../contexts/useAuth";
+import { shopCategories } from "../../data/shopCategories";
 
 const Header = () => {
   const { totalItems } = useCart();
@@ -24,7 +25,33 @@ const Header = () => {
   const [searchKeyword, setSearchKeyword] = useState("");
   const [accountMenuOpen, setAccountMenuOpen] = useState(false);
 
+  const categoryMenuRef = useRef<HTMLDetailsElement>(null);
+  const categoryTriggerRef = useRef<HTMLElement>(null);
   const navigate = useNavigate();
+  const { pathname, search } = useLocation();
+  const categorySlug = pathname === "/products"
+    ? new URLSearchParams(search).get("category")
+    : null;
+  const activeCategory = shopCategories.find(({ slug }) => slug === categorySlug);
+
+  useEffect(() => {
+    const menu = categoryMenuRef.current;
+    if (!menu) return;
+
+    const closeOnOutsideClick = (event: PointerEvent) => {
+      if (menu.open && event.target instanceof Node && !menu.contains(event.target)) {
+        menu.open = false;
+      }
+    };
+
+    document.addEventListener("pointerdown", closeOnOutsideClick);
+    return () => document.removeEventListener("pointerdown", closeOnOutsideClick);
+  }, []);
+
+  const closeMenu = () => {
+    setMenuOpen(false);
+    if (categoryMenuRef.current) categoryMenuRef.current.open = false;
+  };
 
   const handleSearch = (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -35,9 +62,8 @@ const Header = () => {
 
     navigate(`/products?search=${encodeURIComponent(keyword)}`);
     setSearchOpen(false);
+    closeMenu();
   };
-
-  const closeMenu = () => setMenuOpen(false);
 
   const handleLogout = () => {
     logout();
@@ -71,30 +97,69 @@ const Header = () => {
         <button
           type="button"
           className="mobile-menu"
-          aria-label={menuOpen ? "Đóng menu" : "Mở menu"}
+          aria-label={menuOpen ? "Đóng điều hướng" : "Mở điều hướng"}
           aria-expanded={menuOpen}
-          onClick={() => setMenuOpen(!menuOpen)}
+          aria-controls="main-navigation"
+          onClick={() => menuOpen ? closeMenu() : setMenuOpen(true)}
         >
           {menuOpen ? <X size={22} /> : <Menu size={22} />}
         </button>
 
         <Link to="/" className="logo" onClick={closeMenu}>
           EVA<span>.</span>
-          <small>ELEGANCE & STYLE</small>
+          <small>THANH LỊCH & PHONG CÁCH</small>
         </Link>
 
-        <nav className={`navigation ${menuOpen ? "navigation-open" : ""}`}>
+        <nav
+          id="main-navigation"
+          className={`navigation ${menuOpen ? "navigation-open" : ""}`}
+          aria-label="Điều hướng chính"
+        >
           <NavLink to="/" onClick={closeMenu}>
             Trang chủ
           </NavLink>
 
-          <NavLink to="/products" onClick={closeMenu}>
+          <NavLink
+            to="/products"
+            aria-current={activeCategory ? "false" : "page"}
+            className={({ isActive }) => isActive && !activeCategory ? "active" : undefined}
+            onClick={closeMenu}
+          >
             Sản phẩm
           </NavLink>
 
-          <NavLink to="/styles" onClick={closeMenu}>
-            Khám phá phong cách
-          </NavLink>
+          <details
+            className="category-menu"
+            ref={categoryMenuRef}
+            onBlur={(event) => {
+              if (!event.currentTarget.contains(event.relatedTarget)) {
+                event.currentTarget.open = false;
+              }
+            }}
+            onKeyDown={(event) => {
+              if (event.key === "Escape" && event.currentTarget.open) {
+                event.currentTarget.open = false;
+                categoryTriggerRef.current?.focus();
+              }
+            }}
+          >
+            <summary className="category-trigger" ref={categoryTriggerRef}>
+              Danh mục <ChevronDown size={15} aria-hidden="true" />
+            </summary>
+            <ul className="category-dropdown">
+              {shopCategories.map(({ slug, name }) => (
+                <li key={slug}>
+                  <Link
+                    to={`/products?category=${slug}`}
+                    aria-current={activeCategory?.slug === slug ? "page" : undefined}
+                    onClick={closeMenu}
+                  >
+                    {name}
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          </details>
 
           <NavLink to="/about" onClick={closeMenu}>
             Giới thiệu
@@ -115,7 +180,7 @@ const Header = () => {
               <button
                 type="button"
                 className="account-trigger"
-                aria-label="Menu tài khoản"
+                aria-label="Tùy chọn tài khoản"
                 aria-expanded={accountMenuOpen}
                 onClick={() => setAccountMenuOpen((prev) => !prev)}
               >

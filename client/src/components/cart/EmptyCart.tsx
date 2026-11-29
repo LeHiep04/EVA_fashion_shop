@@ -11,7 +11,7 @@ function EmptyCart() {
         </div>
 
         <span className="cart-empty-eyebrow">
-          EVA COLLECTION
+          BỘ SƯU TẬP EVA
         </span>
 
         <h1>Giỏ hàng đang chờ bạn</h1>

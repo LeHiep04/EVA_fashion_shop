@@ -193,7 +193,7 @@ const ProductDetail = () => {
         </div>
 
         <div className="detail-content">
-          <span className="section-eyebrow">EVA COLLECTION</span>
+          <span className="section-eyebrow">BỘ SƯU TẬP EVA</span>
 
           <h1>{product.ten_sp}</h1>
 

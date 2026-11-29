@@ -10,12 +10,12 @@ const About = () => {
         <div className="about-hero-image">
           <img
             src="https://images.unsplash.com/photo-1483985988355-763728e1935b?auto=format&fit=crop&w=1400&q=90"
-            alt="EVA fashion collection"
+            alt="Bộ sưu tập thời trang EVA"
           />
         </div>
 
         <div className="about-hero-content">
-          <span className="about-eyebrow">ABOUT EVA</span>
+          <span className="about-eyebrow">VỀ EVA</span>
 
           <h1>
             Thời trang là cách
@@ -43,13 +43,13 @@ const About = () => {
         <div className="about-story-image">
           <img
             src="https://images.unsplash.com/photo-1490481651871-ab68de25d43d?auto=format&fit=crop&w=900&q=85"
-            alt="Fashion and personal style"
+            alt="Trang phục thể hiện phong cách cá nhân"
             loading="lazy"
           />
         </div>
 
         <div className="about-story-content">
-          <span className="about-eyebrow">OUR STORY</span>
+          <span className="about-eyebrow">CÂU CHUYỆN CỦA EVA</span>
 
           <h2>Không chỉ là quần áo. Đó là phong cách sống.</h2>
 
@@ -59,7 +59,7 @@ const About = () => {
           </p>
 
           <p>
-            Từ những thiết kế tối giản đến các outfit cá tính, EVA hướng
+            Từ những thiết kế tối giản đến các bộ trang phục cá tính, EVA hướng
             đến sự đa dạng, linh hoạt và tính ứng dụng trong cuộc sống
             hàng ngày.
           </p>
@@ -74,7 +74,7 @@ const About = () => {
       {/* Values */}
       <section className="about-values">
         <div className="about-section-heading">
-          <span className="about-eyebrow">OUR VALUES</span>
+          <span className="about-eyebrow">GIÁ TRỊ CỦA EVA</span>
           <h2>Điều EVA hướng đến</h2>
         </div>
 
@@ -122,19 +122,19 @@ const About = () => {
 
       {/* Brand statement */}
       <section className="about-statement">
-        <span className="about-eyebrow">ELEGANCE & STYLE</span>
+        <span className="about-eyebrow">THANH LỊCH & PHONG CÁCH</span>
 
         <h2>
-          Be yourself.
+          Là chính mình.
           <br />
-          Wear your story.
+          Tỏa sáng theo cách riêng.
         </h2>
 
         <p>
           Hãy để thời trang trở thành ngôn ngữ của riêng bạn.
         </p>
 
-        <Link to="/styles" className="about-button">
+        <Link to="/#phong-cach" className="about-button">
           Khám phá phong cách
           <ArrowRight size={18} />
         </Link>

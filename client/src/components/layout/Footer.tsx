@@ -4,7 +4,7 @@ const Footer = () => {
       <div className="footer-content">
         <div className="footer-brand">
           <h2>EVA.</h2>
-          <p>Elegance & Style</p>
+          <p>Thanh lịch & phong cách</p>
           <span>
             Tôn vinh vẻ đẹp riêng của bạn qua từng phong cách.
           </span>
@@ -27,12 +27,12 @@ const Footer = () => {
         <div>
           <h3>Liên hệ</h3>
           <p>Email: support@eva-fashion.vn</p>
-          <p>Hotline: 1900 0000</p>
+          <p>Đường dây hỗ trợ: 1900 0000</p>
         </div>
       </div>
 
       <div className="footer-bottom">
-        © 2026 EVA - Elegance & Style. All rights reserved.
+        © 2026 EVA. Bảo lưu mọi quyền.
       </div>
     </footer>
   );
