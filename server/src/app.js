@@ -22,16 +22,42 @@ app.use(
   "/uploads",
   express.static(path.resolve(__dirname, "../uploads"))
 );
+
 const allowedOrigins = [
   "http://localhost:5173",
+  "http://localhost:5174",
+  "http://localhost:5176",
   "https://eva-fashion-shop.vercel.app",
 ];
 
 app.use(
   cors({
-    origin: allowedOrigins,
+    origin: (origin, callback) => {
+      // Cho phép request không có Origin
+      if (!origin) {
+        return callback(null, true);
+      }
+
+      // Cho phép các domain đã khai báo
+      if (allowedOrigins.includes(origin)) {
+        return callback(null, true);
+      }
+
+      // Cho phép deployment preview của chính dự án EVA
+      const isEvaVercelDeployment =
+        /^https:\/\/eva-fashion-shop-[a-z0-9-]+-lehiep04\.vercel\.app$/.test(
+          origin
+        );
+
+      if (isEvaVercelDeployment) {
+        return callback(null, true);
+      }
+
+      callback(new Error("Không cho phép truy cập từ domain này."));
+    },
   })
 );
+
 app.use(express.json({ limit: "1mb" }));
 
 app.get("/", (req, res) => {
