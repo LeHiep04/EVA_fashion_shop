@@ -59,7 +59,7 @@ export function getProductImage(product: Product): string {
     return `http://localhost:3000${image.startsWith("/") ? "" : "/"}${image}`;
   }
 
-  // Ảnh tạm thời nếu sản phẩm chưa có ảnh trong database
+  
   const fallbackImages: Record<number, string> = {
     1: "https://images.unsplash.com/photo-1521572163474-6864f9cf17ab?w=700",
     2: "https://images.unsplash.com/photo-1598033129183-c4f50c736f10?w=700",

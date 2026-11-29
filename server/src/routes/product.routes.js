@@ -27,7 +27,6 @@ router.get("/options", getProductOptions);
 router.get("/", getProducts);
 
 // API chỉ dành cho ADMIN
-// Đặt các route cụ thể trước route /:id
 router.get(
   "/admin",
   authenticateToken,
@@ -72,7 +71,6 @@ router.patch(
   restoreProduct
 );
 
-// Route động đặt cuối cùng
 router.get("/:id", getProductById);
 
 export default router;

@@ -52,7 +52,6 @@ export async function uploadProductImages(
   return images;
 }
 
-// Dọn ảnh đã tải lên nếu thao tác thêm/sửa sản phẩm thất bại.
 export async function cleanupUploadedImages(publicIds) {
   await Promise.allSettled(
     publicIds.map((publicId) =>

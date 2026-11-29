@@ -78,7 +78,7 @@ function Checkout() {
       const data = await getMyAddresses();
       setAddresses(data);
 
-      // Tìm địa chỉ vừa thêm để tự động chọn.
+      
       const addedAddress = data.find(
         (address) =>
           address.nguoi_nhan === newAddress.nguoi_nhan &&
@@ -133,7 +133,7 @@ function Checkout() {
         })),
       });
 
-      // Chỉ xóa giỏ hàng sau khi backend xác nhận tạo đơn thành công.
+      
       clearCart();
 
       navigate("/checkout/success", {

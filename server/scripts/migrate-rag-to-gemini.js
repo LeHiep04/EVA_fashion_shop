@@ -35,7 +35,7 @@ async function qdrantRequest(path, options = {}) {
   return response.json();
 }
 
-// Đọc toàn bộ tài liệu từ collection cũ
+
 async function getOldDocuments() {
   const documents = [];
   let offset = undefined;
@@ -68,7 +68,7 @@ async function getOldDocuments() {
   return documents;
 }
 
-// Tạo collection mới nếu chưa tồn tại
+
 async function createNewCollection() {
   const response = await fetch(
     `${QDRANT_URL}/collections/${NEW_COLLECTION}`

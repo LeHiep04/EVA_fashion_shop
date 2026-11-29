@@ -89,9 +89,6 @@ export async function loginWithGoogle(credential) {
         error.status = 409;
         throw error;
       }
-
-      // Mật khẩu ngẫu nhiên để tương thích cột mat_khau NOT NULL.
-      // Không dùng mật khẩu Google và không tiết lộ giá trị này.
       const randomPassword = randomBytes(48).toString("hex");
       const hashedPassword = await bcrypt.hash(randomPassword, 10);
 

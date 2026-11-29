@@ -48,7 +48,6 @@ export async function getProductById(req, res) {
   try {
     const { id } = req.params;
 
-    // Lấy thông tin sản phẩm và ảnh đại diện
     const [products] = await db.query(
       `
         SELECT
@@ -404,7 +403,7 @@ export async function createProduct(req, res) {
       });
     }
 
-    // Kiểm tra thông tin bắt buộc
+    
     if (!ma_dm || !ten_sp?.trim() || !gia) {
       return res.status(400).json({
         success: false,
@@ -539,8 +538,6 @@ export async function createProduct(req, res) {
 
     const productId = productResult.insertId;
 
-
-    // Upload ảnh từ máy lên Cloudinary
     const uploadedImages = await uploadProductImages(
       files,
       uploadedAssetIds
@@ -554,7 +551,7 @@ export async function createProduct(req, res) {
       ...uploadedImages,
     ];
 
-    // Xác định ảnh đại diện
+
     let mainImageIndex = 0;
 
     if (mainImage?.type === "url") {
@@ -635,7 +632,7 @@ export async function createProduct(req, res) {
       await connection.rollback();
     }
 
-    // Dọn ảnh Cloudinary mới nếu thêm sản phẩm thất bại
+
     await cleanupUploadedImages(uploadedAssetIds);
 
     console.error("Create product error:", error);
@@ -651,7 +648,6 @@ export async function createProduct(req, res) {
     }
   }
 }
-// Lấy đầy đủ thông tin sản phẩm dành cho Admin
 
 export async function getAdminProductById(req, res) {
   try {
@@ -1021,7 +1017,7 @@ export async function updateProduct(req, res) {
     );
 
     const keptVariantIds = [];
-    // Tạm đổi SKU của các biến thể hiện tại để tránh xung đột UNIQUE
+
     await connection.query(
       `
         UPDATE bien_the_san_pham
@@ -1035,7 +1031,7 @@ export async function updateProduct(req, res) {
       `,
       [id]
     );
-    // Cập nhật biến thể cũ hoặc thêm biến thể mới
+
     for (const variant of variants) {
       const variantId = Number(variant.ma_bien_the);
 
@@ -1287,8 +1283,7 @@ export async function updateProduct(req, res) {
       selectedMainImageId = selectedImage?.ma_anh ?? null;
     }
 
-    // Nếu frontend không gửi ảnh đại diện,
-    // giữ ảnh đại diện cũ nếu còn tồn tại
+
     if (!selectedMainImageId) {
       const oldMainImage = oldImages.find(
         (image) =>
@@ -1310,8 +1305,6 @@ export async function updateProduct(req, res) {
       [id]
     );
 
-    // Nếu không còn ảnh đại diện hợp lệ,
-    // mặc định chọn ảnh đầu tiên
     if (
       !selectedMainImageId ||
       !allImages.some(
@@ -1354,7 +1347,7 @@ export async function updateProduct(req, res) {
       transactionStarted = false;
     }
 
-    // Dọn ảnh Cloudinary mới nếu cập nhật thất bại
+
     await cleanupUploadedImages(uploadedAssetIds);
 
     console.error("Update product error:", error);

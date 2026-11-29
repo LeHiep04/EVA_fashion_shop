@@ -33,17 +33,14 @@ const allowedOrigins = [
 app.use(
   cors({
     origin: (origin, callback) => {
-      // Cho phép request không có Origin
       if (!origin) {
         return callback(null, true);
       }
 
-      // Cho phép các domain đã khai báo
       if (allowedOrigins.includes(origin)) {
         return callback(null, true);
       }
 
-      // Cho phép deployment preview của chính dự án EVA
       const isEvaVercelDeployment =
         /^https:\/\/eva-fashion-shop-[a-z0-9-]+-lehiep04\.vercel\.app$/.test(
           origin

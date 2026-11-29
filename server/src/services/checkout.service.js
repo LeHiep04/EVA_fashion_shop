@@ -141,7 +141,6 @@ export const createCheckoutOrder = async (ma_tk, data) => {
 
     tam_tinh = Math.round(tam_tinh * 100) / 100;
 
-    // Phí vận chuyển tạm thời bằng 0, chưa áp dụng voucher.
     const phi_van_chuyen = 0;
     const tien_giam = 0;
     const tong_tien = tam_tinh + phi_van_chuyen - tien_giam;

@@ -27,7 +27,6 @@ const BASE = "/images/clothing-rack";
 export default function ClothingRack({ products }: ClothingRackProps) {
   const [activeIndex, setActiveIndex] = useState(2);
 
-  // Display all five editorial models. Only show database price/link when matched.
   const items = GARMENTS.map((garment) => ({
     ...garment,
     product: products.find((product) =>

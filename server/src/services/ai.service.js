@@ -88,7 +88,6 @@ async function generateWithRetry(params) {
     } catch (error) {
       const status = Number(error?.status ?? error?.code);
 
-      // Chỉ thử lại khi Gemini quá tải (503)
       if (status !== 503 || attempt === maxRetries) {
         throw error;
       }
@@ -163,7 +162,6 @@ function findProductMention(text, products) {
   return null;
 }
 
-// Ưu tiên tin nhắn hiện tại, sau đó tìm trong lịch sử
 function resolveSizeProduct(question, history, products) {
   const messages = [
     question,
@@ -191,13 +189,11 @@ function resolveSizeProduct(question, history, products) {
 function isSimplePriceQuestion(question) {
   const text = normalizeProductText(question);
 
-  // Phải thực sự hỏi về giá
   const asksPrice =
     /\b(gia|bao nhieu tien|bao nhieu dong)\b/.test(text);
 
   if (!asksPrice) return false;
 
-  // Các yêu cầu phức tạp vẫn để Gemini xử lý
   const otherIntents = [
     /\bchat lieu\b/,
     /\bbao quan\b/,
@@ -290,13 +286,10 @@ function selectProductsForAI(
   products,
   sizeTarget
 ) {
-  // Các câu tìm kiếm, so sánh, phối đồ cần
-  // giữ danh sách sản phẩm đầy đủ.
   if (isBroadProductQuestion(question)) {
     return products;
   }
 
-  // Câu hỏi về một sản phẩm cụ thể.
   if (
     sizeTarget.status === "found" &&
     sizeTarget.product
@@ -304,8 +297,6 @@ function selectProductsForAI(
     return [sizeTarget.product];
   }
 
-  // Không xác định chắc chắn sản phẩm:
-  // giữ đầy đủ dữ liệu để tránh bỏ sót.
   return products;
 }
 
@@ -313,8 +304,6 @@ function selectProductsForAI(
 function parseSimplePriceFilter(question) {
   const text = normalizeProductText(question);
 
-  // Chỉ xử lý câu tìm sản phẩm đơn giản.
-  // Những câu cần tư vấn vẫn chuyển cho Gemini.
   const complexKeywords = [
     /\bphoi do\b/,
     /\btu van\b/,
@@ -353,7 +342,6 @@ function parseSimplePriceFilter(question) {
     .replace(/đ/g, "d")
     .toLowerCase();
 
-  // Hỗ trợ: 200.000đ, 200000đ, 200k, 200 nghìn
   const match = normalized.match(
     /\bduoi\s+(\d[\d.,]*)\s*(k|nghin|ngan|trieu|d|dong)?\b/
   );
@@ -455,8 +443,7 @@ export async function chatWithAI(question, history = []) {
   );
 
 
-  // Trả lời giá trực tiếp từ MySQL khi đã
-  // xác định đúng một sản phẩm.
+  // Trả lời giá trực tiếp từ MySQL
   if (
     isSimplePriceQuestion(question) &&
     !isBroadProductQuestion(question) &&

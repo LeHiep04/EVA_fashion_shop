@@ -40,8 +40,7 @@ const handleSendMessage = async () => {
 
   if (!content || isLoading) return;
 
-  // Lấy tối đa 10 tin nhắn trước đó.
-  // Không gửi lời chào mặc định hoặc thông báo lỗi.
+  
   const history = messages
     .filter((item) => item.includeInHistory !== false)
     .slice(-10)

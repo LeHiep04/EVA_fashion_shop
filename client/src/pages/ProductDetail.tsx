@@ -89,7 +89,7 @@ const ProductDetail = () => {
 
   const variants = product.variants ?? [];
 
-  // Chỉ lấy các size và màu đang có biến thể hoạt động
+
   const sizes = Array.from(
     new Map(
       variants.map((variant) => [variant.ma_size, variant])
@@ -100,7 +100,7 @@ const ProductDetail = () => {
     (variant) => variant.so_luong_ton > 0
   );
 
-  // Tìm biến thể đang được chọn
+ 
   let selectedVariant: ProductVariant | undefined;
 
   if (selectedSizeId !== null && selectedColorId !== null) {
@@ -111,12 +111,12 @@ const ProductDetail = () => {
     );
   }
 
-  // Mặc định chọn biến thể còn hàng đầu tiên
+  
   if (!selectedVariant) {
     selectedVariant = availableVariants[0];
   }
 
-  // Màu sắc tương ứng với size đang chọn
+  
   const currentSizeId = selectedVariant?.ma_size ?? null;
 
   const colors = variants.filter(
