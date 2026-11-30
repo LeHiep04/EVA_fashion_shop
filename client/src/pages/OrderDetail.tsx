@@ -1,81 +1,25 @@
 
-import { useEffect, useState } from "react";
+import { useCallback } from "react";
 import { Link, useParams } from "react-router-dom";
-import { ArrowLeft, MapPin, Package, CreditCard } from "lucide-react";
+import { ArrowLeft, MapPin, Package, CreditCard, RefreshCw } from "lucide-react";
 
-import {
-  getMyOrderById,
-  type OrderDetail as OrderDetailType,
-} from "../services/orderService";
-
+import { getMyOrderById } from "../services/orderService";
 import { formatPrice } from "../services/productService";
+import { useOrderQuery } from "../hooks/useOrderQuery";
+import { getOrderStatusLabel, orderProgress, orderPaymentStatusLabels } from "../utils/orderStatus";
 
+import "../styles/my-orders.css";
 import "../styles/order-detail.css";
-
-const statusLabels: Record<string, string> = {
-  PENDING: "Chờ xác nhận",
-  CONFIRMED: "Đã xác nhận",
-  PACKING: "Đang đóng gói",
-  SHIPPING: "Đang giao hàng",
-  COMPLETED: "Đã hoàn thành",
-  CANCELLED: "Đã hủy",
-};
-
-const statusSteps = [
-  { key: "PENDING", label: "Chờ xác nhận" },
-  { key: "CONFIRMED", label: "Đã xác nhận" },
-  { key: "PACKING", label: "Đang đóng gói" },
-  { key: "SHIPPING", label: "Đang giao hàng" },
-  { key: "COMPLETED", label: "Hoàn thành" },
-];
 
 function OrderDetail() {
   const { id } = useParams<{ id: string }>();
-
-  const [order, setOrder] = useState<OrderDetailType | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState("");
-
-  useEffect(() => {
-    let cancelled = false;
-
-    const fetchOrder = async () => {
-      try {
-        const data = await getMyOrderById(Number(id));
-
-        if (!cancelled) {
-          setOrder(data);
-        }
-      } catch (err) {
-        if (!cancelled) {
-          setError(
-            err instanceof Error
-              ? err.message
-              : "Không thể tải chi tiết đơn hàng."
-          );
-        }
-      } finally {
-        if (!cancelled) {
-          setLoading(false);
-        }
-      }
-    };
-
-    if (!id || !Number.isSafeInteger(Number(id)) || Number(id) <= 0) {
-    void Promise.resolve().then(() => {
-        if (!cancelled) {
-        setError("Mã đơn hàng không hợp lệ.");
-        setLoading(false);
-        }
-    });
-    } else {
-    void fetchOrder();
-    }
-
-    return () => {
-      cancelled = true;
-    };
-  }, [id]);
+  const orderId = Number(id);
+  const validId = /^\d+$/.test(id ?? "") && Number.isSafeInteger(orderId) && orderId > 0;
+  const loadOrder = useCallback(async (signal: AbortSignal) => {
+    if (!validId) throw new Error("Mã đơn hàng không hợp lệ.");
+    return getMyOrderById(orderId, signal);
+  }, [orderId, validId]);
+  const { data: order, loading, error, reload } = useOrderQuery(loadOrder, "Không thể tải chi tiết đơn hàng.");
 
   const formatDate = (date: string) =>
     new Date(date).toLocaleString("vi-VN");
@@ -83,7 +27,7 @@ function OrderDetail() {
   if (loading) {
     return (
       <main className="order-detail-page">
-        <div className="order-detail-message">Đang tải chi tiết đơn hàng...</div>
+        <div className="order-detail-message" role="status">Đang tải chi tiết đơn hàng...</div>
       </main>
     );
   }
@@ -92,16 +36,15 @@ function OrderDetail() {
     return (
       <main className="order-detail-page">
         <div className="order-detail-message error">
-          {error || "Không tìm thấy đơn hàng."}
+          <p role="alert">{error || "Không tìm thấy đơn hàng."}</p>
+          {validId && <button type="button" className="order-query-refresh" onClick={reload}><RefreshCw size={16} /> Thử lại</button>}
           <Link to="/orders">Quay lại đơn hàng</Link>
         </div>
       </main>
     );
   }
 
-  const currentStep = statusSteps.findIndex(
-    (step) => step.key === order.trang_thai
-  );
+  const currentStep = orderProgress.indexOf(order.trang_thai);
 
   return (
     <main className="order-detail-page">
@@ -123,6 +66,7 @@ function OrderDetail() {
           <span>CHI TIẾT ĐƠN HÀNG</span>
           <h1>Đơn hàng #{order.ma_dh}<span>.</span></h1>
           <p>Đặt hàng lúc {formatDate(order.ngay_dat)}</p>
+          <button type="button" className="order-query-refresh" onClick={reload}><RefreshCw size={16} /> Làm mới</button>
         </header>
 
         <section className="order-detail-card">
@@ -137,15 +81,15 @@ function OrderDetail() {
             </div>
           ) : (
             <div className="order-timeline">
-              {statusSteps.map((step, index) => (
+              {orderProgress.map((step, index) => (
                 <div
                   className={`order-timeline-step ${
                     index <= currentStep ? "active" : ""
                   }`}
-                  key={step.key}
+                  key={step}
                 >
                   <span className="order-timeline-dot" />
-                  <span>{step.label}</span>
+                  <span>{getOrderStatusLabel(step)}</span>
                 </div>
               ))}
             </div>
@@ -154,7 +98,7 @@ function OrderDetail() {
           <p className="order-current-status">
             Trạng thái hiện tại:{" "}
             <strong>
-              {statusLabels[order.trang_thai] || order.trang_thai}
+              {getOrderStatusLabel(order.trang_thai)}
             </strong>
           </p>
         </section>
@@ -221,7 +165,7 @@ function OrderDetail() {
               <div className="order-payment-row">
                 <span>Trạng thái</span>
                 <strong>
-                  {order.trang_thai_thanh_toan || "Chưa xác định"}
+                  {order.trang_thai_thanh_toan ? orderPaymentStatusLabels[order.trang_thai_thanh_toan] : "Chưa xác định"}
                 </strong>
               </div>
 

@@ -1,0 +1,111 @@
+.product-gallery {
+  min-width: 0;
+}
+
+.product-gallery-stage {
+  position: relative;
+  border: 1px solid var(--eva-border);
+  border-radius: var(--eva-radius);
+}
+
+.product-gallery-stage > img,
+.product-gallery-stage > .product-gallery-placeholder {
+  position: absolute;
+  inset: 0;
+}
+
+.product-gallery .detail-image img,
+.product-gallery-thumbnail img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+.product-gallery-nav,
+.product-gallery-counter {
+  position: absolute;
+  display: grid;
+  place-items: center;
+  border: 1px solid var(--eva-border);
+  border-radius: var(--eva-radius);
+  background: rgb(255 255 255 / 94%);
+  color: var(--eva-navy);
+}
+
+.product-gallery-nav {
+  top: 50%;
+  width: 40px;
+  height: 40px;
+  transform: translateY(-50%);
+}
+
+.product-gallery-prev { left: 12px; }
+.product-gallery-next { right: 12px; }
+
+.product-gallery-counter {
+  right: 12px;
+  bottom: 12px;
+  padding: 6px 10px;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.product-gallery-thumbnails {
+  display: flex;
+  gap: 8px;
+  margin-top: 10px;
+  padding: 3px 3px 5px;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scrollbar-width: thin;
+}
+
+.product-gallery-thumbnail {
+  flex: 0 0 66px;
+  height: 66px;
+  overflow: hidden;
+  padding: 2px;
+  border: 2px solid var(--eva-border);
+  border-radius: var(--eva-radius);
+  background: var(--eva-cream);
+  color: var(--eva-muted);
+}
+
+.product-gallery-thumbnail[aria-pressed="true"] {
+  border-color: var(--eva-pink-dark);
+  background: var(--eva-white);
+}
+
+.product-gallery-nav:hover { background: var(--eva-pink); }
+.product-gallery-thumbnail:hover { border-color: var(--eva-pink-dark); }
+
+.product-gallery button:focus-visible {
+  outline: 2px solid var(--eva-navy);
+  outline-offset: 1px;
+}
+
+.product-gallery-placeholder {
+  display: flex;
+  width: 100%;
+  height: 100%;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  color: var(--eva-muted);
+  font-size: 13px;
+  text-align: center;
+}
+
+@media (max-width: 650px) {
+  .product-gallery .detail-image {
+    height: auto;
+    max-height: 430px;
+    aspect-ratio: 4 / 5;
+  }
+
+  .product-gallery-thumbnail {
+    flex-basis: 60px;
+    height: 60px;
+  }
+}

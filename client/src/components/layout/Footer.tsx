@@ -1,13 +1,18 @@
+import { useStoreSettings } from "../../contexts/storeSettingsContext";
+import StoreBrand from "./StoreBrand";
+
 const Footer = () => {
+  const { settings, status } = useStoreSettings();
+  const phone = settings.contact_phone.replace(/[^\d+]/g, "");
+  const email = encodeURIComponent(settings.contact_email).replace("%40", "@");
+
   return (
-    <footer className="footer">
+    <footer className="footer" aria-busy={status === "loading"}>
       <div className="footer-content">
         <div className="footer-brand">
-          <h2>EVA.</h2>
-          <p>Thanh lịch & phong cách</p>
-          <span>
-            Tôn vinh vẻ đẹp riêng của bạn qua từng phong cách.
-          </span>
+          <h2><StoreBrand name={settings.brand_name} logoUrl={settings.logo_url} /></h2>
+          {settings.tagline && <p>{settings.tagline}</p>}
+          {settings.description && <span>{settings.description}</span>}
         </div>
 
         <div>
@@ -18,22 +23,28 @@ const Footer = () => {
         </div>
 
         <div>
-          <h3>Về EVA</h3>
+          <h3>Về {settings.brand_name}</h3>
           <p>Giới thiệu</p>
           <p>Liên hệ</p>
           <p>Điều khoản sử dụng</p>
         </div>
 
-        <div>
-          <h3>Liên hệ</h3>
-          <p>Email: support@eva-fashion.vn</p>
-          <p>Đường dây hỗ trợ: 1900 0000</p>
-        </div>
+        {(settings.contact_email || settings.contact_phone || settings.address) && (
+          <div className="footer-contact">
+            <h3>Liên hệ</h3>
+            {settings.contact_email && <p>Email: <a href={`mailto:${email}`}>{settings.contact_email}</a></p>}
+            {settings.contact_phone && <p>Đường dây hỗ trợ: <a href={`tel:${phone}`}>{settings.contact_phone}</a></p>}
+            {settings.address && <p>Địa chỉ: {settings.address}</p>}
+          </div>
+        )}
       </div>
 
-      <div className="footer-bottom">
-        © 2026 EVA. Bảo lưu mọi quyền.
-      </div>
+      {(settings.footer_copyright || status === "error") && (
+        <div className="footer-bottom">
+          {settings.footer_copyright}
+          {status === "error" && <small className="footer-settings-status" role="status">Đang hiển thị thông tin cửa hàng mặc định.</small>}
+        </div>
+      )}
     </footer>
   );
 };

@@ -1,70 +1,25 @@
-import { useEffect, useState } from "react";
+import { useCallback, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { ArrowLeft, ShoppingBag } from "lucide-react";
 
 import {
   getProductById,
-  getProductImage,
   formatPrice,
 } from "../services/productService";
 
-import type {
-  Product,
-  ProductVariant,
-} from "../types/product";
+import type { ProductVariant } from "../types/product";
 
 import { useCart } from "../contexts/useCart";
+import ProductGallery from "../components/product/ProductGallery";
+import ProductDetailSkeleton from "../components/product/ProductDetailSkeleton";
+import ProductLoadError from "../components/product/ProductLoadError";
+import { useProductQuery } from "../hooks/useProductQuery";
 
 const ProductDetail = () => {
   const { id } = useParams();
-  const { addToCart } = useCart();
-
-  const [product, setProduct] = useState<Product | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState("");
-  const [selectedSizeId, setSelectedSizeId] = useState<number | null>(null);
-  const [selectedColorId, setSelectedColorId] = useState<number | null>(null);
-  const [message, setMessage] = useState("");
-
   const productId = Number(id);
 
-  const isValidId =
-    id !== undefined &&
-    Number.isInteger(productId) &&
-    productId > 0;
-
-  useEffect(() => {
-    if (!isValidId) return;
-
-    let isMounted = true;
-
-    const loadProduct = async () => {
-      try {
-        const data = await getProductById(productId);
-
-        if (isMounted) {
-          setProduct(data);
-          setError("");
-        }
-      } catch {
-        if (isMounted) {
-          setError("Không thể tải thông tin sản phẩm.");
-        }
-      } finally {
-        if (isMounted) {
-          setLoading(false);
-        }
-      }
-    };
-
-    loadProduct();
-
-    return () => {
-      isMounted = false;
-    };
-  }, [productId, isValidId]);
-
-  if (!isValidId) {
+  if (!Number.isSafeInteger(productId) || productId <= 0) {
     return (
       <div className="product-detail-error">
         Mã sản phẩm không hợp lệ.
@@ -72,18 +27,27 @@ const ProductDetail = () => {
     );
   }
 
+  return <ProductDetailContent key={productId} productId={productId} />;
+};
+
+function ProductDetailContent({ productId }: { productId: number }) {
+  const { addToCart } = useCart();
+
+  const loadProduct = useCallback((signal: AbortSignal) => getProductById(productId, signal), [productId]);
+  const { data: product, loading, error, retry } = useProductQuery(loadProduct, "Không thể tải thông tin sản phẩm.");
+  const [selectedSizeId, setSelectedSizeId] = useState<number | null>(null);
+  const [selectedColorId, setSelectedColorId] = useState<number | null>(null);
+  const [message, setMessage] = useState("");
+
   if (loading) {
-    return <div className="products-message">Đang tải sản phẩm...</div>;
+    return <ProductDetailSkeleton />;
   }
 
   if (error || !product) {
     return (
-      <div className="products-message error-message">
-        {error || "Không tìm thấy sản phẩm."}
-        <p>
-          <Link to="/products">Quay lại danh sách sản phẩm</Link>
-        </p>
-      </div>
+      <ProductLoadError message={error || "Không tìm thấy sản phẩm."} onRetry={retry}>
+        <Link to="/products">Quay lại danh sách sản phẩm</Link>
+      </ProductLoadError>
     );
   }
 
@@ -185,12 +149,7 @@ const ProductDetail = () => {
       </Link>
 
       <div className="product-detail">
-        <div className="detail-image">
-          <img
-            src={getProductImage(product)}
-            alt={product.ten_sp}
-          />
-        </div>
+        <ProductGallery product={product} />
 
         <div className="detail-content">
           <span className="section-eyebrow">BỘ SƯU TẬP EVA</span>
@@ -349,6 +308,6 @@ const ProductDetail = () => {
       </div>
     </div>
   );
-};
+}
 
 export default ProductDetail;

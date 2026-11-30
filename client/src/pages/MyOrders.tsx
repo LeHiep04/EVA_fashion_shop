@@ -1,59 +1,16 @@
 
-import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
-import { Eye, ShoppingBag } from "lucide-react";
+import { Eye, RefreshCw, ShoppingBag } from "lucide-react";
 
-import { getMyOrders, type MyOrder } from "../services/orderService";
+import { getMyOrders } from "../services/orderService";
 import { formatPrice } from "../services/productService";
+import { useOrderQuery } from "../hooks/useOrderQuery";
+import { getOrderStatusLabel } from "../utils/orderStatus";
 
 import "../styles/my-orders.css";
 
-const statusLabels: Record<string, string> = {
-  PENDING: "Chờ xác nhận",
-  CONFIRMED: "Đã xác nhận",
-  PACKING: "Đang đóng gói",
-  SHIPPING: "Đang giao hàng",
-  COMPLETED: "Đã hoàn thành",
-  CANCELLED: "Đã hủy",
-};
-
 function MyOrders() {
-  const [orders, setOrders] = useState<MyOrder[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState("");
-
-  useEffect(() => {
-    let cancelled = false;
-
-    const fetchOrders = async () => {
-      try {
-        const data = await getMyOrders();
-
-        if (!cancelled) {
-          setOrders(data);
-          setError("");
-        }
-      } catch (err) {
-        if (!cancelled) {
-          setError(
-            err instanceof Error
-              ? err.message
-              : "Không thể tải danh sách đơn hàng."
-          );
-        }
-      } finally {
-        if (!cancelled) {
-          setLoading(false);
-        }
-      }
-    };
-
-    void fetchOrders();
-
-    return () => {
-      cancelled = true;
-    };
-  }, []);
+  const { data: orders = [], loading, error, reload } = useOrderQuery(getMyOrders, "Không thể tải danh sách đơn hàng.");
 
   const formatDate = (date: string) => {
     return new Date(date).toLocaleString("vi-VN", {
@@ -78,12 +35,15 @@ function MyOrders() {
           <span>ĐƠN HÀNG</span>
           <h1>Đơn hàng của tôi<span>.</span></h1>
           <p>Theo dõi và quản lý các đơn hàng tại EVA.</p>
+          <button type="button" className="order-query-refresh" onClick={reload} disabled={loading}>
+            <RefreshCw size={16} /> {error ? "Thử lại" : "Làm mới"}
+          </button>
         </header>
 
         {loading ? (
-          <div className="my-orders-message">Đang tải đơn hàng...</div>
+          <div className="my-orders-message" role="status">Đang tải đơn hàng...</div>
         ) : error ? (
-          <div className="my-orders-message error">{error}</div>
+          <div className="my-orders-message error" role="alert">{error}</div>
         ) : orders.length === 0 ? (
           <div className="my-orders-empty">
             <ShoppingBag size={44} />
@@ -104,7 +64,7 @@ function MyOrders() {
                   <span
                     className={`my-order-status status-${order.trang_thai.toLowerCase()}`}
                   >
-                    {statusLabels[order.trang_thai] || order.trang_thai}
+                    {getOrderStatusLabel(order.trang_thai)}
                   </span>
                 </div>
 

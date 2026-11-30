@@ -1,0 +1,28 @@
+.storefront-page {
+  animation: eva-page-enter 180ms ease-out;
+}
+
+@keyframes eva-page-enter {
+  from { opacity: .85; }
+  to { opacity: 1; }
+}
+
+.storefront-retry {
+  padding: 8px 16px;
+  border: 1px solid var(--eva-border);
+  border-radius: var(--eva-radius);
+  background: var(--eva-white);
+  color: var(--eva-navy);
+  font-size: 13px;
+}
+
+.storefront-retry:hover { background: var(--eva-cream); }
+
+.storefront-retry:focus-visible {
+  outline: 2px solid var(--eva-pink-dark);
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .storefront-page { animation: none; }
+}

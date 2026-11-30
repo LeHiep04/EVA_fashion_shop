@@ -6,8 +6,8 @@ import type {
   ProductDetailResponse,
 } from "../types/product";
 
-export async function getProducts(): Promise<Product[]> {
-  const response = await api.get<ProductListResponse>("/products");
+export async function getProducts(signal?: AbortSignal): Promise<Product[]> {
+  const response = await api.get<ProductListResponse>("/products", { signal });
 
   if (!response.data.success) {
     throw new Error("Không thể tải danh sách sản phẩm.");
@@ -25,8 +25,8 @@ export async function getAdminProducts(): Promise<Product[]> {
   return response.data.data;
 }
 
-export async function getProductById(id: number): Promise<Product> {
-  const response = await api.get<ProductDetailResponse>(`/products/${id}`);
+export async function getProductById(id: number, signal?: AbortSignal): Promise<Product> {
+  const response = await api.get<ProductDetailResponse>(`/products/${id}`, { signal });
 
   if (!response.data.success) {
     throw new Error("Không thể tải thông tin sản phẩm.");
@@ -35,7 +35,7 @@ export async function getProductById(id: number): Promise<Product> {
   return response.data.data;
 }
 
-export function getProductPrice(product: Product): number {
+export function getProductPrice(product: Pick<Product, "gia" | "gia_khuyen_mai">): number {
   return Number(
     product.gia_khuyen_mai ?? product.gia
   );
@@ -45,21 +45,24 @@ export function formatPrice(price: number | string): string {
   return Number(price).toLocaleString("vi-VN") + "đ";
 }
 
-export function getProductImage(product: Product): string {
-  const image =
-    product.hinh_anh ||
-    product.anh ||
-    product.image_url;
+export function resolveProductImageUrl(image: string): string | null {
+  const path = image.trim();
+  if (!path) return null;
 
-  if (image) {
-    if (image.startsWith("http")) {
-      return image;
-    }
-
-    return `http://localhost:3000${image.startsWith("/") ? "" : "/"}${image}`;
+  try {
+    const apiUrl = new URL(api.defaults.baseURL || "/", window.location.origin);
+    const url = new URL(path, apiUrl.origin);
+    return url.protocol === "https:" || url.protocol === "http:" ? url.href : null;
+  } catch {
+    return null;
   }
+}
 
-  
+export function getProductImage(product: Product): string {
+  const path = product.hinh_anh || product.anh || product.image_url;
+  const image = path ? resolveProductImageUrl(path) : null;
+  if (image) return image;
+
   const fallbackImages: Record<number, string> = {
     1: "https://images.unsplash.com/photo-1521572163474-6864f9cf17ab?w=700",
     2: "https://images.unsplash.com/photo-1598033129183-c4f50c736f10?w=700",

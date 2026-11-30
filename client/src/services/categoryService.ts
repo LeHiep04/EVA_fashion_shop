@@ -15,10 +15,12 @@ interface SingleCategoryResponse {
 }
 
 export async function getCategories(
-  keyword = ""
+  keyword = "",
+  signal?: AbortSignal
 ): Promise<Category[]> {
   const response = await api.get<CategoryResponse>("/categories", {
     params: keyword ? { keyword } : {},
+    signal,
   });
 
   if (!response.data.success) {

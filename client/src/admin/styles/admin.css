@@ -8,7 +8,9 @@
   --admin-border: #eeeae5;
 
   display: flex;
-  min-height: 100vh;
+  height: 100vh;
+  height: 100dvh;
+  overflow: hidden;
   background: var(--admin-cream);
   color: var(--admin-text);
   font-family: var(--eva-body-font, "DM Sans", sans-serif);
@@ -19,14 +21,16 @@
 .admin-sidebar {
   width: 250px;
   min-width: 250px;
-  min-height: 100vh;
+  height: 100%;
   display: flex;
   flex-direction: column;
+  overflow: hidden;
   background: var(--admin-navy);
   color: white;
 }
 
 .admin-brand {
+  flex-shrink: 0;
   padding: 30px 25px 28px;
   display: flex;
   flex-direction: column;
@@ -59,7 +63,12 @@
 
 .admin-navigation {
   flex: 1;
+  min-height: 0;
   padding: 22px 14px;
+  overflow: hidden auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: #8b8493 transparent;
 }
 
 .admin-menu-group {
@@ -98,6 +107,7 @@
 }
 
 .admin-sidebar-bottom {
+  flex-shrink: 0;
   padding: 18px 25px;
   border-top: 1px solid rgba(255, 255, 255, 0.1);
 }
@@ -120,6 +130,8 @@
 .admin-main {
   flex: 1;
   min-width: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
 }
 
 .admin-header {
@@ -436,10 +448,18 @@
 
   .admin-brand-subtitle,
   .admin-brand-label,
-  .admin-menu-title,
+  .admin-menu-title {
+    display: none;
+  }
+
   .admin-nav-link span,
   .admin-back-link span {
-    display: none;
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
   }
 
   .admin-nav-link {

@@ -202,6 +202,24 @@
   color: #b34b4b;
 }
 
+.order-query-refresh {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  margin-top: 14px;
+  padding: 8px 13px;
+  border: 1px solid #d8cbbb;
+  border-radius: 4px;
+  background: white;
+  color: #4c3b2e;
+  font-size: 13px;
+}
+
+.order-query-refresh:disabled {
+  opacity: .5;
+  cursor: default;
+}
+
 @media (max-width: 650px) {
   .my-orders-heading h1,
   .order-detail-heading h1 {

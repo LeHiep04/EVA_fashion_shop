@@ -7,6 +7,7 @@ import {
   ShoppingBag,
   Users,
   Image,
+  Shirt,
   Settings,
   ArrowLeft,
 } from "lucide-react";
@@ -31,6 +32,7 @@ const menuGroups = [
   {
     title: "NỘI DUNG",
     items: [
+      { label: "Clothing Rack", path: "/admin/clothing-rack", icon: Shirt },
       { label: "Banner", path: "/admin/banners", icon: Image },
       { label: "Cài đặt", path: "/admin/settings", icon: Settings },
     ],

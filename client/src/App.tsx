@@ -1,10 +1,10 @@
 
+import { lazy, Suspense } from "react";
 import { BrowserRouter, Navigate, Routes, Route } from "react-router-dom";
 
 import MainLayout from "./components/layout/MainLayout";
+import ScrollToTop from "./components/layout/ScrollToTop";
 import Home from "./pages/Home";
-import Products from "./pages/Products";
-import ProductDetail from "./pages/ProductDetail";
 import Cart from "./pages/Cart";
 import About from "./pages/About";
 import ProtectedRoute from "./components/auth/ProtectedRoute";
@@ -17,17 +17,25 @@ import OrderSuccess from "./pages/OrderSuccess";
 import MyOrders from "./pages/MyOrders";
 import OrderDetail from "./pages/OrderDetail";
 import AdminLayout from "./admin/layouts/AdminLayout";
-import AdminDashboard from "./admin/pages/AdminDashboard";
 import AdminProducts from "./admin/pages/AdminProducts";
 import AdminCategories from "./admin/pages/AdminCategories";
+import AdminClothingRack from "./admin/pages/AdminClothingRack";
 import AdminInventory from "./admin/pages/AdminInventory";
 import AdminOrders from "./admin/pages/AdminOrders";
 import AdminCustomers from "./admin/pages/AdminCustomers";
 import { CartProvider } from "./contexts/CartContext";
 
+const Products = lazy(() => import("./pages/Products"));
+const ProductDetail = lazy(() => import("./pages/ProductDetail"));
+const AdminDashboard = lazy(() => import("./admin/pages/AdminDashboard"));
+const AdminBanners = lazy(() => import("./admin/pages/AdminBanners"));
+const AdminStoreSettings = lazy(() => import("./admin/pages/AdminStoreSettings"));
+const adminLoading = <p role="status">Đang tải trang quản trị…</p>;
+
 function App() {
   return (
     <BrowserRouter>
+      <ScrollToTop />
       <AuthProvider>
         <CartProvider>
           <Routes>
@@ -46,9 +54,12 @@ function App() {
             {/* Khu vực quản trị */}
             <Route element={<ProtectedRoute allowedRoles={["ADMIN"]} />}>
               <Route path="/admin" element={<AdminLayout />}>
-                <Route index element={<AdminDashboard />} />
+                <Route index element={<Suspense fallback={adminLoading}><AdminDashboard /></Suspense>} />
                 <Route path="products" element={<AdminProducts />} />
                 <Route path="categories" element={<AdminCategories />} />
+                <Route path="clothing-rack" element={<AdminClothingRack />} />
+                <Route path="banners" element={<Suspense fallback={adminLoading}><AdminBanners /></Suspense>} />
+                <Route path="settings" element={<Suspense fallback={adminLoading}><AdminStoreSettings /></Suspense>} />
                 <Route path="inventory" element={<AdminInventory />} />
                 <Route path="orders" element={<AdminOrders />} />
                 <Route path="customers" element={<AdminCustomers />} />

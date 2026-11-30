@@ -15,10 +15,13 @@ import {
 import { useCart } from "../../contexts/useCart";
 import { useAuth } from "../../contexts/useAuth";
 import { shopCategories } from "../../data/shopCategories";
+import { useStoreSettings } from "../../contexts/storeSettingsContext";
+import StoreBrand from "./StoreBrand";
 
 const Header = () => {
   const { totalItems } = useCart();
   const { user, logout, isAuthenticated } = useAuth();
+  const { settings, status } = useStoreSettings();
 
   const [menuOpen, setMenuOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
@@ -72,10 +75,8 @@ const Header = () => {
   };
 
   return (
-    <header className="header">
-      <div className="header-top">
-        Miễn phí vận chuyển cho đơn hàng từ 500.000đ
-      </div>
+    <header className="header" aria-busy={status === "loading"}>
+      {settings.header_announcement && <div className="header-top store-announcement">{settings.header_announcement}</div>}
 
       <div className="header-main">
         {searchOpen && (
@@ -106,8 +107,8 @@ const Header = () => {
         </button>
 
         <Link to="/" className="logo" onClick={closeMenu}>
-          EVA<span>.</span>
-          <small>THANH LỊCH & PHONG CÁCH</small>
+          <StoreBrand name={settings.brand_name} logoUrl={settings.logo_url} accent />
+          {settings.tagline && <small>{settings.tagline}</small>}
         </Link>
 
         <nav

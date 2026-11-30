@@ -1,5 +1,5 @@
 
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import { Search, SlidersHorizontal } from "lucide-react";
 import { Link, useLocation, useSearchParams } from "react-router-dom";
 import { shopCategories } from "../data/shopCategories";
@@ -10,18 +10,26 @@ import {
   getProductPrice,
   formatPrice,
 } from "../services/productService";
-import type { Product } from "../types/product";
+import { useProductQuery } from "../hooks/useProductQuery";
+import { ProductGridSkeleton } from "../components/product/ProductCardSkeleton";
+import ProductLoadError from "../components/product/ProductLoadError";
 
 const PRODUCTS_PER_PAGE = 12;
+const loadCategories = (signal: AbortSignal) => getCategories("", signal);
 
 const normalizeCategoryName = (name: string) =>
   name.toLowerCase().normalize("NFD").replace(/\p{Diacritic}/gu, "");
 
 const Products = () => {
-  const [products, setProducts] = useState<Product[]>([]);
-  const [categoryNames, setCategoryNames] = useState<Map<number, string> | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState("");
+  const { data: products, loading, error: productError, retry: retryProducts } = useProductQuery(
+    getProducts, "Không thể tải danh sách sản phẩm.",
+  );
+  const { data: categories, loading: categoriesLoading, error: categoryError, retry: retryCategories } = useProductQuery(
+    loadCategories, "Không thể tải danh mục để lọc sản phẩm.",
+  );
+  const categoryNames = useMemo(() => new Map<number, string>(
+    categories?.map(({ ma_dm, ten_dm }) => [ma_dm, ten_dm]),
+  ), [categories]);
 
   const [searchParams, setSearchParams] = useSearchParams();
   const { key } = useLocation();
@@ -36,33 +44,9 @@ const Products = () => {
   const currentPage = pageSelection.key === key ? pageSelection.page : 1;
   const setCurrentPage = (page: number) => setPageSelection({ key, page });
 
-  // Tải danh sách sản phẩm
-  useEffect(() => {
-    const loadProducts = async () => {
-      try {
-        setLoading(true);
-        const data = await getProducts();
-        setProducts(data);
-        setError("");
-      } catch (err) {
-        console.error(err);
-        setError("Không thể tải sản phẩm. Vui lòng thử lại sau.");
-      } finally {
-        setLoading(false);
-      }
-    };
-
-    loadProducts();
-    getCategories()
-      .then((categories) => {
-        setCategoryNames(new Map(categories.map(({ ma_dm, ten_dm }) => [ma_dm, ten_dm])));
-      })
-      .catch(() => setCategoryNames(new Map()));
-  }, []);
-
   // Lọc và sắp xếp sản phẩm
   const filteredProducts = useMemo(() => {
-    let result = [...products];
+    let result = [...(products ?? [])];
 
     // Tìm kiếm theo tên
     if (keyword.trim()) {
@@ -92,7 +76,7 @@ const Products = () => {
       result = result.filter((product) => {
         const categoryName = product.ma_dm == null
           ? undefined
-          : categoryNames?.get(product.ma_dm);
+          : categoryNames.get(product.ma_dm);
         return categoryPattern.test(normalizeCategoryName(categoryName ?? product.ten_sp));
       });
     }
@@ -115,7 +99,8 @@ const Products = () => {
     return result;
   }, [products, keyword, category, categoryNames, maxPrice, sort]);
 
-  const loadingResults = loading || Boolean(category && !categoryNames && !error);
+  const error = productError ?? (category ? categoryError : undefined);
+  const loadingResults = loading || Boolean(category && categoriesLoading && !error);
 
   // Tính toán phân trang
   const totalPages = Math.ceil(
@@ -224,15 +209,11 @@ const Products = () => {
         </div>
 
         {loadingResults && (
-          <div className="products-message">
-            Đang tải sản phẩm...
-          </div>
+          <ProductGridSkeleton count={PRODUCTS_PER_PAGE} label="Đang tải sản phẩm…" />
         )}
 
         {!loadingResults && error && (
-          <div className="products-message error-message">
-            {error}
-          </div>
+          <ProductLoadError message={error} onRetry={productError ? retryProducts : retryCategories} />
         )}
 
         {!loadingResults && !error && filteredProducts.length === 0 && (

@@ -50,6 +50,15 @@
   left: max(6%, calc((100% - 1200px) / 2));
   transform: translateY(-50%);
   max-width: 650px;
+  max-height: calc(100% - 96px);
+  justify-content: safe center;
+  overflow-y: auto;
+  overflow-wrap: anywhere;
+  scrollbar-width: thin;
+}
+
+.hero-slider .hero-content > * {
+  flex-shrink: 0;
 }
 
 .hero-slider .hero-content h1 {
@@ -116,6 +125,25 @@
 
 .hero-slider .hero-index {
   z-index: 5;
+}
+
+.hero-slider-status {
+  min-height: 160px;
+  padding: 32px 20px;
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: 12px;
+  background: var(--cream);
+  color: var(--navy);
+  text-align: center;
+}
+
+.hero-slider-status button {
+  padding: 8px 16px;
+  border: 1px solid var(--navy);
+  background: white;
+  color: var(--navy);
 }
 
 @media (max-width: 768px) {

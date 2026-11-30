@@ -42,10 +42,18 @@ export interface Order {
 }
 
 export interface OrderDetail extends Order {
+  trang_thai_tiep_theo: OrderStatus[];
   ma_giao_dich: string | null;
   so_tien: number | string | null;
   thoi_gian_thanh_toan: string | null;
   chi_tiet: OrderItem[];
+}
+
+export interface OrderStatusChange {
+  ma_dh: number;
+  trang_thai: OrderStatus;
+  trang_thai_truoc: OrderStatus;
+  trang_thai_tiep_theo: OrderStatus[];
 }
 
 export interface OrderStats {

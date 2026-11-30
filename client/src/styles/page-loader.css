@@ -1,0 +1,42 @@
+.page-loader {
+  display: grid;
+  min-height: 60vh;
+  padding: 28px 16px;
+  place-content: center;
+  justify-items: center;
+  gap: 12px;
+  color: var(--eva-navy);
+  font-size: 13px;
+}
+
+.page-loader-mark {
+  position: relative;
+  display: grid;
+  width: 80px;
+  height: 80px;
+  place-items: center;
+}
+
+.page-loader-ring {
+  position: absolute;
+  inset: 0;
+  border: 2px solid var(--eva-pink);
+  border-top-color: var(--eva-pink-dark);
+  border-radius: 50%;
+  animation: eva-loader-spin .95s linear infinite;
+}
+
+.page-loader-wordmark {
+  font: 700 21px / 1 var(--eva-heading-font, serif);
+  letter-spacing: .04em;
+}
+
+.page-loader-wordmark > span { color: var(--eva-pink-dark); }
+
+@keyframes eva-loader-spin {
+  to { transform: rotate(360deg); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .page-loader-ring { animation: none; }
+}
