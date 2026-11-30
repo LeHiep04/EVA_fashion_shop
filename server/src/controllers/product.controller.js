@@ -42,7 +42,7 @@ export async function getProducts(req, res) {
   }
 }
 
-// Lấy chi tiết sản phẩm kèm biến thể
+// Lấy chi tiết sản phẩm kèm biến thể và hình ảnh
 
 export async function getProductById(req, res) {
   try {
@@ -50,18 +50,7 @@ export async function getProductById(req, res) {
 
     const [products] = await db.query(
       `
-        SELECT
-          sp.*,
-          (
-            SELECT ha.url_anh
-            FROM hinh_anh_san_pham ha
-            WHERE ha.ma_sp = sp.ma_sp
-            ORDER BY
-              ha.la_anh_chinh DESC,
-              ha.thu_tu ASC,
-              ha.ma_anh ASC
-            LIMIT 1
-          ) AS hinh_anh
+        SELECT sp.*
         FROM san_pham sp
         WHERE sp.ma_sp = ?
           AND sp.trang_thai <> 'HIDDEN'
@@ -78,38 +67,50 @@ export async function getProductById(req, res) {
 
     const product = products[0];
 
-    // Lấy các biến thể của sản phẩm
-    const [variants] = await db.query(
-      `
-        SELECT
-          b.ma_bien_the,
-          b.ma_sp,
-          b.ma_mau,
-          m.ten_mau,
-          m.ma_hex,
-          b.ma_size,
-          k.ten_size,
-          b.sku,
-          b.so_luong_ton,
-          b.gia_rieng,
-          b.trang_thai
-        FROM bien_the_san_pham b
-        INNER JOIN mau_sac m
-          ON b.ma_mau = m.ma_mau
-        INNER JOIN kich_thuoc k
-          ON b.ma_size = k.ma_size
-        WHERE b.ma_sp = ?
-          AND b.trang_thai = 1
-        ORDER BY b.ma_size, b.ma_mau
-      `,
-      [id]
-    );
+    const [variantResult, imageResult] = await Promise.all([
+      db.query(
+        `
+          SELECT
+            b.ma_bien_the,
+            b.ma_sp,
+            b.ma_mau,
+            m.ten_mau,
+            m.ma_hex,
+            b.ma_size,
+            k.ten_size,
+            b.sku,
+            b.so_luong_ton,
+            b.gia_rieng,
+            b.trang_thai
+          FROM bien_the_san_pham b
+          INNER JOIN mau_sac m
+            ON b.ma_mau = m.ma_mau
+          INNER JOIN kich_thuoc k
+            ON b.ma_size = k.ma_size
+          WHERE b.ma_sp = ?
+            AND b.trang_thai = 1
+          ORDER BY b.ma_size, b.ma_mau
+        `,
+        [product.ma_sp]
+      ),
+      db.query(
+        `SELECT ma_anh, url_anh, la_anh_chinh, thu_tu
+         FROM hinh_anh_san_pham
+         WHERE ma_sp = ?
+         ORDER BY la_anh_chinh DESC, thu_tu ASC, ma_anh ASC`,
+        [product.ma_sp]
+      ),
+    ]);
+    const [variants] = variantResult;
+    const [images] = imageResult;
 
-    return res.json({
+    return res.set("Cache-Control", "no-store").json({
       success: true,
       data: {
         ...product,
+        hinh_anh: images[0]?.url_anh ?? null,
         variants,
+        images,
       },
     });
   } catch (error) {

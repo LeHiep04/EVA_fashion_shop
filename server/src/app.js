@@ -5,11 +5,15 @@ import cors from "cors";
 import aiRoutes from "./routes/ai.routes.js";
 import authRoutes from "./routes/auth.routes.js";
 import productRoutes from "./routes/product.routes.js";
+import clothingRackRoutes from "./routes/clothing-rack.routes.js";
+import bannerRoutes from "./routes/banner.routes.js";
+import storeSettingsRoutes from "./routes/store-settings.routes.js";
 import categoryRoutes from "./routes/category.routes.js";
 import inventoryRoutes from "./routes/inventory.routes.js";
 import orderRoutes from "./routes/order.routes.js";
 import customerRoutes from "./routes/customer.routes.js";
 import checkoutRoutes from "./routes/checkout.routes.js";
+import dashboardRoutes from "./routes/dashboard.routes.js";
 import { errorMiddleware } from "./middlewares/error.middleware.js";
 import path from "path";
 import { fileURLToPath } from "url";
@@ -71,6 +75,9 @@ app.use("/api/auth", authRoutes);
 
 // API sản phẩm
 app.use("/api/products", productRoutes);
+app.use("/api/clothing-rack", clothingRackRoutes);
+app.use("/api/banners", bannerRoutes);
+app.use("/api/store-settings", storeSettingsRoutes);
 
 // API danh mục
 app.use("/api/categories", categoryRoutes);
@@ -83,6 +90,7 @@ app.use("/api/orders", orderRoutes);
 
 // API khách hàng
 app.use("/api/customers", customerRoutes);
+app.use("/api/dashboard", dashboardRoutes);
 
 // API đặt hàng dành cho khách hàng
 app.use("/api/checkout", checkoutRoutes);

@@ -1,11 +1,11 @@
 
 import cloudinary from "../config/cloudinary.js";
 
-export function uploadImageToCloudinary(file) {
+export function uploadImageToCloudinary(file, folder = "eva-fashion/products") {
   return new Promise((resolve, reject) => {
     const stream = cloudinary.uploader.upload_stream(
       {
-        folder: "eva-fashion/products",
+        folder,
         resource_type: "image",
       },
       (error, result) => {

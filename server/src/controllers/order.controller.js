@@ -1,14 +1,30 @@
 
 import db from "../config/database.js";
 
-const ORDER_STATUSES = [
-  "PENDING",
-  "CONFIRMED",
-  "PACKING",
-  "SHIPPING",
-  "COMPLETED",
-  "CANCELLED",
-];
+const allowedTransitions = {
+  PENDING: ["CONFIRMED", "CANCELLED"],
+  CONFIRMED: ["PACKING", "CANCELLED"],
+  PACKING: ["SHIPPING", "CANCELLED"],
+  SHIPPING: ["COMPLETED"],
+  COMPLETED: [],
+  CANCELLED: [],
+};
+const ORDER_STATUSES = Object.keys(allowedTransitions);
+const statusLabels = {
+  PENDING: "Chờ xác nhận",
+  CONFIRMED: "Đã xác nhận",
+  PACKING: "Đang đóng gói",
+  SHIPPING: "Đang giao hàng",
+  COMPLETED: "Đã hoàn thành",
+  CANCELLED: "Đã hủy",
+};
+
+function statusChangeConflict(res) {
+  return res.status(409).json({
+    success: false,
+    message: "Đơn hàng đã được cập nhật bởi thao tác khác. Vui lòng tải lại.",
+  });
+}
 
 // Lấy danh sách đơn hàng
 export const getOrders = async (req, res, next) => {
@@ -74,7 +90,7 @@ export const getOrders = async (req, res, next) => {
 
     const [rows] = await db.query(sql, params);
 
-    res.json({
+    res.set("Cache-Control", "no-store").json({
       success: true,
       data: rows,
     });
@@ -148,11 +164,12 @@ export const getOrderById = async (req, res, next) => {
       [id]
     );
 
-    res.json({
+    res.set("Cache-Control", "no-store").json({
       success: true,
       data: {
         ...orders[0],
         chi_tiet: details,
+        trang_thai_tiep_theo: allowedTransitions[orders[0].trang_thai] ?? [],
       },
     });
   } catch (error) {
@@ -175,7 +192,7 @@ export const getOrderStats = async (req, res, next) => {
       FROM don_hang
     `);
 
-    res.json({
+    res.set("Cache-Control", "no-store").json({
       success: true,
       data: rows[0],
     });
@@ -188,7 +205,7 @@ export const getOrderStats = async (req, res, next) => {
 export const updateOrderStatus = async (req, res, next) => {
   try {
     const id = Number(req.params.id);
-    const { trang_thai } = req.body;
+    const { trang_thai, trang_thai_hien_tai } = req.body ?? {};
 
     if (!Number.isSafeInteger(id) || id <= 0) {
       return res.status(400).json({
@@ -201,6 +218,13 @@ export const updateOrderStatus = async (req, res, next) => {
       return res.status(400).json({
         success: false,
         message: "Trạng thái đơn hàng không hợp lệ.",
+      });
+    }
+
+    if (trang_thai_hien_tai !== undefined && !ORDER_STATUSES.includes(trang_thai_hien_tai)) {
+      return res.status(400).json({
+        success: false,
+        message: "Trạng thái hiện tại gửi lên không hợp lệ.",
       });
     }
 
@@ -217,27 +241,29 @@ export const updateOrderStatus = async (req, res, next) => {
     }
 
     const currentStatus = orders[0].trang_thai;
+    if (trang_thai_hien_tai !== undefined && trang_thai_hien_tai !== currentStatus) {
+      return statusChangeConflict(res);
+    }
+
+    const data = {
+      ma_dh: id,
+      trang_thai,
+      trang_thai_truoc: currentStatus,
+      trang_thai_tiep_theo: allowedTransitions[trang_thai],
+    };
 
     if (currentStatus === trang_thai) {
       return res.json({
         success: true,
         message: "Trạng thái đơn hàng không thay đổi.",
+        data,
       });
     }
-
-    const allowedTransitions = {
-      PENDING: ["CONFIRMED", "CANCELLED"],
-      CONFIRMED: ["PACKING", "CANCELLED"],
-      PACKING: ["SHIPPING", "CANCELLED"],
-      SHIPPING: ["COMPLETED"],
-      COMPLETED: [],
-      CANCELLED: [],
-    };
 
     if (!allowedTransitions[currentStatus]?.includes(trang_thai)) {
       return res.status(400).json({
         success: false,
-        message: `Không thể chuyển đơn hàng từ ${currentStatus} sang ${trang_thai}.`,
+        message: `Không thể chuyển đơn hàng từ “${statusLabels[currentStatus] ?? currentStatus}” sang “${statusLabels[trang_thai]}”.`,
       });
     }
 
@@ -248,16 +274,12 @@ export const updateOrderStatus = async (req, res, next) => {
       [trang_thai, id, currentStatus]
     );
 
-    if (result.affectedRows === 0) {
-      return res.status(409).json({
-        success: false,
-        message: "Đơn hàng đã được cập nhật bởi thao tác khác. Vui lòng tải lại.",
-      });
-    }
+    if (result.affectedRows === 0) return statusChangeConflict(res);
 
     res.json({
       success: true,
       message: "Cập nhật trạng thái đơn hàng thành công.",
+      data,
     });
   } catch (error) {
     next(error);
@@ -302,7 +324,7 @@ export const getMyOrders = async (req, res, next) => {
       [ma_tk]
     );
 
-    res.json({
+    res.set("Cache-Control", "no-store").json({
       success: true,
       data: rows,
     });
@@ -384,7 +406,7 @@ export const getMyOrderById = async (req, res, next) => {
       [id]
     );
 
-    res.json({
+    res.set("Cache-Control", "no-store").json({
       success: true,
       data: {
         ...orders[0],

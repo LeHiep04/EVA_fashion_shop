@@ -2,6 +2,7 @@
 import multer from "multer";
 
 const storage = multer.memoryStorage();
+export const maxImageBytes = 5 * 1024 * 1024;
 
 const fileFilter = (req, file, cb) => {
   const allowedTypes = [
@@ -17,13 +18,8 @@ const fileFilter = (req, file, cb) => {
   }
 };
 
-const upload = multer({
-  storage,
-  fileFilter,
-  limits: {
-    fileSize: 5 * 1024 * 1024,
-    files: 10,
-  },
-});
+export function createImageUpload(limits = { fileSize: maxImageBytes, files: 10 }) {
+  return multer({ storage, fileFilter, limits });
+}
 
-export default upload;
+export default createImageUpload();
