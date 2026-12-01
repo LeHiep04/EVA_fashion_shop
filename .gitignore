@@ -18,9 +18,10 @@ dist/
 **/*.pem
 **/*.key
 
-# Uploads
+# Uploads & local generated/synced images (không đẩy ảnh sản phẩm/banner/logo lên Git)
 uploads/
 **/uploads/
+client/public/assets/
 
 # Logs
 *.log
