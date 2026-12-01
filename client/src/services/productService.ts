@@ -60,7 +60,10 @@ export function getProductImage(product: Product): string {
       return image;
     }
 
-    return `http://localhost:3000${image.startsWith("/") ? "" : "/"}${image}`;
+    const apiBaseUrl =
+      import.meta.env.VITE_API_URL || "http://localhost:3000/api";
+    const backendOrigin = apiBaseUrl.replace(/\/api\/?$/, "");
+    return `${backendOrigin}${image.startsWith("/") ? "" : "/"}${image}`;
   }
 
   

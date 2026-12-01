@@ -31,11 +31,20 @@ app.use(
   express.static(path.resolve(__dirname, "../uploads"))
 );
 
+const envOrigins = [
+  ...(process.env.CLIENT_URL ? [process.env.CLIENT_URL] : []),
+  ...(process.env.CORS_ORIGINS ? process.env.CORS_ORIGINS.split(",") : []),
+]
+  .map((item) => item.trim().replace(/\/+$/, ""))
+  .filter(Boolean);
+
 const allowedOrigins = [
   "http://localhost:5173",
   "http://localhost:5174",
   "http://localhost:5176",
   "https://eva-fashion-shop.vercel.app",
+  "https://eva-fashion-shop-ten.vercel.app",
+  ...envOrigins,
 ];
 
 app.use(
@@ -45,13 +54,15 @@ app.use(
         return callback(null, true);
       }
 
-      if (allowedOrigins.includes(origin)) {
+      const normalizedOrigin = origin.replace(/\/+$/, "");
+
+      if (allowedOrigins.includes(normalizedOrigin)) {
         return callback(null, true);
       }
 
       const isEvaVercelDeployment =
-        /^https:\/\/eva-fashion-shop-[a-z0-9-]+-lehiep04\.vercel\.app$/.test(
-          origin
+        /^https:\/\/eva-fashion-shop(?:-[a-z0-9-]+)*\.vercel\.app$/.test(
+          normalizedOrigin
         );
 
       if (isEvaVercelDeployment) {
