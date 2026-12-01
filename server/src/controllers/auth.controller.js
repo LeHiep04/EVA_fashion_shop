@@ -5,6 +5,7 @@ import {
   getCurrentUser,
   updateProfile,
   updateAvatar,
+  changePassword,
 } from "../services/auth.service.js";
 import { loginWithGoogle } from "../services/social-auth.service.js";
 import { uploadAvatarToCloudinary } from "../services/cloudinary-upload.service.js";
@@ -188,6 +189,55 @@ export const uploadUserAvatar = async (req, res) => {
     return res.status(error.status || 500).json({
       success: false,
       message: error.message || "Không thể tải lên ảnh đại diện.",
+    });
+  }
+};
+
+export const changeUserPassword = async (req, res) => {
+  try {
+    const { mat_khau_cu, mat_khau_moi, xac_nhan_mat_khau } = req.body;
+
+    if (!mat_khau_moi) {
+      return res.status(400).json({
+        success: false,
+        message: "Vui lòng nhập mật khẩu mới.",
+      });
+    }
+
+    if (String(mat_khau_moi).length < 8) {
+      return res.status(400).json({
+        success: false,
+        message: "Mật khẩu mới phải có ít nhất 8 ký tự.",
+      });
+    }
+
+    if (
+      xac_nhan_mat_khau !== undefined &&
+      mat_khau_moi !== xac_nhan_mat_khau
+    ) {
+      return res.status(400).json({
+        success: false,
+        message: "Mật khẩu xác nhận không khớp.",
+      });
+    }
+
+    const updatedUser = await changePassword(req.user.ma_tk, {
+      mat_khau_cu,
+      mat_khau_moi,
+    });
+
+    return res.json({
+      success: true,
+      message: "Đổi mật khẩu thành công.",
+      user: updatedUser,
+    });
+  } catch (error) {
+    console.error("Change password error:", error);
+    return res.status(error.status || 500).json({
+      success: false,
+      message: error.status
+        ? error.message
+        : "Không thể đổi mật khẩu. Vui lòng thử lại.",
     });
   }
 };

@@ -9,9 +9,17 @@ import {
   AlertCircle,
   Save,
   Loader2,
+  Lock,
+  Eye,
+  EyeOff,
+  KeyRound,
 } from "lucide-react";
 import { useAuth } from "../contexts/useAuth";
-import { updateProfile, uploadAvatar } from "../services/authService";
+import {
+  updateProfile,
+  uploadAvatar,
+  changePassword,
+} from "../services/authService";
 import "../styles/profile.css";
 
 export default function Profile() {
@@ -33,6 +41,17 @@ export default function Profile() {
   const [successMsg, setSuccessMsg] = useState("");
   const [errorMsg, setErrorMsg] = useState("");
 
+  // State đổi mật khẩu
+  const [currentPassword, setCurrentPassword] = useState("");
+  const [newPassword, setNewPassword] = useState("");
+  const [confirmPassword, setConfirmPassword] = useState("");
+  const [showCurrentPw, setShowCurrentPw] = useState(false);
+  const [showNewPw, setShowNewPw] = useState(false);
+  const [showConfirmPw, setShowConfirmPw] = useState(false);
+  const [changingPassword, setChangingPassword] = useState(false);
+  const [pwSuccessMsg, setPwSuccessMsg] = useState("");
+  const [pwErrorMsg, setPwErrorMsg] = useState("");
+
   if (user && user.ma_tk !== syncedUserId) {
     setSyncedUserId(user.ma_tk);
     setHoTen(user.ho_ten || "");
@@ -41,11 +60,12 @@ export default function Profile() {
     setNgaySinh(user.ngay_sinh ? String(user.ngay_sinh).split("T")[0] : "");
   }
 
+  const requiresCurrentPassword = user?.has_password !== false;
+
   const handleAvatarChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
 
-    // Reset input
     e.target.value = "";
 
     setUploadingAvatar(true);
@@ -93,13 +113,65 @@ export default function Profile() {
     }
   };
 
+  const handleChangePassword = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setPwErrorMsg("");
+    setPwSuccessMsg("");
+
+    if (requiresCurrentPassword && !currentPassword) {
+      setPwErrorMsg("Vui lòng nhập mật khẩu hiện tại.");
+      return;
+    }
+
+    if (newPassword.length < 8) {
+      setPwErrorMsg("Mật khẩu mới phải có ít nhất 8 ký tự.");
+      return;
+    }
+
+    if (newPassword !== confirmPassword) {
+      setPwErrorMsg("Mật khẩu xác nhận không khớp.");
+      return;
+    }
+
+    if (requiresCurrentPassword && currentPassword === newPassword) {
+      setPwErrorMsg("Mật khẩu mới phải khác mật khẩu hiện tại.");
+      return;
+    }
+
+    setChangingPassword(true);
+    try {
+      const res = await changePassword({
+        mat_khau_cu: requiresCurrentPassword ? currentPassword : undefined,
+        mat_khau_moi: newPassword,
+        xac_nhan_mat_khau: confirmPassword,
+      });
+      if (res.user) {
+        updateUser(res.user);
+      }
+      setCurrentPassword("");
+      setNewPassword("");
+      setConfirmPassword("");
+      setPwSuccessMsg(
+        requiresCurrentPassword
+          ? "Đổi mật khẩu thành công!"
+          : "Thiết lập mật khẩu thành công! Bạn đã có thể đăng nhập bằng Email và mật khẩu này."
+      );
+    } catch (err: unknown) {
+      const msg =
+        err instanceof Error ? err.message : "Không thể đổi mật khẩu.";
+      setPwErrorMsg(msg);
+    } finally {
+      setChangingPassword(false);
+    }
+  };
+
   return (
     <div className="profile-page">
       <div className="profile-container">
         <div className="profile-heading">
           <span className="profile-eyebrow">Tài khoản của tôi</span>
           <h1>Hồ sơ cá nhân</h1>
-          <p>Quản lý thông tin tài khoản và ảnh đại diện của bạn</p>
+          <p>Quản lý thông tin tài khoản, ảnh đại diện và bảo mật mật khẩu của bạn</p>
         </div>
 
         <div className="profile-card">
@@ -260,6 +332,141 @@ export default function Profile() {
                   <>
                     <Save size={16} />
                     Lưu thay đổi
+                  </>
+                )}
+              </button>
+            </div>
+          </form>
+        </div>
+
+        {/* Card Đổi mật khẩu */}
+        <div className="profile-card profile-password-card">
+          <div className="profile-section-header">
+            <div className="profile-section-icon">
+              <KeyRound size={20} />
+            </div>
+            <div>
+              <h2>
+                {requiresCurrentPassword
+                  ? "Đổi mật khẩu"
+                  : "Thiết lập mật khẩu đăng nhập"}
+              </h2>
+              <p>
+                {requiresCurrentPassword
+                  ? "Để bảo mật tài khoản, vui lòng không chia sẻ mật khẩu cho người khác."
+                  : "Tài khoản đang đăng nhập bằng Google. Bạn có thể tạo mật khẩu để đăng nhập thêm bằng Email."}
+              </p>
+            </div>
+          </div>
+
+          {pwSuccessMsg && (
+            <div className="profile-message success">
+              <CheckCircle2 size={18} />
+              <span>{pwSuccessMsg}</span>
+            </div>
+          )}
+
+          {pwErrorMsg && (
+            <div className="profile-message error">
+              <AlertCircle size={18} />
+              <span>{pwErrorMsg}</span>
+            </div>
+          )}
+
+          <form className="profile-form" onSubmit={handleChangePassword}>
+            {requiresCurrentPassword && (
+              <div className="profile-field profile-field-full">
+                <label htmlFor="current-password">Mật khẩu hiện tại</label>
+                <div className="profile-input-wrapper profile-password-wrapper">
+                  <Lock size={18} />
+                  <input
+                    id="current-password"
+                    type={showCurrentPw ? "text" : "password"}
+                    placeholder="Nhập mật khẩu hiện tại"
+                    value={currentPassword}
+                    onChange={(e) => setCurrentPassword(e.target.value)}
+                    autoComplete="current-password"
+                    required
+                  />
+                  <button
+                    type="button"
+                    className="profile-pw-toggle"
+                    onClick={() => setShowCurrentPw((prev) => !prev)}
+                    aria-label={showCurrentPw ? "Ẩn mật khẩu" : "Hiện mật khẩu"}
+                  >
+                    {showCurrentPw ? <EyeOff size={17} /> : <Eye size={17} />}
+                  </button>
+                </div>
+              </div>
+            )}
+
+            <div className="profile-field">
+              <label htmlFor="new-password">Mật khẩu mới</label>
+              <div className="profile-input-wrapper profile-password-wrapper">
+                <Lock size={18} />
+                <input
+                  id="new-password"
+                  type={showNewPw ? "text" : "password"}
+                  placeholder="Tối thiểu 8 ký tự"
+                  value={newPassword}
+                  onChange={(e) => setNewPassword(e.target.value)}
+                  autoComplete="new-password"
+                  minLength={8}
+                  required
+                />
+                <button
+                  type="button"
+                  className="profile-pw-toggle"
+                  onClick={() => setShowNewPw((prev) => !prev)}
+                  aria-label={showNewPw ? "Ẩn mật khẩu" : "Hiện mật khẩu"}
+                >
+                  {showNewPw ? <EyeOff size={17} /> : <Eye size={17} />}
+                </button>
+              </div>
+            </div>
+
+            <div className="profile-field">
+              <label htmlFor="confirm-password">Xác nhận mật khẩu mới</label>
+              <div className="profile-input-wrapper profile-password-wrapper">
+                <Lock size={18} />
+                <input
+                  id="confirm-password"
+                  type={showConfirmPw ? "text" : "password"}
+                  placeholder="Nhập lại mật khẩu mới"
+                  value={confirmPassword}
+                  onChange={(e) => setConfirmPassword(e.target.value)}
+                  autoComplete="new-password"
+                  minLength={8}
+                  required
+                />
+                <button
+                  type="button"
+                  className="profile-pw-toggle"
+                  onClick={() => setShowConfirmPw((prev) => !prev)}
+                  aria-label={showConfirmPw ? "Ẩn mật khẩu" : "Hiện mật khẩu"}
+                >
+                  {showConfirmPw ? <EyeOff size={17} /> : <Eye size={17} />}
+                </button>
+              </div>
+            </div>
+
+            <div className="profile-actions">
+              <button
+                type="submit"
+                className="profile-save-btn"
+                disabled={changingPassword}
+              >
+                {changingPassword ? (
+                  <>
+                    <Loader2 size={16} className="animate-spin" />
+                    Đang cập nhật...
+                  </>
+                ) : (
+                  <>
+                    <Lock size={16} />
+                    {requiresCurrentPassword
+                      ? "Đổi mật khẩu"
+                      : "Thiết lập mật khẩu"}
                   </>
                 )}
               </button>

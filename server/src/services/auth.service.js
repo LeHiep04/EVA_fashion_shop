@@ -5,6 +5,29 @@ import jwt from "jsonwebtoken";
 
 const SALT_ROUNDS = 10;
 
+let passwordFlagSchemaReady = false;
+async function ensurePasswordFlagColumn() {
+  if (passwordFlagSchemaReady) return;
+  try {
+    const [cols] = await db.query(
+      `SELECT COLUMN_NAME
+       FROM INFORMATION_SCHEMA.COLUMNS
+       WHERE TABLE_SCHEMA = DATABASE()
+         AND TABLE_NAME = 'tai_khoan'
+         AND COLUMN_NAME = 'da_dat_mat_khau'`
+    );
+    if (cols.length === 0) {
+      await db.query(
+        `ALTER TABLE tai_khoan
+         ADD COLUMN da_dat_mat_khau TINYINT(1) NULL DEFAULT NULL`
+      );
+    }
+    passwordFlagSchemaReady = true;
+  } catch (err) {
+    console.warn("Không thể tự động kiểm tra cột da_dat_mat_khau:", err.message);
+  }
+}
+
 export const register = async ({
   ho_ten,
   email,
@@ -149,12 +172,20 @@ export const login = async ({ email, mat_khau }) => {
 };
 
 export const getCurrentUser = async (ma_tk) => {
+  await ensurePasswordFlagColumn();
+
   const [rows] = await db.query(
     `SELECT
         tk.ma_tk,
         tk.email,
         tk.vai_tro,
         tk.trang_thai,
+        tk.da_dat_mat_khau,
+        EXISTS(
+          SELECT 1
+          FROM tai_khoan_mang_xa_hoi mxh
+          WHERE mxh.ma_tk = tk.ma_tk
+        ) AS is_google_account,
         kh.ma_kh,
         kh.ho_ten,
         kh.so_dien_thoai,
@@ -178,7 +209,88 @@ export const getCurrentUser = async (ma_tk) => {
     throw error;
   }
 
-  return rows[0];
+  const row = rows[0];
+  const isGoogle = Boolean(row.is_google_account);
+  const hasPassword =
+    row.da_dat_mat_khau !== null && row.da_dat_mat_khau !== undefined
+      ? Boolean(row.da_dat_mat_khau)
+      : !isGoogle;
+
+  return {
+    ...row,
+    is_google_account: isGoogle,
+    has_password: hasPassword,
+  };
+};
+
+export const changePassword = async (
+  ma_tk,
+  { mat_khau_cu, mat_khau_moi }
+) => {
+  await ensurePasswordFlagColumn();
+
+  const [rows] = await db.query(
+    `SELECT
+        tk.ma_tk,
+        tk.mat_khau,
+        tk.trang_thai,
+        tk.da_dat_mat_khau,
+        EXISTS(
+          SELECT 1
+          FROM tai_khoan_mang_xa_hoi mxh
+          WHERE mxh.ma_tk = tk.ma_tk
+        ) AS is_google_account
+     FROM tai_khoan tk
+     WHERE tk.ma_tk = ?
+     LIMIT 1`,
+    [ma_tk]
+  );
+
+  if (!rows.length || rows[0].trang_thai !== "ACTIVE") {
+    const error = new Error("Tài khoản không tồn tại hoặc đã bị khóa.");
+    error.status = 401;
+    throw error;
+  }
+
+  const account = rows[0];
+  const isGoogle = Boolean(account.is_google_account);
+  const requiresCurrentPassword =
+    account.da_dat_mat_khau !== null && account.da_dat_mat_khau !== undefined
+      ? Boolean(account.da_dat_mat_khau)
+      : !isGoogle;
+
+  if (requiresCurrentPassword) {
+    if (!mat_khau_cu) {
+      const error = new Error("Vui lòng nhập mật khẩu hiện tại.");
+      error.status = 400;
+      throw error;
+    }
+
+    const isMatch = await bcrypt.compare(mat_khau_cu, account.mat_khau);
+    if (!isMatch) {
+      const error = new Error("Mật khẩu hiện tại không chính xác.");
+      error.status = 400;
+      throw error;
+    }
+
+    const isSameAsOld = await bcrypt.compare(mat_khau_moi, account.mat_khau);
+    if (isSameAsOld) {
+      const error = new Error("Mật khẩu mới phải khác mật khẩu hiện tại.");
+      error.status = 400;
+      throw error;
+    }
+  }
+
+  const hashedNewPassword = await bcrypt.hash(mat_khau_moi, SALT_ROUNDS);
+
+  await db.query(
+    `UPDATE tai_khoan
+     SET mat_khau = ?, da_dat_mat_khau = 1
+     WHERE ma_tk = ?`,
+    [hashedNewPassword, ma_tk]
+  );
+
+  return getCurrentUser(ma_tk);
 };
 
 export const updateProfile = async (ma_tk, { ho_ten, so_dien_thoai, gioi_tinh, ngay_sinh }) => {

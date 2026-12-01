@@ -263,6 +263,72 @@
   border: 1px solid #f9d2d2;
 }
 
+/* Password Section */
+.profile-password-card {
+  margin-top: 28px;
+}
+
+.profile-section-header {
+  display: flex;
+  align-items: flex-start;
+  gap: 14px;
+  padding-bottom: 22px;
+  margin-bottom: 24px;
+  border-bottom: 1px solid #f0eae1;
+}
+
+.profile-section-icon {
+  width: 42px;
+  height: 42px;
+  border-radius: 12px;
+  background: #f5efe8;
+  color: #9a795c;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.profile-section-header h2 {
+  margin: 0 0 4px;
+  font-size: 18px;
+  font-weight: 600;
+  color: #292521;
+}
+
+.profile-section-header p {
+  margin: 0;
+  font-size: 13px;
+  color: #817b75;
+  line-height: 1.5;
+}
+
+.profile-password-wrapper input {
+  padding-right: 44px;
+}
+
+.profile-pw-toggle {
+  position: absolute;
+  right: 12px;
+  border: none;
+  background: transparent;
+  color: #9a938b;
+  cursor: pointer;
+  padding: 4px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: color 0.2s ease;
+}
+
+.profile-pw-toggle svg {
+  position: static;
+}
+
+.profile-pw-toggle:hover {
+  color: #292521;
+}
+
 @media (max-width: 640px) {
   .profile-form {
     grid-template-columns: 1fr;

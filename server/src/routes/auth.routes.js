@@ -8,6 +8,7 @@ import {
   googleLogin,
   updateUserProfile,
   uploadUserAvatar,
+  changeUserPassword,
 } from "../controllers/auth.controller.js";
 
 import { authenticateToken } from "../middlewares/auth.middleware.js";
@@ -20,6 +21,7 @@ router.post("/login", loginAccount);
 router.post("/google", googleLogin);
 router.get("/me", authenticateToken, getMe);
 router.put("/profile", authenticateToken, updateUserProfile);
+router.put("/change-password", authenticateToken, changeUserPassword);
 router.post("/avatar", authenticateToken, upload.single("avatar"), uploadUserAvatar);
 
 export default router;

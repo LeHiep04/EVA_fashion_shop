@@ -1,3 +1,4 @@
+import axios from "axios";
 import api from "./api";
 
 export interface AuthUser {
@@ -11,6 +12,8 @@ export interface AuthUser {
   anh_dai_dien?: string | null;
   vai_tro: "CUSTOMER" | "ADMIN";
   trang_thai?: "ACTIVE" | "LOCKED";
+  is_google_account?: boolean;
+  has_password?: boolean;
 }
 
 interface AuthResponse {
@@ -107,4 +110,39 @@ export async function uploadAvatar(file: File) {
   }
 
   return response.data;
+}
+
+export interface ChangePasswordData {
+  mat_khau_cu?: string;
+  mat_khau_moi: string;
+  xac_nhan_mat_khau: string;
+}
+
+export async function changePassword(data: ChangePasswordData) {
+  try {
+    const response = await api.put<{
+      success: boolean;
+      message: string;
+      user: AuthUser;
+    }>("/auth/change-password", data);
+
+    if (!response.data.success) {
+      throw new Error(response.data.message || "Đổi mật khẩu thất bại.");
+    }
+
+    return response.data;
+  } catch (error: unknown) {
+    if (axios.isAxiosError(error)) {
+      const serverMsg = error.response?.data?.message;
+      if (typeof serverMsg === "string" && serverMsg.trim()) {
+        throw new Error(serverMsg, { cause: error });
+      }
+    }
+    if (error instanceof Error) {
+      throw error;
+    }
+    throw new Error("Không thể đổi mật khẩu. Vui lòng thử lại.", {
+      cause: error,
+    });
+  }
 }
