@@ -17,7 +17,7 @@ import {
 
 const router = express.Router();
 
-router.use(authenticateToken, authorizeRoles("CUSTOMER"));
+router.use(authenticateToken, authorizeRoles("CUSTOMER", "ADMIN"));
 
 // Quản lý địa chỉ
 router.get("/addresses", getMyAddresses);

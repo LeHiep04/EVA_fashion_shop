@@ -1,4 +1,4 @@
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 
 import {
   getProducts,
@@ -7,6 +7,7 @@ import {
   formatPrice,
 } from "../services/productService";
 
+import type { Product } from "../types/product";
 import { Link, useLocation } from "react-router-dom";
 import {
   ArrowRight,
@@ -17,19 +18,15 @@ import {
   ShieldCheck,
 } from "lucide-react";
 import HeroSlider from "../components/home/HeroSlider";
+import FlashSaleBanner from "../components/home/FlashSaleBanner";
 import ClothingRack from "../components/home/ClothingRack";
 import StyleSection from "../components/home/StyleSection";
+import "../styles/flash-sale.css";
 import { shopCategories } from "../data/shopCategories";
-import { useProductQuery } from "../hooks/useProductQuery";
-import { ProductGridSkeleton } from "../components/product/ProductCardSkeleton";
-import ProductLoadError from "../components/product/ProductLoadError";
-
-const FEATURED_PRODUCT_COUNT = 8;
 
 const Home = () => {
-  const { data: products, loading, error, retry } = useProductQuery(
-    getProducts, "Không thể tải sản phẩm nổi bật.",
-  );
+  const [products, setProducts] = useState<Product[]>([]);
+  const [loadingProducts, setLoadingProducts] = useState(true);
   const { hash, key } = useLocation();
 
   useEffect(() => {
@@ -40,13 +37,44 @@ const Home = () => {
     }
   }, [hash, key]);
 
-  const featuredProducts = (products ?? [])
-    .filter((product) => product.trang_thai !== "HIDDEN" && product.trang_thai !== "OUT_OF_STOCK")
-    .slice(0, FEATURED_PRODUCT_COUNT);
+  useEffect(() => {
+    let mounted = true;
+
+    const loadProducts = async () => {
+      try {
+        const data = await getProducts();
+
+        if (mounted) {
+          setProducts(
+            data
+              .filter(
+                (product) =>
+                  product.trang_thai !== "HIDDEN" &&
+                  product.trang_thai !== "OUT_OF_STOCK"
+              )
+              .slice(0, 8)
+          );
+        }
+      } catch (error) {
+        console.error("Lỗi tải sản phẩm nổi bật:", error);
+      } finally {
+        if (mounted) {
+          setLoadingProducts(false);
+        }
+      }
+    };
+
+    loadProducts();
+
+    return () => {
+      mounted = false;
+    };
+  }, []);
 
   return (
     <div className="home-page">
       <HeroSlider />
+      <FlashSaleBanner />
        <section className="benefits container" aria-label="Dịch vụ mua sắm tại EVA">
         <div>
           <Truck />
@@ -72,8 +100,6 @@ const Home = () => {
           </span>
         </div>
       </section>
-
-      <ClothingRack />
       
       <section className="section container">
         <div className="section-heading">
@@ -109,7 +135,7 @@ const Home = () => {
       
       <StyleSection />
 
-      
+      {!loadingProducts && <ClothingRack products={products} />}
 
       <section className="section featured-section">
         <div className="container">
@@ -123,15 +149,13 @@ const Home = () => {
             </Link>
           </div>
 
-          {loading ? (
-            <ProductGridSkeleton count={FEATURED_PRODUCT_COUNT} label="Đang tải sản phẩm nổi bật…" />
-          ) : error ? (
-            <ProductLoadError message={error} onRetry={retry} />
-          ) : featuredProducts.length === 0 ? (
-            <p role="status">Chưa có sản phẩm nổi bật.</p>
-          ) : (
-            <div className="product-grid">
-              {featuredProducts.map((product) => (
+          <div className="product-grid">
+            {loadingProducts ? (
+              <p>Đang tải sản phẩm...</p>
+            ) : products.length === 0 ? (
+              <p>Chưa có sản phẩm nổi bật.</p>
+            ) : (
+              products.map((product) => (
                 <Link
                   to={`/products/${product.ma_sp}`}
                   className="product-card"
@@ -165,9 +189,9 @@ const Home = () => {
                     </div>
                   </div>
                 </Link>
-              ))}
-            </div>
-          )}
+              ))
+            )}
+          </div>
         </div>
       </section>
 

@@ -5,15 +5,19 @@ import cors from "cors";
 import aiRoutes from "./routes/ai.routes.js";
 import authRoutes from "./routes/auth.routes.js";
 import productRoutes from "./routes/product.routes.js";
-import clothingRackRoutes from "./routes/clothing-rack.routes.js";
-import bannerRoutes from "./routes/banner.routes.js";
-import storeSettingsRoutes from "./routes/store-settings.routes.js";
 import categoryRoutes from "./routes/category.routes.js";
 import inventoryRoutes from "./routes/inventory.routes.js";
 import orderRoutes from "./routes/order.routes.js";
 import customerRoutes from "./routes/customer.routes.js";
 import checkoutRoutes from "./routes/checkout.routes.js";
+import shippingRoutes from "./routes/shipping.routes.js";
+import voucherRoutes from "./routes/voucher.routes.js";
 import dashboardRoutes from "./routes/dashboard.routes.js";
+import bannerRoutes from "./routes/banner.routes.js";
+import settingsRoutes from "./routes/settings.routes.js";
+import clothingRackRoutes from "./routes/clothing-rack.routes.js";
+import tryonRoutes from "./routes/tryon.routes.js";
+import paymentRoutes from "./routes/payment.routes.js";
 import { errorMiddleware } from "./middlewares/error.middleware.js";
 import path from "path";
 import { fileURLToPath } from "url";
@@ -75,9 +79,6 @@ app.use("/api/auth", authRoutes);
 
 // API sản phẩm
 app.use("/api/products", productRoutes);
-app.use("/api/clothing-rack", clothingRackRoutes);
-app.use("/api/banners", bannerRoutes);
-app.use("/api/store-settings", storeSettingsRoutes);
 
 // API danh mục
 app.use("/api/categories", categoryRoutes);
@@ -90,10 +91,27 @@ app.use("/api/orders", orderRoutes);
 
 // API khách hàng
 app.use("/api/customers", customerRoutes);
-app.use("/api/dashboard", dashboardRoutes);
 
 // API đặt hàng dành cho khách hàng
 app.use("/api/checkout", checkoutRoutes);
+
+// API vận chuyển Giao Hàng Nhanh (GHN)
+app.use("/api/shipping", shippingRoutes);
+
+// API chương trình Sale và Mã giảm giá Voucher
+app.use("/api/vouchers", voucherRoutes);
+
+// API Dashboard, Banner, Cài đặt & Clothing Rack
+app.use("/api", dashboardRoutes);
+app.use("/api", bannerRoutes);
+app.use("/api", settingsRoutes);
+app.use("/api", clothingRackRoutes);
+
+// API Thử quần áo ảo (Fal.ai Virtual Try-On)
+app.use("/api/try-on", tryonRoutes);
+
+// API Thanh toán SePay (VietQR & Webhook)
+app.use("/api/payment", paymentRoutes);
 
 // Xử lý lỗi chung
 app.use(errorMiddleware);

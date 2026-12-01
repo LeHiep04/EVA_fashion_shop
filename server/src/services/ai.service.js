@@ -1,19 +1,25 @@
-
 import { GoogleGenAI } from "@google/genai";
-
-import {
-  retrieveRelevantDocuments,
-} from "./rag.service.js";
-
+import { retrieveRelevantDocuments } from "./rag.service.js";
 import {
   getFeaturedProducts,
   buildProductContext,
   getProductSizeContext,
   getProductsByPriceFilter,
 } from "./product.service.js";
+import {
+  buildDirectPriceReply,
+  buildFilteredProductReply,
+  buildProductListReply,
+  isBroadProductQuestion,
+  isProductListQuestion,
+  isSimplePriceQuestion,
+  isSizeConsultationQuestion,
+  parseSimplePriceFilter,
+  resolveSizeProduct,
+  selectProductsForAI,
+} from "./ai-intent.service.js";
 
-const GEMINI_MODEL =
-  process.env.GEMINI_MODEL || "gemini-3.1-flash-lite";
+const GEMINI_MODEL = process.env.GEMINI_MODEL || "gemini-3.1-flash-lite";
 
 if (!process.env.GEMINI_API_KEY) {
   throw new Error("Thiếu GEMINI_API_KEY trong Environment Variables");
@@ -24,514 +30,34 @@ const ai = new GoogleGenAI({
   apiKey: process.env.GEMINI_API_KEY,
 });
 
-function isProductListQuestion(question) {
-  const normalized = question
-    .normalize("NFD")
-    .replace(/[\u0300-\u036f]/g, "")
-    .replace(/đ/g, "d")
-    .toLowerCase();
-
-  const patterns = [
-    /danh sach san pham/,
-    /nhung san pham nao/,
-    /cac san pham nao/,
-    /shop co nhung gi/,
-    /shop ban nhung gi/,
-    /shop dang ban gi/,
-    /cua hang co nhung gi/,
-    /cua hang ban gi/,
-    /shop co san pham nao/,
-    /hien co san pham nao/,
-  ];
-
-  return patterns.some((pattern) => pattern.test(normalized));
-}
-
-function buildProductListReply(products) {
-  if (!products.length) {
-    return "Hiện tại cửa hàng chưa có sản phẩm nào được mở bán. Bạn có thể quay lại sau để xem những mẫu mới nhé!";
-  }
-
-  const productList = products.map((product, index) => {
-    const price = Number(product.gia_khuyen_mai ?? product.gia);
-    const originalPrice = Number(product.gia);
-
-    const priceText = price.toLocaleString("vi-VN") + "đ";
-
-    const promotionText =
-      product.gia_khuyen_mai !== null
-        ? ` (Giá gốc: ${originalPrice.toLocaleString("vi-VN")}đ)`
-        : "";
-
-    return `${index + 1}. **${product.ten_sp}** – ${priceText}${promotionText}`;
-  });
-
-  return [
-    `EVA hiện đang có ${products.length} sản phẩm:`,
-    "",
-    ...productList,
-    "",
-    "Bạn đang quan tâm đến phong cách nào? Mình có thể tư vấn thêm cách phối đồ phù hợp nhé!",
-  ].join("\n");
-}
-
-
-const sleep = (ms) =>
-  new Promise((resolve) => setTimeout(resolve, ms));
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 async function generateWithRetry(params) {
-  const maxRetries = 2;
+  const maxRetries = 3;
 
   for (let attempt = 0; attempt <= maxRetries; attempt++) {
     try {
       return await ai.models.generateContent(params);
     } catch (error) {
-      const status = Number(error?.status ?? error?.code);
+      let status = Number(error?.status ?? error?.code ?? error?.error?.code);
+      if (Number.isNaN(status) && error?.message) {
+        const match = error.message.match(/"code":\s*(\d+)/);
+        if (match) status = Number(match[1]);
+      }
 
-      if (status !== 503 || attempt === maxRetries) {
+      const isRetryable = status === 503 || status === 429 || status === 500;
+      if (!isRetryable || attempt === maxRetries) {
         throw error;
       }
 
-      const delay = 1000 * 2 ** attempt;
-
-      console.warn(
-        `[AI] Gemini 503, thử lại lần ${attempt + 1} sau ${delay}ms`
-      );
-
+      const delay = 1500 * (attempt + 1);
       await sleep(delay);
     }
   }
 }
 
-
-function normalizeProductText(value) {
-  return String(value)
-    .normalize("NFD")
-    .replace(/[\u0300-\u036f]/g, "")
-    .replace(/đ/g, "d")
-    .replace(/Đ/g, "D")
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, " ")
-    .trim()
-    .replace(/\s+/g, " ");
-}
-
-// Tìm sản phẩm được nhắc tới trong một tin nhắn
-function findProductMention(text, products) {
-  const normalized = normalizeProductText(text);
-
-  // Ưu tiên mã sản phẩm vì tên có thể trùng nhau
-  const idMatch = normalized.match(
-    /\b(?:ma san pham|ma sp|ma|id)\s*(\d+)\b/
-  );
-
-  if (idMatch) {
-    const product = products.find(
-      (item) => Number(item.ma_sp) === Number(idMatch[1])
-    );
-
-    return product
-      ? { status: "found", product }
-      : { status: "not_found", product: null };
-  }
-
-  // Nếu không có mã, thử đối chiếu tên sản phẩm
-  const matches = products.filter((product) => {
-    const name = normalizeProductText(product.ten_sp);
-
-    // Bỏ qua tên quá ngắn như "áo"
-    if (name.length < 7) return false;
-
-    return (` ${normalized} `).includes(` ${name} `);
-  });
-
-  if (matches.length === 1) {
-    return {
-      status: "found",
-      product: matches[0],
-    };
-  }
-
-  if (matches.length > 1) {
-    return {
-      status: "ambiguous",
-      product: null,
-    };
-  }
-
-  return null;
-}
-
-function resolveSizeProduct(question, history, products) {
-  const messages = [
-    question,
-    ...history
-      .filter((item) => item.role === "user")
-      .map((item) =>
-        item.parts?.map((part) => part.text ?? "").join(" ") ?? ""
-      )
-      .reverse(),
-  ];
-
-  for (const text of messages) {
-    const result = findProductMention(text, products);
-
-    if (result) return result;
-  }
-
-  return {
-    status: "unknown",
-    product: null,
-  };
-}
-
-
-function isSimplePriceQuestion(question) {
-  const text = normalizeProductText(question);
-
-  const asksPrice =
-    /\b(gia|bao nhieu tien|bao nhieu dong)\b/.test(text);
-
-  if (!asksPrice) return false;
-
-  const otherIntents = [
-    /\bchat lieu\b/,
-    /\bbao quan\b/,
-    /\bsize\b/,
-    /\bkich thuoc\b/,
-    /\bphoi do\b/,
-    /\bgoi y\b/,
-    /\btu van\b/,
-    /\bso sanh\b/,
-    /\bkhac nhau\b/,
-    /\bvi sao\b/,
-    /\btai sao\b/,
-    /\bnhung\b/,
-    /\bcac mau\b/,
-    /\bduoi\b/,
-    /\btren\b/,
-    /\bre hon\b/,
-    /\bdat hon\b/,
-  ];
-
-  return !otherIntents.some((pattern) =>
-    pattern.test(text)
-  );
-}
-
-function buildDirectPriceReply(product) {
-  const price = Number(product.gia);
-  const salePrice =
-    product.gia_khuyen_mai == null
-      ? null
-      : Number(product.gia_khuyen_mai);
-
-  const formatPrice = (value) =>
-    value.toLocaleString("vi-VN") + "đ";
-
-  if (!Number.isFinite(price) || price < 0) {
-    return null;
-  }
-
-  const hasSale =
-    salePrice !== null &&
-    Number.isFinite(salePrice) &&
-    salePrice >= 0 &&
-    salePrice < price;
-
-  if (hasSale) {
-    return `Chào bạn! Sản phẩm **${product.ten_sp} (mã ${product.ma_sp})** hiện có giá khuyến mãi **${formatPrice(salePrice)}**, giảm từ giá gốc **${formatPrice(price)}** nhé!
-
-Bạn có muốn mình tư vấn thêm về sản phẩm này không?`;
-  }
-
-  return `Chào bạn! Sản phẩm **${product.ten_sp} (mã ${product.ma_sp})** hiện có giá **${formatPrice(price)}** nhé!
-
-Bạn có muốn mình tư vấn thêm về sản phẩm này không?`;
-}
-
-function isBroadProductQuestion(question) {
-  const text = normalizeProductText(question);
-
-  const patterns = [
-    /\bso sanh\b/,
-    /\bkhac nhau\b/,
-    /\bgoi y\b/,
-    /\btu van phoi do\b/,
-    /\bphoi do\b/,
-    /\bket hop\b/,
-    /\bnhung san pham\b/,
-    /\bcac san pham\b/,
-    /\bnhung mau\b/,
-    /\bcac mau\b/,
-    /\bmau nao\b/,
-    /\bsan pham nao\b/,
-    /\bco ao nao\b/,
-    /\bco quan nao\b/,
-    /\bco vay nao\b/,
-    /\bduoi \d+/,
-    /\btren \d+/,
-    /\bre hon\b/,
-    /\bdat hon\b/,
-    /\bkhuyen mai nao\b/,
-    /\btim san pham\b/,
-  ];
-
-  return patterns.some((pattern) => pattern.test(text));
-}
-
-function selectProductsForAI(
-  question,
-  history,
-  products,
-  sizeTarget
-) {
-  if (isBroadProductQuestion(question)) {
-    return products;
-  }
-
-  if (
-    sizeTarget.status === "found" &&
-    sizeTarget.product
-  ) {
-    return [sizeTarget.product];
-  }
-
-  return products;
-}
-
-
-function parseSimplePriceFilter(question) {
-  const text = normalizeProductText(question);
-
-  const complexKeywords = [
-    /\bphoi do\b/,
-    /\btu van\b/,
-    /\bso sanh\b/,
-    /\bket hop\b/,
-    /\bchat lieu\b/,
-    /\bbao quan\b/,
-    /\bsize\b/,
-    /\bphu hop voi\b/,
-    /\bnen chon\b/,
-  ];
-
-  if (complexKeywords.some((pattern) => pattern.test(text))) {
-    return null;
-  }
-
-  let category = null;
-
-  if (/\bphu kien\b/.test(text)) {
-    category = "phu_kien";
-  } else if (/\bao thun\b/.test(text)) {
-    category = "ao_thun";
-  } else if (/\bao\b/.test(text)) {
-    category = "ao";
-  } else if (/\bquan\b/.test(text)) {
-    category = "quan";
-  } else if (/\b(vay|dam)\b/.test(text)) {
-    category = "vay";
-  }
-
-  if (!category) return null;
-
-  const normalized = question
-    .normalize("NFD")
-    .replace(/[\u0300-\u036f]/g, "")
-    .replace(/đ/g, "d")
-    .toLowerCase();
-
-  const match = normalized.match(
-    /\bduoi\s+(\d[\d.,]*)\s*(k|nghin|ngan|trieu|d|dong)?\b/
-  );
-
-  if (!match) return null;
-
-  const amount = Number(
-    match[1].replace(/[.,]/g, "")
-  );
-
-  if (!Number.isFinite(amount) || amount <= 0) {
-    return null;
-  }
-
-  const unit = match[2];
-
-  const maxPrice =
-    unit === "k" ||
-    unit === "nghin" ||
-    unit === "ngan"
-      ? amount * 1000
-      : unit === "trieu"
-        ? amount * 1000000
-        : amount;
-
-  return { category, maxPrice };
-}
-
-function buildFilteredProductReply(products, maxPrice) {
-  const formatPrice = (value) =>
-    Number(value).toLocaleString("vi-VN") + "đ";
-
-  if (!products.length) {
-    return `Hiện tại EVA chưa có sản phẩm phù hợp với mức giá dưới ${formatPrice(maxPrice)}. Bạn muốn mình tìm ở mức giá khác không?`;
-  }
-
-  const lines = products.map(
-    (product, index) =>
-      `${index + 1}. **${product.ten_sp}** (mã ${product.ma_sp}): **${formatPrice(product.gia_ban)}**`
-  );
-
-  return [
-    `EVA hiện có ${products.length} sản phẩm phù hợp với mức giá dưới ${formatPrice(maxPrice)}:`,
-    "",
-    ...lines,
-    "",
-    "Bạn muốn mình tư vấn thêm về mẫu nào không?",
-  ].join("\n");
-}
-
-export async function chatWithAI(question, history = []) {
-  const totalStart = Date.now();
-
-  // 1. Lấy sản phẩm thực tế từ MySQL
-  const products = await getFeaturedProducts();
-
-  // 2. Trả lời trực tiếp nếu khách hỏi danh sách sản phẩm
-  if (isProductListQuestion(question)) {
-    return {
-      model: "MySQL",
-      reply: buildProductListReply(products),
-      sources: [],
-      rag: false,
-    };
-  }
-
-
-  // Lọc danh mục và giá trực tiếp từ MySQL
-  const priceFilter = parseSimplePriceFilter(question);
-
-  if (priceFilter) {
-    const filteredProducts =
-      await getProductsByPriceFilter(priceFilter);
-
-    console.log(
-      `[AI] Direct MySQL Filter: ${filteredProducts.length} sản phẩm`
-    );
-
-    console.log(
-      `[AI] TỔNG THỜI GIAN: ${Date.now() - totalStart}ms`
-    );
-
-    return {
-      model: "MySQL",
-      reply: buildFilteredProductReply(
-        filteredProducts,
-        priceFilter.maxPrice
-      ),
-      sources: [],
-      rag: false,
-    };
-  }
-
-  // Xác định sản phẩm từ câu hỏi và lịch sử hội thoại
-  const sizeTarget = resolveSizeProduct(
-    question,
-    history,
-    products
-  );
-
-
-  // Trả lời giá trực tiếp từ MySQL
-  if (
-    isSimplePriceQuestion(question) &&
-    !isBroadProductQuestion(question) &&
-    sizeTarget.status === "found" &&
-    sizeTarget.product
-  ) {
-    const reply = buildDirectPriceReply(
-      sizeTarget.product
-    );
-
-    if (reply) {
-      console.log(
-        `[AI] Direct MySQL Price: ${sizeTarget.product.ma_sp}`
-      );
-
-      console.log(
-        `[AI] TỔNG THỜI GIAN: ${Date.now() - totalStart}ms`
-      );
-
-      return {
-        model: "MySQL",
-        reply,
-        sources: [],
-        rag: false,
-      };
-    }
-  }
-
-  const selectedProducts = selectProductsForAI(
-    question,
-    history,
-    products,
-    sizeTarget
-  );
-
-  const productContext = buildProductContext(
-    selectedProducts
-  );
-
-  console.log(
-    `[AI] Product Context: ${selectedProducts.length}/${products.length} sản phẩm`
-  );
-
-
-  const needsSizeContext =
-    /\b(size|kich thuoc|chieu cao|can nang|vong nguc|vong eo|so do|mac vua|chon co)\b/.test(
-      normalizeProductText(question)
-    );
-
-  let sizeContext;
-
-  if (!needsSizeContext) {
-    sizeContext =
-      "Khách hiện không yêu cầu tư vấn size.";
-  } else if (sizeTarget.status === "found") {
-    const product = sizeTarget.product;
-
-    // Chỉ truy vấn bảng size của đúng sản phẩm
-    sizeContext = await getProductSizeContext([product]);
-
-    console.log(
-      `[AI] Bảng size sản phẩm ID ${product.ma_sp}: ${product.ten_sp}`
-    );
-  } else if (sizeTarget.status === "ambiguous") {
-    sizeContext =
-      "Có nhiều sản phẩm trùng tên. Hãy hỏi khách mã sản phẩm trước khi tư vấn size.";
-  } else if (sizeTarget.status === "not_found") {
-    sizeContext =
-      "Không tìm thấy mã sản phẩm khách cung cấp. Hãy đề nghị khách kiểm tra lại mã.";
-  } else {
-    sizeContext =
-      "Chưa xác định được sản phẩm cụ thể. Nếu khách cần tư vấn size, hãy hỏi tên hoặc mã sản phẩm.";
-  }
-
-  console.log("[AI] Đã chuẩn bị thông tin bảng size");
-
-  // 4. Truy xuất tài liệu RAG
-  const ragStart = Date.now();
-
-  const { context, sources } =
-    await retrieveRelevantDocuments(question);
-
-  console.log(
-    `[AI] RAG hoàn tất: ${Date.now() - ragStart}ms`
-  );
-
-  // 5. Xây dựng system prompt
-  const systemPrompt = `
+function buildSystemPrompt({ context, productContext, sizeContext }) {
+  return `
 Bạn là nhân viên tư vấn thời trang của cửa hàng EVA.
 Bạn đang trực tiếp trò chuyện với khách hàng trên website.
 
@@ -565,8 +91,6 @@ ${productContext || "Hiện chưa có sản phẩm nào được cung cấp."}
 
 BẢNG SIZE SẢN PHẨM:
 ${sizeContext}
-
-
 
 QUY TẮC TƯ VẤN SIZE:
 - Bảng size được cung cấp là dữ liệu tham khảo, chưa phải thông số chính thức của sản phẩm EVA.
@@ -609,13 +133,77 @@ QUY TẮC HỘI THOẠI:
 - Ưu tiên đưa ra cách giải quyết cụ thể thay vì chỉ yêu cầu khách cung cấp thêm thông tin.
 - Chỉ tư vấn những size thực sự có trong dữ liệu sản phẩm.
 - Nếu không đủ dữ liệu, phải nói rõ giới hạn của tư vấn.
-
 `.trim();
+}
 
-  // 6. Gửi câu hỏi đến Gemini
-  const geminiStart = Date.now();
+async function resolveSizeContextForPrompt(question, sizeTarget) {
+  if (!isSizeConsultationQuestion(question)) {
+    return "Khách hiện không yêu cầu tư vấn size.";
+  }
 
-  
+  if (sizeTarget.status === "found") {
+    return await getProductSizeContext([sizeTarget.product]);
+  }
+
+  if (sizeTarget.status === "ambiguous") {
+    return "Có nhiều sản phẩm trùng tên. Hãy hỏi khách mã sản phẩm trước khi tư vấn size.";
+  }
+
+  if (sizeTarget.status === "not_found") {
+    return "Không tìm thấy mã sản phẩm khách cung cấp. Hãy đề nghị khách kiểm tra lại mã.";
+  }
+
+  return "Chưa xác định được sản phẩm cụ thể. Nếu khách cần tư vấn size, hãy hỏi tên hoặc mã sản phẩm.";
+}
+
+export async function chatWithAI(question, history = []) {
+  const products = await getFeaturedProducts();
+
+  if (isProductListQuestion(question)) {
+    return {
+      model: "MySQL",
+      reply: buildProductListReply(products),
+      sources: [],
+      rag: false,
+    };
+  }
+
+  const priceFilter = parseSimplePriceFilter(question);
+  if (priceFilter) {
+    const filteredProducts = await getProductsByPriceFilter(priceFilter);
+    return {
+      model: "MySQL",
+      reply: buildFilteredProductReply(filteredProducts, priceFilter.maxPrice),
+      sources: [],
+      rag: false,
+    };
+  }
+
+  const sizeTarget = resolveSizeProduct(question, history, products);
+
+  if (
+    isSimplePriceQuestion(question) &&
+    !isBroadProductQuestion(question) &&
+    sizeTarget.status === "found" &&
+    sizeTarget.product
+  ) {
+    const reply = buildDirectPriceReply(sizeTarget.product);
+    if (reply) {
+      return {
+        model: "MySQL",
+        reply,
+        sources: [],
+        rag: false,
+      };
+    }
+  }
+
+  const selectedProducts = selectProductsForAI(question, products, sizeTarget);
+  const productContext = buildProductContext(selectedProducts);
+  const sizeContext = await resolveSizeContextForPrompt(question, sizeTarget);
+  const { context, sources } = await retrieveRelevantDocuments(question);
+  const systemPrompt = buildSystemPrompt({ context, productContext, sizeContext });
+
   const response = await generateWithRetry({
     model: GEMINI_MODEL,
     contents: [
@@ -631,15 +219,6 @@ QUY TẮC HỘI THOẠI:
       maxOutputTokens: 300,
     },
   });
-
-
-  console.log(
-    `[AI] Gemini hoàn tất: ${Date.now() - geminiStart}ms`
-  );
-
-  console.log(
-    `[AI] TỔNG THỜI GIAN: ${Date.now() - totalStart}ms`
-  );
 
   return {
     model: GEMINI_MODEL,

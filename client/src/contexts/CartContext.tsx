@@ -1,6 +1,7 @@
 import { useEffect, useState, type ReactNode } from "react";
 import type { Product, ProductVariant } from "../types/product";
 import { CartContext, type CartItem } from "./cart-context";
+import { getProducts } from "../services/productService";
 
 interface CartProviderProps {
   children: ReactNode;
@@ -16,6 +17,51 @@ export function CartProvider({ children }: CartProviderProps) {
     }
   });
 
+  // Tự động đồng bộ thông tin giá mới nhất (bao gồm giá khuyến mãi / sale đang chạy) từ server
+  useEffect(() => {
+    let isMounted = true;
+    getProducts()
+      .then((serverProducts) => {
+        if (!isMounted) return;
+        const productMap = new Map(serverProducts.map((p) => [p.ma_sp, p]));
+
+        setItems((currentItems) => {
+          if (currentItems.length === 0) return currentItems;
+          let hasChange = false;
+          const updatedItems = currentItems.map((item) => {
+            const serverProd = productMap.get(item.product.ma_sp);
+            if (serverProd) {
+              const oldSale = item.product.gia_khuyen_mai;
+              const newSale = serverProd.gia_khuyen_mai;
+              const oldPrice = item.product.gia;
+              const newPrice = serverProd.gia;
+
+              if (oldSale !== newSale || oldPrice !== newPrice) {
+                hasChange = true;
+                return {
+                  ...item,
+                  product: {
+                    ...item.product,
+                    ...serverProd,
+                  },
+                };
+              }
+            }
+            return item;
+          });
+
+          return hasChange ? updatedItems : currentItems;
+        });
+      })
+      .catch((err) => {
+        console.warn("Không thể đồng bộ giá giỏ hàng từ server:", err);
+      });
+
+    return () => {
+      isMounted = false;
+    };
+  }, []);
+
   useEffect(() => {
     localStorage.setItem("eva_cart", JSON.stringify(items));
   }, [items]);
@@ -29,7 +75,7 @@ export function CartProvider({ children }: CartProviderProps) {
       if (existingItem) {
         return currentItems.map((item) =>
           item.variant.ma_bien_the === variant.ma_bien_the
-            ? { ...item, quantity: item.quantity + 1 }
+            ? { ...item, product, quantity: item.quantity + 1 }
             : item
         );
       }

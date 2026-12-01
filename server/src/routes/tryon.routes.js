@@ -1,0 +1,23 @@
+import express from "express";
+import upload from "../middlewares/upload.middleware.js";
+import { handleVirtualTryOn } from "../controllers/tryon.controller.js";
+
+const router = express.Router();
+
+// POST /api/try-on
+router.post("/", (req, res, next) => {
+  upload.single("userImage")(req, res, (err) => {
+    if (err) {
+      const isTooLarge = err.code === "LIMIT_FILE_SIZE";
+      return res.status(400).json({
+        success: false,
+        message: isTooLarge
+          ? "Ảnh tải lên vượt quá giới hạn tối đa 5MB. Vui lòng chọn ảnh nhẹ hơn."
+          : err.message || "Tệp ảnh không hợp lệ. Chỉ hỗ trợ JPG, PNG hoặc WEBP.",
+      });
+    }
+    next();
+  });
+}, handleVirtualTryOn);
+
+export default router;

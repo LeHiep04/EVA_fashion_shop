@@ -81,38 +81,13 @@ async function searchQdrant(vector) {
 
 // Hàm chính được AI Service sử dụng
 export async function retrieveRelevantDocuments(question) {
-  const totalStart = Date.now();
-
-  // 1. Tạo embedding
-  const embeddingStart = Date.now();
-
   const vector = await createEmbedding(question);
-
-  console.log(
-    `[RAG] Gemini Embedding: ${Date.now() - embeddingStart}ms`
-  );
-
-  // 2. Tìm kiếm Qdrant
-  const qdrantStart = Date.now();
-
   const sources = await searchQdrant(vector);
 
-  console.log(
-    `[RAG] Qdrant: ${Date.now() - qdrantStart}ms`
-  );
-
-  // 3. Xây dựng context
   const context = sources
     .filter((source) => source.text)
-    .map(
-      (source, index) =>
-        `[Tai lieu ${index + 1}]\n${source.text}`
-    )
+    .map((source, index) => `[Tai lieu ${index + 1}]\n${source.text}`)
     .join("\n\n");
-
-  console.log(
-    `[RAG] Tổng thời gian: ${Date.now() - totalStart}ms`
-  );
 
   return {
     context,

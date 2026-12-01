@@ -2,14 +2,21 @@
 node_modules/
 **/node_modules/
 
-# Build
+# Build outputs
 dist/
 **/dist/
 
-# Environment & secrets
+# Environment & secrets (chặn tuyệt đối ở cả gốc, client/ và server/)
 .env
 .env.*
+**/.env
+**/.env.*
 !.env.example
+!**/.env.example
+*.pem
+*.key
+**/*.pem
+**/*.key
 
 # Uploads
 uploads/

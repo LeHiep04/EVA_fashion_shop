@@ -12,13 +12,6 @@ export interface ProductVariant {
   trang_thai: number;
 }
 
-export interface ProductImage {
-  ma_anh: number;
-  url_anh: string;
-  la_anh_chinh: number;
-  thu_tu: number;
-}
-
 export interface Product {
   ma_sp: number;
   ma_dm?: number;
@@ -31,7 +24,6 @@ export interface Product {
   hinh_anh?: string | null;
   anh?: string | null;
   image_url?: string | null;
-  images?: ProductImage[];
 
   // Danh sách biến thể của sản phẩm
   variants?: ProductVariant[];

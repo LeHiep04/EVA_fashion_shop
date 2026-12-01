@@ -3,9 +3,7 @@ import axios from "axios";
 import {
   X,
   Plus,
-  Trash2,
   Upload,
-  ImagePlus,
   LoaderCircle,
 } from "lucide-react";
 
@@ -14,6 +12,7 @@ import {
   updateProduct,
   getProductOptions,
   getAdminProductById,
+  quickCreateOption,
 } from "../../services/productService";
 
 import type {
@@ -21,44 +20,18 @@ import type {
   AdminProductImage,
   AdminProductSizeGuide,
 } from "../../services/productService";
+import { createSlug } from "../../utils/text";
+import {
+  initialVariant,
+  type MainImageTarget,
+  type ProductFormModalProps,
+  type ProductVariant,
+} from "./product-form/types";
+import ProductImagesSection from "./product-form/ProductImagesSection";
+import VariantMatrixSection from "./product-form/VariantMatrixSection";
+import SizeGuideSection from "./product-form/SizeGuideSection";
 
 import "../styles/product-form.css";
-
-interface ProductFormModalProps {
-  onClose: () => void;
-  onSuccess: () => void;
-  productId?: number;
-}
-
-interface ProductVariant {
-  ma_bien_the?: number;
-  ma_mau: string;
-  ma_size: string;
-  sku: string;
-  so_luong_ton: number;
-  gia_rieng: string;
-}
-
-
-const initialVariant: ProductVariant = {
-  ma_mau: "",
-  ma_size: "",
-  sku: "",
-  so_luong_ton: 0,
-  gia_rieng: "",
-};
-
-function createSlug(value: string) {
-  return value
-    .normalize("NFD")
-    .replace(/[\u0300-\u036f]/g, "")
-    .replace(/đ/g, "d")
-    .replace(/Đ/g, "d")
-    .toLowerCase()
-    .trim()
-    .replace(/[^a-z0-9]+/g, "-")
-    .replace(/^-|-$/g, "");
-}
 
 function ProductFormModal({
   onClose,
@@ -85,16 +58,92 @@ function ProductFormModal({
   const [imageUrls, setImageUrls] = useState<string[]>([]);
   const [imageUrlInput, setImageUrlInput] = useState("");
   const [existingImages, setExistingImages] = useState<AdminProductImage[]>([]);
-  const [mainImage, setMainImage] = useState<{
-    type: "existing" | "url" | "file";
-    id?: number;
-    url?: string;
-    file?: File;
-  } | null>(null);
+  const [mainImage, setMainImage] = useState<MainImageTarget | null>(null);
   const [variants, setVariants] = useState<ProductVariant[]>([
     { ...initialVariant },
   ]);
   const [sizeGuides, setSizeGuides] = useState<AdminProductSizeGuide[]>([]);
+
+  // State cho việc chọn nhiều màu và size để tự sinh biến thể
+  const [selectedColorsForGen, setSelectedColorsForGen] = useState<number[]>([]);
+  const [selectedSizesForGen, setSelectedSizesForGen] = useState<number[]>([]);
+  const [genDefaultStock, setGenDefaultStock] = useState<number>(100);
+
+  // Hàm tạo nhanh biến thể từ danh sách màu & size đã chọn
+  const handleGenerateVariants = () => {
+    if (selectedColorsForGen.length === 0 || selectedSizesForGen.length === 0) {
+      alert("Vui lòng chọn ít nhất 1 màu sắc và 1 kích thước.");
+      return;
+    }
+
+    const newVariants: ProductVariant[] = [];
+    const baseSku = (createSlug(tenSp) || "EVA").toUpperCase().slice(0, 8);
+
+    for (const colorId of selectedColorsForGen) {
+      const colorObj = options?.colors.find((c) => c.ma_mau === colorId);
+      const colorName = colorObj ? createSlug(colorObj.ten_mau).toUpperCase().slice(0, 3) : "CLR";
+
+      for (const sizeId of selectedSizesForGen) {
+        const sizeObj = options?.sizes.find((s) => s.ma_size === sizeId);
+        const sizeName = sizeObj ? sizeObj.ten_size.toUpperCase() : "SZ";
+
+        // Kiểm tra xem đã có biến thể màu + size này chưa
+        const exists = variants.some(
+          (v) => Number(v.ma_mau) === colorId && Number(v.ma_size) === sizeId
+        );
+
+        if (!exists) {
+          newVariants.push({
+            ma_mau: String(colorId),
+            ma_size: String(sizeId),
+            sku: `${baseSku}-${colorName}-${sizeName}-${Math.floor(100 + Math.random() * 900)}`,
+            so_luong_ton: genDefaultStock >= 0 ? genDefaultStock : 100,
+            gia_rieng: "",
+          });
+        }
+      }
+    }
+
+    if (newVariants.length === 0) {
+      alert("Tất cả các biến thể của những màu và size này đã tồn tại.");
+      return;
+    }
+
+    // Nếu hiện tại chỉ có 1 biến thể rỗng khởi tạo thì thay thế luôn
+    if (variants.length === 1 && !variants[0].ma_mau && !variants[0].ma_size) {
+      setVariants(newVariants);
+    } else {
+      setVariants([...variants, ...newVariants]);
+    }
+  };
+
+  // Hàm thêm nhanh danh mục, thương hiệu, chất liệu, phong cách
+  const handleQuickAdd = async (type: "category" | "brand" | "material" | "style") => {
+    const typeNames = {
+      category: "Danh mục",
+      brand: "Thương hiệu",
+      material: "Chất liệu",
+      style: "Phong cách",
+    };
+
+    const name = window.prompt(`Nhập tên ${typeNames[type]} mới muốn thêm:`);
+    if (!name || !name.trim()) return;
+
+    try {
+      const res = await quickCreateOption(type, name.trim());
+      // Cập nhật lại options trong form
+      const updatedOptions = await getProductOptions();
+      setOptions(updatedOptions);
+
+      // Tự động chọn giá trị vừa tạo
+      if (type === "category" && res.ma_dm) setMaDm(String(res.ma_dm));
+      if (type === "brand" && res.ma_thuong_hieu) setMaThuongHieu(String(res.ma_thuong_hieu));
+      if (type === "material" && res.ma_chat_lieu) setMaChatLieu(String(res.ma_chat_lieu));
+      if (type === "style" && res.ma_phong_cach) setMaPhongCach(String(res.ma_phong_cach));
+    } catch (err) {
+      alert(err instanceof Error ? err.message : "Không thể tạo mới thuộc tính.");
+    }
+  };
   // Lấy dữ liệu danh mục từ API
   useEffect(() => {
     let isMounted = true;
@@ -657,7 +706,16 @@ function ProductFormModal({
                 </label>
 
                 <label className="product-form-field">
-                  <span>Danh mục *</span>
+                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                    <span>Danh mục *</span>
+                    <button
+                      type="button"
+                      className="product-add-new-btn"
+                      onClick={() => handleQuickAdd("category")}
+                    >
+                      <Plus size={12} /> Thêm mới
+                    </button>
+                  </div>
                   <select
                     value={maDm}
                     onChange={(event) => setMaDm(event.target.value)}
@@ -673,7 +731,16 @@ function ProductFormModal({
                 </label>
 
                 <label className="product-form-field">
-                  <span>Thương hiệu</span>
+                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                    <span>Thương hiệu</span>
+                    <button
+                      type="button"
+                      className="product-add-new-btn"
+                      onClick={() => handleQuickAdd("brand")}
+                    >
+                      <Plus size={12} /> Thêm mới
+                    </button>
+                  </div>
                   <select
                     value={maThuongHieu}
                     onChange={(event) =>
@@ -693,7 +760,16 @@ function ProductFormModal({
                 </label>
 
                 <label className="product-form-field">
-                  <span>Chất liệu</span>
+                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                    <span>Chất liệu</span>
+                    <button
+                      type="button"
+                      className="product-add-new-btn"
+                      onClick={() => handleQuickAdd("material")}
+                    >
+                      <Plus size={12} /> Thêm mới
+                    </button>
+                  </div>
                   <select
                     value={maChatLieu}
                     onChange={(event) =>
@@ -713,7 +789,16 @@ function ProductFormModal({
                 </label>
 
                 <label className="product-form-field">
-                  <span>Phong cách</span>
+                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                    <span>Phong cách</span>
+                    <button
+                      type="button"
+                      className="product-add-new-btn"
+                      onClick={() => handleQuickAdd("style")}
+                    >
+                      <Plus size={12} /> Thêm mới
+                    </button>
+                  </div>
                   <select
                     value={maPhongCach}
                     onChange={(event) =>
@@ -763,11 +848,14 @@ function ProductFormModal({
                 <label className="product-form-field">
                   <span>Giá bán (VNĐ) *</span>
                   <input
-                    type="number"
-                    min="1"
-                    step="1"
+                    type="text"
+                    inputMode="numeric"
                     value={gia}
-                    onChange={(event) => setGia(event.target.value)}
+                    onChange={(event) => {
+                      // Chỉ giữ lại số và không để số 0 ở đầu
+                      const val = event.target.value.replace(/\D/g, "");
+                      setGia(val ? String(Number(val)) : "");
+                    }}
                     placeholder="Ví dụ: 350000"
                     required
                   />
@@ -776,13 +864,13 @@ function ProductFormModal({
                 <label className="product-form-field">
                   <span>Giá khuyến mãi (VNĐ)</span>
                   <input
-                    type="number"
-                    min="0"
-                    step="1"
+                    type="text"
+                    inputMode="numeric"
                     value={giaKhuyenMai}
-                    onChange={(event) =>
-                      setGiaKhuyenMai(event.target.value)
-                    }
+                    onChange={(event) => {
+                      const val = event.target.value.replace(/\D/g, "");
+                      setGiaKhuyenMai(val ? String(Number(val)) : "");
+                    }}
                     placeholder="Để trống nếu không giảm giá"
                   />
                 </label>
@@ -804,535 +892,55 @@ function ProductFormModal({
               </div>
             </section>
 
-            <section className="product-form-section">
-                <h3>Hình ảnh sản phẩm</h3>
+            <ProductImagesSection
+              existingImages={existingImages}
+              imageUrls={imageUrls}
+              images={images}
+              imageUrlInput={imageUrlInput}
+              onChangeImageUrlInput={setImageUrlInput}
+              onImageFileChange={handleImageChange}
+              onAddImageUrl={addImageUrl}
+              onRemoveExistingImage={removeExistingImage}
+              onRemoveImageUrl={removeImageUrl}
+              onRemoveImageFile={removeImage}
+              isMainImage={isMainImage}
+              onSelectMainImage={selectMainImage}
+            />
 
-                <p className="product-form-hint">
-                    Tối đa 10 ảnh. Có thể tải ảnh từ máy tính hoặc nhập URL ảnh online.
-                </p>
+            <VariantMatrixSection
+              options={options}
+              variants={variants}
+              selectedColorsForGen={selectedColorsForGen}
+              selectedSizesForGen={selectedSizesForGen}
+              genDefaultStock={genDefaultStock}
+              onToggleColorForGen={(colorId) =>
+                setSelectedColorsForGen((prev) =>
+                  prev.includes(colorId)
+                    ? prev.filter((id) => id !== colorId)
+                    : [...prev, colorId]
+                )
+              }
+              onToggleSizeForGen={(sizeId) =>
+                setSelectedSizesForGen((prev) =>
+                  prev.includes(sizeId)
+                    ? prev.filter((id) => id !== sizeId)
+                    : [...prev, sizeId]
+                )
+              }
+              onChangeGenDefaultStock={setGenDefaultStock}
+              onGenerateVariants={handleGenerateVariants}
+              onAddVariant={addVariant}
+              onUpdateVariant={updateVariant}
+              onRemoveVariant={removeVariant}
+            />
 
-                {/* Upload ảnh từ máy tính */}
-                <label className="product-image-upload">
-                    <ImagePlus size={25} />
-                    <span>Chọn hình ảnh từ máy tính</span>
-                    <small>JPG, PNG, WEBP – tối đa 5MB/ảnh</small>
-
-                    <input
-                    type="file"
-                    accept="image/jpeg,image/png,image/webp"
-                    multiple
-                    onChange={handleImageChange}
-                    hidden
-                    />
-                </label>
-
-                {/* Nhập URL ảnh */}
-                <div className="product-image-url">
-                    <label className="product-form-field">
-                    <span>Hoặc nhập URL ảnh online</span>
-
-                    <input
-                        type="url"
-                        value={imageUrlInput}
-                        onChange={(event) => setImageUrlInput(event.target.value)}
-                        onKeyDown={(event) => {
-                        if (event.key === "Enter") {
-                            event.preventDefault();
-                            addImageUrl();
-                        }
-                        }}
-                        placeholder="https://example.com/product-image.jpg"
-                    />
-                    </label>
-
-                    <button
-                    type="button"
-                    className="product-add-variant"
-                    onClick={addImageUrl}
-                    >
-                    <Plus size={16} />
-                    Thêm URL
-                    </button>
-                </div>
-
-                {/* Danh sách ảnh */}
-                {(
-                    existingImages.length > 0 ||
-                    images.length > 0 ||
-                    imageUrls.length > 0
-                ) && (
-                    <div className="product-image-list">
-
-                    {/* Ảnh đã có trong database */}
-                    {existingImages.map((image) => {
-                        const imageUrl = image.url_anh.startsWith("http")
-                        ? image.url_anh
-                        : `http://localhost:3000${image.url_anh}`;
-
-                        return (
-                        <div
-                            className="product-image-item"
-                            key={`old-${image.ma_anh}`}
-                        >
-                            <img
-                            src={imageUrl}
-                            alt="Ảnh sản phẩm"
-                            onError={(event) => {
-                                event.currentTarget.style.opacity = "0.3";
-                            }}
-                            />
-
-                            {isMainImage({
-                              type: "existing",
-                              id: image.ma_anh,
-                            }) && <span>Ảnh đại diện</span>}
-
-                            <button
-                              type="button"
-                              className="product-image-main-button"
-                              onClick={() =>
-                                selectMainImage({
-                                  type: "existing",
-                                  id: image.ma_anh,
-                                })
-                              }
-                            >
-                              {isMainImage({
-                                type: "existing",
-                                id: image.ma_anh,
-                              })
-                                ? "Đang chọn"
-                                : "Chọn làm đại diện"}
-                            </button>
-
-                            <button
-                            type="button"
-                            onClick={() => removeExistingImage(image.ma_anh)}
-                            aria-label="Xóa ảnh"
-                            >
-                            <X size={15} />
-                            </button>
-                        </div>
-                        );
-                    })}
-
-                    {/* Ảnh URL mới */}
-                    {imageUrls.map((url, index) => (
-                        <div
-                        className="product-image-item"
-                        key={`url-${index}`}
-                        >
-                        <img
-                            src={url}
-                            alt="Ảnh sản phẩm mới"
-                            onError={(event) => {
-                            event.currentTarget.style.opacity = "0.3";
-                            }}
-                        />
-
-                        {isMainImage({ type: "url", url }) && (
-                          <span>Ảnh đại diện</span>
-                        )}
-
-                        <button
-                          type="button"
-                          className="product-image-main-button"
-                          onClick={() =>
-                            selectMainImage({
-                              type: "url",
-                              url,
-                            })
-                          }
-                        >
-                          {isMainImage({ type: "url", url })
-                            ? "Đang chọn"
-                            : "Chọn làm đại diện"}
-                        </button>
-
-                        <button
-                            type="button"
-                            onClick={() => removeImageUrl(index)}
-                            aria-label="Xóa ảnh"
-                        >
-                            <X size={15} />
-                        </button>
-                        </div>
-                    ))}
-
-                    {/* Ảnh upload từ máy */}
-                    {images.map((image, index) => (
-                        <div
-                        className="product-image-item"
-                        key={`${image.name}-${index}`}
-                        >
-                        <img
-                            src={URL.createObjectURL(image)}
-                            alt={image.name}
-                        />
-
-                        {isMainImage({ type: "file", file: image }) && (
-                          <span>Ảnh đại diện</span>
-                        )}
-
-                        <button
-                          type="button"
-                          className="product-image-main-button"
-                          onClick={() =>
-                            selectMainImage({
-                              type: "file",
-                              file: image,
-                            })
-                          }
-                        >
-                          {isMainImage({ type: "file", file: image })
-                            ? "Đang chọn"
-                            : "Chọn làm đại diện"}
-                        </button>
-
-                        <button
-                            type="button"
-                            onClick={() => removeImage(index)}
-                            aria-label="Xóa ảnh"
-                        >
-                            <X size={15} />
-                        </button>
-                        </div>
-                    ))}
-                    </div>
-                )}
-                </section>
-
-            <section className="product-form-section">
-              <div className="product-variant-heading">
-                <div>
-                  <h3>Biến thể sản phẩm</h3>
-                  <p className="product-form-hint">
-                    Mỗi biến thể tương ứng với một màu sắc và kích thước.
-                  </p>
-                </div>
-
-                <button
-                  type="button"
-                  className="product-add-variant"
-                  onClick={addVariant}
-                >
-                  <Plus size={16} />
-                  Thêm biến thể
-                </button>
-              </div>
-
-              <div className="product-variant-list">
-                {variants.map((variant, index) => (
-                  <div className="product-variant-row" key={index}>
-                    <div className="product-variant-number">
-                      {index + 1}
-                    </div>
-
-                    <label className="product-form-field">
-                      <span>Màu sắc *</span>
-                      <select
-                        value={variant.ma_mau}
-                        onChange={(event) =>
-                          updateVariant(index, "ma_mau", event.target.value)
-                        }
-                        required
-                      >
-                        <option value="">Chọn màu</option>
-                        {options.colors.map((item) => (
-                          <option key={item.ma_mau} value={item.ma_mau}>
-                            {item.ten_mau}
-                          </option>
-                        ))}
-                      </select>
-                    </label>
-
-                    <label className="product-form-field">
-                      <span>Kích thước *</span>
-                      <select
-                        value={variant.ma_size}
-                        onChange={(event) =>
-                          updateVariant(index, "ma_size", event.target.value)
-                        }
-                        required
-                      >
-                        <option value="">Chọn size</option>
-                        {options.sizes.map((item) => (
-                          <option key={item.ma_size} value={item.ma_size}>
-                            {item.ten_size}
-                          </option>
-                        ))}
-                      </select>
-                    </label>
-
-                    <label className="product-form-field">
-                      <span>SKU *</span>
-                      <input
-                        value={variant.sku}
-                        onChange={(event) =>
-                          updateVariant(index, "sku", event.target.value)
-                        }
-                        placeholder="VD: EVA-001-S"
-                        required
-                      />
-                    </label>
-
-                    <label className="product-form-field">
-                      <span>Tồn kho</span>
-                      <input
-                        type="number"
-                        min="0"
-                        value={variant.so_luong_ton}
-                        onChange={(event) =>
-                          updateVariant(
-                            index,
-                            "so_luong_ton",
-                            Number(event.target.value)
-                          )
-                        }
-                      />
-                    </label>
-
-                    <label className="product-form-field">
-                      <span>Giá riêng</span>
-                      <input
-                        type="number"
-                        min="0"
-                        value={variant.gia_rieng}
-                        onChange={(event) =>
-                          updateVariant(
-                            index,
-                            "gia_rieng",
-                            event.target.value
-                          )
-                        }
-                        placeholder="Không bắt buộc"
-                      />
-                    </label>
-
-                    <button
-                      type="button"
-                      className="product-remove-variant"
-                      onClick={() => removeVariant(index)}
-                      disabled={variants.length === 1}
-                      title="Xóa biến thể"
-                    >
-                      <Trash2 size={17} />
-                    </button>
-                  </div>
-                ))}
-              </div>
-            </section>
-            
-            <section className="product-form-section">
-              <div className="product-variant-heading">
-                <div>
-                  <h3>Bảng size tư vấn</h3>
-                  <p className="product-form-hint">
-                    Nhập thông số cơ thể tương ứng với từng size để chatbot
-                    có thể tư vấn kích thước phù hợp cho khách hàng.
-                  </p>
-                </div>
-
-                <button
-                  type="button"
-                  className="product-add-variant"
-                  onClick={addSizeGuide}
-                >
-                  <Plus size={16} />
-                  Thêm size
-                </button>
-              </div>
-
-              {sizeGuides.length === 0 ? (
-                <p className="product-form-hint">
-                  Chưa có dữ liệu tư vấn size. Mày có thể thêm bảng size
-                  nếu muốn chatbot tư vấn kích thước cho sản phẩm này.
-                </p>
-              ) : (
-                <div className="product-size-guide-list">
-                  {sizeGuides.map((item, index) => (
-                    <div className="product-size-guide-row" key={index}>
-                      <div className="product-variant-number">
-                        {index + 1}
-                      </div>
-
-                      <label className="product-form-field">
-                        <span>Kích thước *</span>
-                        <select
-                          value={item.ma_size || ""}
-                          onChange={(event) => {
-                            const selected = options.sizes.find(
-                              (size) =>
-                                Number(size.ma_size) === Number(event.target.value)
-                            );
-
-                            updateSizeGuide(
-                              index,
-                              "ma_size",
-                              selected ? Number(selected.ma_size) : 0
-                            );
-
-                            updateSizeGuide(
-                              index,
-                              "ten_size",
-                              selected?.ten_size || ""
-                            );
-                          }}
-                          required
-                        >
-                          <option value="">Chọn size</option>
-                          {options.sizes.map((size) => (
-                            <option
-                              key={size.ma_size}
-                              value={size.ma_size}
-                              disabled={sizeGuides.some(
-                                (guide, guideIndex) =>
-                                  guideIndex !== index &&
-                                  Number(guide.ma_size) === Number(size.ma_size)
-                              )}
-                            >
-                              {size.ten_size}
-                            </option>
-                          ))}
-                        </select>
-                      </label>
-
-                      <label className="product-form-field">
-                        <span>Chiều cao từ (cm)</span>
-                        <input
-                          type="number"
-                          min="0"
-                          step="0.1"
-                          value={item.chieu_cao_min ?? ""}
-                          onChange={(event) =>
-                            updateSizeGuide(
-                              index,
-                              "chieu_cao_min",
-                              event.target.value === "" ? null : event.target.value
-                            )
-                          }
-                          placeholder="Ví dụ: 150"
-                        />
-                      </label>
-
-                      <label className="product-form-field">
-                        <span>Chiều cao đến (cm)</span>
-                        <input
-                          type="number"
-                          min="0"
-                          step="0.1"
-                          value={item.chieu_cao_max ?? ""}
-                          onChange={(event) =>
-                            updateSizeGuide(
-                              index,
-                              "chieu_cao_max",
-                              event.target.value === "" ? null : event.target.value
-                            )
-                          }
-                          placeholder="Ví dụ: 160"
-                        />
-                      </label>
-
-                      <label className="product-form-field">
-                        <span>Cân nặng từ (kg)</span>
-                        <input
-                          type="number"
-                          min="0"
-                          step="0.1"
-                          value={item.can_nang_min ?? ""}
-                          onChange={(event) =>
-                            updateSizeGuide(
-                              index,
-                              "can_nang_min",
-                              event.target.value === "" ? null : event.target.value
-                            )
-                          }
-                          placeholder="Ví dụ: 40"
-                        />
-                      </label>
-
-                      <label className="product-form-field">
-                        <span>Cân nặng đến (kg)</span>
-                        <input
-                          type="number"
-                          min="0"
-                          step="0.1"
-                          value={item.can_nang_max ?? ""}
-                          onChange={(event) =>
-                            updateSizeGuide(
-                              index,
-                              "can_nang_max",
-                              event.target.value === "" ? null : event.target.value
-                            )
-                          }
-                          placeholder="Ví dụ: 50"
-                        />
-                      </label>
-
-                      <label className="product-form-field">
-                        <span>Vòng ngực (cm)</span>
-                        <input
-                          type="number"
-                          min="0"
-                          step="0.1"
-                          value={item.vong_nguc ?? ""}
-                          onChange={(event) =>
-                            updateSizeGuide(
-                              index,
-                              "vong_nguc",
-                              event.target.value === "" ? null : event.target.value
-                            )
-                          }
-                          placeholder="Không bắt buộc"
-                        />
-                      </label>
-
-                      <label className="product-form-field">
-                        <span>Vòng eo (cm)</span>
-                        <input
-                          type="number"
-                          min="0"
-                          step="0.1"
-                          value={item.vong_eo ?? ""}
-                          onChange={(event) =>
-                            updateSizeGuide(
-                              index,
-                              "vong_eo",
-                              event.target.value === "" ? null : event.target.value
-                            )
-                          }
-                          placeholder="Không bắt buộc"
-                        />
-                      </label>
-
-                      <label className="product-form-field">
-                        <span>Ghi chú</span>
-                        <input
-                          value={item.ghi_chu ?? ""}
-                          onChange={(event) =>
-                            updateSizeGuide(
-                              index,
-                              "ghi_chu",
-                              event.target.value || null
-                            )
-                          }
-                          placeholder="Ví dụ: Form rộng"
-                        />
-                      </label>
-
-                      <button
-                        type="button"
-                        className="product-remove-variant"
-                        onClick={() => removeSizeGuide(index)}
-                        title="Xóa size tư vấn"
-                      >
-                        <Trash2 size={17} />
-                      </button>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </section>
+            <SizeGuideSection
+              options={options}
+              sizeGuides={sizeGuides}
+              onAddSizeGuide={addSizeGuide}
+              onUpdateSizeGuide={updateSizeGuide}
+              onRemoveSizeGuide={removeSizeGuide}
+            />
 
             {error && (
               <div className="product-form-error">

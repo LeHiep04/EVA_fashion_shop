@@ -1,7 +1,5 @@
 
-import { isAxiosError } from "axios";
 import api from "./api";
-import type { Order, OrderDetail as AdminOrderDetail, OrderStats, OrderStatus, OrderStatusChange } from "../types/order";
 
 export interface MyOrder {
   ma_dh: number;
@@ -10,9 +8,12 @@ export interface MyOrder {
   tien_giam: number;
   phi_van_chuyen: number;
   tong_tien: number;
-  trang_thai: OrderStatus;
+  trang_thai: string;
+  ma_van_don?: string | null;
+  ngay_giao_du_kien?: string | null;
+  trang_thai_ghn?: string | null;
   phuong_thuc: string | null;
-  trang_thai_thanh_toan: Order["trang_thai_thanh_toan"];
+  trang_thai_thanh_toan: string | null;
   so_loai_san_pham: number;
   tong_so_luong: number;
 }
@@ -41,6 +42,21 @@ export interface OrderDetail extends MyOrder {
   ma_giao_dich: string | null;
   so_tien: number | null;
   thoi_gian_thanh_toan: string | null;
+  ghn_tracking?: {
+    order_code: string;
+    raw_status: string;
+    status_name: string;
+    current_step: number; // 1: Chờ lấy hàng, 2: Đã lấy hàng, 3: Đang giao, 4: Giao thành công
+    leadtime: string | null;
+    order_date?: string;
+    to_name?: string;
+    to_phone?: string;
+    to_address?: string;
+    log?: Array<{
+      status: string;
+      updated_date: string;
+    }>;
+  } | null;
   chi_tiet: OrderDetailItem[];
 }
 
@@ -50,34 +66,8 @@ interface ApiResponse<T> {
   data: T;
 }
 
-export interface OrderApiError {
-  status?: number;
-  message: string;
-}
-
-const httpMessages: Record<number, string> = {
-  400: "Yêu cầu không hợp lệ.",
-  401: "Vui lòng đăng nhập lại.",
-  403: "Bạn không có quyền thực hiện thao tác này.",
-  404: "Không tìm thấy đơn hàng.",
-  409: "Đơn hàng đã thay đổi. Vui lòng tải lại.",
-  500: "Máy chủ gặp lỗi khi xử lý đơn hàng.",
-};
-
-export function getOrderApiError(error: unknown, fallback: string): OrderApiError {
-  if (!isAxiosError<{ message?: string }>(error)) {
-    return { message: error instanceof Error ? error.message : fallback };
-  }
-
-  const status = error.response?.status;
-  if (!status) return { message: `${fallback} Không nhận được phản hồi từ máy chủ.` };
-
-  const message = error.response?.data?.message || httpMessages[status] || fallback;
-  return { status, message: `HTTP ${status} · ${message}` };
-}
-
-export const getMyOrders = async (signal?: AbortSignal) => {
-  const response = await api.get<ApiResponse<MyOrder[]>>("/orders/my", { signal });
+export const getMyOrders = async () => {
+  const response = await api.get<ApiResponse<MyOrder[]>>("/orders/my");
 
   if (!response.data.success) {
     throw new Error(response.data.message || "Không thể tải đơn hàng.");
@@ -86,9 +76,9 @@ export const getMyOrders = async (signal?: AbortSignal) => {
   return response.data.data;
 };
 
-export const getMyOrderById = async (id: number, signal?: AbortSignal) => {
+export const getMyOrderById = async (id: number) => {
   const response = await api.get<ApiResponse<OrderDetail>>(
-    `/orders/my/${id}`, { signal }
+    `/orders/my/${id}`
   );
 
   if (!response.data.success) {
@@ -101,8 +91,8 @@ export const getMyOrderById = async (id: number, signal?: AbortSignal) => {
 export const getOrders = async (params?: {
   keyword?: string;
   status?: string;
-}, signal?: AbortSignal) => {
-  const response = await api.get<ApiResponse<Order[]>>("/orders", { params, signal });
+}) => {
+  const response = await api.get("/orders", { params });
 
   if (!response.data.success) {
     throw new Error(response.data.message || "Không thể tải đơn hàng.");
@@ -112,8 +102,8 @@ export const getOrders = async (params?: {
 };
 
 // ADMIN: Lấy chi tiết đơn hàng
-export const getOrderById = async (id: number, signal?: AbortSignal) => {
-  const response = await api.get<ApiResponse<AdminOrderDetail>>(`/orders/${id}`, { signal });
+export const getOrderById = async (id: number) => {
+  const response = await api.get(`/orders/${id}`);
 
   if (!response.data.success) {
     throw new Error(response.data.message || "Không thể tải chi tiết đơn hàng.");
@@ -123,8 +113,8 @@ export const getOrderById = async (id: number, signal?: AbortSignal) => {
 };
 
 // ADMIN: Lấy thống kê đơn hàng
-export const getOrderStats = async (signal?: AbortSignal) => {
-  const response = await api.get<ApiResponse<OrderStats>>("/orders/stats", { signal });
+export const getOrderStats = async () => {
+  const response = await api.get("/orders/stats");
 
   if (!response.data.success) {
     throw new Error(response.data.message || "Không thể tải thống kê.");
@@ -136,17 +126,15 @@ export const getOrderStats = async (signal?: AbortSignal) => {
 // ADMIN: Cập nhật trạng thái đơn hàng
 export const updateOrderStatus = async (
   id: number,
-  trang_thai: OrderStatus,
-  trang_thai_hien_tai: OrderStatus,
+  trang_thai: string
 ) => {
-  const response = await api.patch<ApiResponse<OrderStatusChange>>(`/orders/${id}/status`, {
+  const response = await api.patch(`/orders/${id}/status`, {
     trang_thai,
-    trang_thai_hien_tai,
   });
 
   if (!response.data.success) {
     throw new Error(response.data.message || "Không thể cập nhật trạng thái.");
   }
 
-  return response.data.data;
+  return response.data;
 };

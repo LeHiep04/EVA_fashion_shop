@@ -1,52 +1,61 @@
-import { isAxiosError } from "axios";
 import api from "./api";
-import type { ClothingRackDirection, ClothingRackItem, ClothingRackVisibility } from "../types/clothingRack";
 
-const publicPath = "/clothing-rack";
-const adminPath = `${publicPath}/admin`;
-
-interface RackListResponse {
-  success: boolean;
-  data: ClothingRackItem[];
+export interface ClothingRackItem {
+  ma_item: number;
+  ma_sp: number | null;
+  ten_hien_thi: string;
+  nhan_hien_thi: string;
+  anh_truoc: string;
+  anh_nghieng: string;
+  thu_tu: number;
+  trang_thai: number;
+  ten_san_pham?: string | null;
+  gia?: number | string | null;
+  gia_khuyen_mai?: number | string | null;
+  trang_thai_san_pham?: string | null;
 }
 
-async function readRack(path: string, signal?: AbortSignal) {
-  const { data } = await api.get<RackListResponse>(path, { signal });
-  if (!data?.success || !Array.isArray(data.data)) {
-    throw new Error("Không thể tải tủ đồ.");
-  }
-  return data.data;
+export async function getPublicClothingRack(): Promise<ClothingRackItem[]> {
+  const response = await api.get<{ success: boolean; data: ClothingRackItem[] }>(
+    "/clothing-rack"
+  );
+  return response.data.data;
 }
 
-export function getClothingRack(signal?: AbortSignal) {
-  return readRack(publicPath, signal);
+export async function getAdminClothingRack(): Promise<ClothingRackItem[]> {
+  const response = await api.get<{ success: boolean; data: ClothingRackItem[] }>(
+    "/admin/clothing-rack"
+  );
+  return response.data.data;
 }
 
-export function getAdminClothingRack(signal?: AbortSignal) {
-  return readRack(adminPath, signal);
+export async function createClothingRackItem(formData: FormData): Promise<void> {
+  await api.post("/admin/clothing-rack", formData, {
+    headers: { "Content-Type": "multipart/form-data" },
+  });
 }
 
-export async function saveClothingRackItem(form: FormData, id?: number) {
-  if (id === undefined) {
-    await api.post(adminPath, form);
-  } else {
-    await api.put(`${adminPath}/${id}`, form);
-  }
+export async function updateClothingRackItem(id: number, formData: FormData): Promise<void> {
+  await api.put(`/admin/clothing-rack/${id}`, formData, {
+    headers: { "Content-Type": "multipart/form-data" },
+  });
 }
 
-export async function setClothingRackVisibility(id: number, trang_thai: ClothingRackVisibility) {
-  await api.patch(`${adminPath}/${id}/visibility`, { trang_thai });
+export async function toggleClothingRackItem(id: number): Promise<string> {
+  const response = await api.patch<{ success: boolean; message: string }>(
+    `/admin/clothing-rack/${id}/toggle`
+  );
+  return response.data.message;
 }
 
-export async function moveClothingRackItem(id: number, direction: ClothingRackDirection) {
-  await api.patch(`${adminPath}/${id}/order`, { direction });
+export async function reorderClothingRackItems(orderedIds: number[]): Promise<string> {
+  const response = await api.patch<{ success: boolean; message: string }>(
+    "/admin/clothing-rack/reorder",
+    { orderedIds }
+  );
+  return response.data.message;
 }
 
-export async function deleteClothingRackItem(id: number) {
-  await api.delete(`${adminPath}/${id}`);
-}
-
-export function getClothingRackError(error: unknown, fallback: string) {
-  if (!isAxiosError<{ message?: string }>(error)) return fallback;
-  return error.response?.data?.message || fallback;
+export async function deleteClothingRackItem(id: number): Promise<void> {
+  await api.delete(`/admin/clothing-rack/${id}`);
 }

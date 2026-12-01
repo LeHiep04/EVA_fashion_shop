@@ -13,7 +13,6 @@ import {
 } from "lucide-react";
 
 import customerService from "../../services/customerService";
-import { getOrderStatusLabel } from "../../utils/orderStatus";
 import type {
   Customer,
   CustomerDetail,
@@ -30,6 +29,15 @@ const formatDate = (value: string | null) => {
   if (!value) return "Chưa cập nhật";
 
   return new Date(value).toLocaleDateString("vi-VN");
+};
+
+const statusLabels: Record<string, string> = {
+  PENDING: "Chờ xác nhận",
+  CONFIRMED: "Đã xác nhận",
+  PACKING: "Đang đóng gói",
+  SHIPPING: "Đang giao",
+  COMPLETED: "Hoàn thành",
+  CANCELLED: "Đã hủy",
 };
 
 const AdminCustomers = () => {
@@ -329,7 +337,8 @@ const AdminCustomers = () => {
                           <span
                             className={`customer-order-status ${order.trang_thai.toLowerCase()}`}
                           >
-                            {getOrderStatusLabel(order.trang_thai)}
+                            {statusLabels[order.trang_thai] ||
+                              order.trang_thai}
                           </span>
                         </div>
                       </div>

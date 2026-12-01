@@ -1,30 +1,15 @@
 
 import db from "../config/database.js";
+import ghnService from "../services/ghn.service.js";
 
-const allowedTransitions = {
-  PENDING: ["CONFIRMED", "CANCELLED"],
-  CONFIRMED: ["PACKING", "CANCELLED"],
-  PACKING: ["SHIPPING", "CANCELLED"],
-  SHIPPING: ["COMPLETED"],
-  COMPLETED: [],
-  CANCELLED: [],
-};
-const ORDER_STATUSES = Object.keys(allowedTransitions);
-const statusLabels = {
-  PENDING: "Chờ xác nhận",
-  CONFIRMED: "Đã xác nhận",
-  PACKING: "Đang đóng gói",
-  SHIPPING: "Đang giao hàng",
-  COMPLETED: "Đã hoàn thành",
-  CANCELLED: "Đã hủy",
-};
-
-function statusChangeConflict(res) {
-  return res.status(409).json({
-    success: false,
-    message: "Đơn hàng đã được cập nhật bởi thao tác khác. Vui lòng tải lại.",
-  });
-}
+const ORDER_STATUSES = [
+  "PENDING",
+  "CONFIRMED",
+  "PACKING",
+  "SHIPPING",
+  "COMPLETED",
+  "CANCELLED",
+];
 
 // Lấy danh sách đơn hàng
 export const getOrders = async (req, res, next) => {
@@ -47,6 +32,9 @@ export const getOrders = async (req, res, next) => {
         dh.tong_tien,
         dh.trang_thai,
         dh.ghi_chu,
+        dh.ma_van_don,
+        dh.ngay_giao_du_kien,
+        dh.trang_thai_ghn,
         dc.nguoi_nhan,
         dc.so_dien_thoai AS sdt_nguoi_nhan,
         dc.dia_chi_chi_tiet,
@@ -90,7 +78,7 @@ export const getOrders = async (req, res, next) => {
 
     const [rows] = await db.query(sql, params);
 
-    res.set("Cache-Control", "no-store").json({
+    res.json({
       success: true,
       data: rows,
     });
@@ -164,12 +152,29 @@ export const getOrderById = async (req, res, next) => {
       [id]
     );
 
-    res.set("Cache-Control", "no-store").json({
+    let ghn_tracking = null;
+    const orderData = orders[0];
+    if (orderData.ma_van_don) {
+      try {
+        ghn_tracking = await ghnService.getShippingDetail(orderData.ma_van_don);
+      } catch (ghnErr) {
+        console.warn("Không lấy được tracking GHN:", ghnErr.message);
+        ghn_tracking = {
+          order_code: orderData.ma_van_don,
+          status_name: "Chờ lấy hàng",
+          current_step: 1,
+          leadtime: orderData.ngay_giao_du_kien,
+          raw_status: "ready_to_pick",
+        };
+      }
+    }
+
+    res.json({
       success: true,
       data: {
-        ...orders[0],
+        ...orderData,
+        ghn_tracking,
         chi_tiet: details,
-        trang_thai_tiep_theo: allowedTransitions[orders[0].trang_thai] ?? [],
       },
     });
   } catch (error) {
@@ -192,7 +197,7 @@ export const getOrderStats = async (req, res, next) => {
       FROM don_hang
     `);
 
-    res.set("Cache-Control", "no-store").json({
+    res.json({
       success: true,
       data: rows[0],
     });
@@ -205,7 +210,7 @@ export const getOrderStats = async (req, res, next) => {
 export const updateOrderStatus = async (req, res, next) => {
   try {
     const id = Number(req.params.id);
-    const { trang_thai, trang_thai_hien_tai } = req.body ?? {};
+    const { trang_thai } = req.body;
 
     if (!Number.isSafeInteger(id) || id <= 0) {
       return res.status(400).json({
@@ -218,13 +223,6 @@ export const updateOrderStatus = async (req, res, next) => {
       return res.status(400).json({
         success: false,
         message: "Trạng thái đơn hàng không hợp lệ.",
-      });
-    }
-
-    if (trang_thai_hien_tai !== undefined && !ORDER_STATUSES.includes(trang_thai_hien_tai)) {
-      return res.status(400).json({
-        success: false,
-        message: "Trạng thái hiện tại gửi lên không hợp lệ.",
       });
     }
 
@@ -241,29 +239,27 @@ export const updateOrderStatus = async (req, res, next) => {
     }
 
     const currentStatus = orders[0].trang_thai;
-    if (trang_thai_hien_tai !== undefined && trang_thai_hien_tai !== currentStatus) {
-      return statusChangeConflict(res);
-    }
-
-    const data = {
-      ma_dh: id,
-      trang_thai,
-      trang_thai_truoc: currentStatus,
-      trang_thai_tiep_theo: allowedTransitions[trang_thai],
-    };
 
     if (currentStatus === trang_thai) {
       return res.json({
         success: true,
         message: "Trạng thái đơn hàng không thay đổi.",
-        data,
       });
     }
+
+    const allowedTransitions = {
+      PENDING: ["CONFIRMED", "CANCELLED"],
+      CONFIRMED: ["PACKING", "CANCELLED"],
+      PACKING: ["SHIPPING", "CANCELLED"],
+      SHIPPING: ["COMPLETED"],
+      COMPLETED: [],
+      CANCELLED: [],
+    };
 
     if (!allowedTransitions[currentStatus]?.includes(trang_thai)) {
       return res.status(400).json({
         success: false,
-        message: `Không thể chuyển đơn hàng từ “${statusLabels[currentStatus] ?? currentStatus}” sang “${statusLabels[trang_thai]}”.`,
+        message: `Không thể chuyển đơn hàng từ ${currentStatus} sang ${trang_thai}.`,
       });
     }
 
@@ -274,12 +270,51 @@ export const updateOrderStatus = async (req, res, next) => {
       [trang_thai, id, currentStatus]
     );
 
-    if (result.affectedRows === 0) return statusChangeConflict(res);
+    if (result.affectedRows === 0) {
+      return res.status(409).json({
+        success: false,
+        message: "Đơn hàng đã được cập nhật bởi thao tác khác. Vui lòng tải lại.",
+      });
+    }
+
+    // Tự động tạo mã vận đơn GHN nếu đơn hàng chưa có
+    if (["CONFIRMED", "PACKING", "SHIPPING"].includes(trang_thai)) {
+      try {
+        const [existing] = await db.query(
+          `SELECT dh.ma_dh, dh.ma_van_don, dh.tong_tien, dc.*
+           FROM don_hang dh
+           LEFT JOIN dia_chi dc ON dh.ma_dia_chi = dc.ma_dia_chi
+           WHERE dh.ma_dh = ?`,
+          [id]
+        );
+
+        if (existing.length > 0 && !existing[0].ma_van_don && existing[0].nguoi_nhan) {
+          const ghnOrder = await ghnService.createShippingOrder({
+            orderId: id,
+            toName: existing[0].nguoi_nhan,
+            toPhone: existing[0].so_dien_thoai,
+            toAddress: `${existing[0].dia_chi_chi_tiet}, ${existing[0].phuong_xa}, ${existing[0].quan_huyen}, ${existing[0].tinh_thanh}`,
+            tinh_thanh: existing[0].tinh_thanh,
+            quan_huyen: existing[0].quan_huyen,
+            phuong_xa: existing[0].phuong_xa,
+            codAmount: existing[0].tong_tien,
+          });
+
+          if (ghnOrder?.order_code) {
+            await db.query(
+              `UPDATE don_hang SET ma_van_don = ?, ngay_giao_du_kien = COALESCE(?, ngay_giao_du_kien), trang_thai_ghn = 'ready_to_pick' WHERE ma_dh = ?`,
+              [ghnOrder.order_code, ghnOrder.expected_delivery_time, id]
+            );
+          }
+        }
+      } catch (ghnErr) {
+        console.warn("Không thể tạo đơn GHN khi duyệt:", ghnErr.message);
+      }
+    }
 
     res.json({
       success: true,
       message: "Cập nhật trạng thái đơn hàng thành công.",
-      data,
     });
   } catch (error) {
     next(error);
@@ -301,6 +336,9 @@ export const getMyOrders = async (req, res, next) => {
           dh.phi_van_chuyen,
           dh.tong_tien,
           dh.trang_thai,
+          dh.ma_van_don,
+          dh.ngay_giao_du_kien,
+          dh.trang_thai_ghn,
           tt.phuong_thuc,
           tt.trang_thai AS trang_thai_thanh_toan,
           (
@@ -324,7 +362,7 @@ export const getMyOrders = async (req, res, next) => {
       [ma_tk]
     );
 
-    res.set("Cache-Control", "no-store").json({
+    res.json({
       success: true,
       data: rows,
     });
@@ -406,10 +444,28 @@ export const getMyOrderById = async (req, res, next) => {
       [id]
     );
 
-    res.set("Cache-Control", "no-store").json({
+    let ghn_tracking = null;
+    const orderData = orders[0];
+    if (orderData.ma_van_don) {
+      try {
+        ghn_tracking = await ghnService.getShippingDetail(orderData.ma_van_don);
+      } catch (ghnErr) {
+        console.warn("Không lấy được tracking GHN:", ghnErr.message);
+        ghn_tracking = {
+          order_code: orderData.ma_van_don,
+          status_name: "Chờ lấy hàng",
+          current_step: 1,
+          leadtime: orderData.ngay_giao_du_kien,
+          raw_status: "ready_to_pick",
+        };
+      }
+    }
+
+    res.json({
       success: true,
       data: {
-        ...orders[0],
+        ...orderData,
+        ghn_tracking,
         chi_tiet: details,
       },
     });

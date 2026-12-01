@@ -55,9 +55,16 @@ function CartItem({
           <span>Màu: {variant.ten_mau}</span>
         </div>
 
-        <p className="cart-item-price">
-          {formatPrice(price)}
-        </p>
+        <div className="cart-item-price" style={{ display: "flex", alignItems: "center", gap: "8px" }}>
+          <strong>{formatPrice(price)}</strong>
+          {product.gia_khuyen_mai !== null &&
+            product.gia_khuyen_mai !== undefined &&
+            Number(product.gia_khuyen_mai) < Number(product.gia) && (
+              <del style={{ fontSize: "0.85rem", color: "#9ca3af", textDecoration: "line-through" }}>
+                {formatPrice(product.gia)}
+              </del>
+            )}
+        </div>
 
         <div className="cart-quantity">
           <button

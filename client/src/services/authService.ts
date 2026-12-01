@@ -6,6 +6,9 @@ export interface AuthUser {
   email: string;
   ho_ten: string | null;
   so_dien_thoai?: string | null;
+  gioi_tinh?: string | null;
+  ngay_sinh?: string | null;
+  anh_dai_dien?: string | null;
   vai_tro: "CUSTOMER" | "ADMIN";
   trang_thai?: "ACTIVE" | "LOCKED";
 }
@@ -61,4 +64,47 @@ export async function getCurrentUser() {
   }
 
   return response.data.user;
+}
+
+export interface UpdateProfileData {
+  ho_ten: string;
+  so_dien_thoai?: string;
+  gioi_tinh?: string;
+  ngay_sinh?: string;
+}
+
+export async function updateProfile(data: UpdateProfileData) {
+  const response = await api.put<{
+    success: boolean;
+    message: string;
+    user: AuthUser;
+  }>("/auth/profile", data);
+
+  if (!response.data.success) {
+    throw new Error(response.data.message || "Cập nhật thông tin thất bại.");
+  }
+
+  return response.data.user;
+}
+
+export async function uploadAvatar(file: File) {
+  const formData = new FormData();
+  formData.append("avatar", file);
+
+  const response = await api.post<{
+    success: boolean;
+    message: string;
+    avatarUrl: string;
+    user: AuthUser;
+  }>("/auth/avatar", formData, {
+    headers: {
+      "Content-Type": "multipart/form-data",
+    },
+  });
+
+  if (!response.data.success) {
+    throw new Error(response.data.message || "Tải lên ảnh đại diện thất bại.");
+  }
+
+  return response.data;
 }

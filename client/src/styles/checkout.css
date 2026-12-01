@@ -151,21 +151,70 @@
   line-height: 1.6;
 }
 
+.checkout-payment-list {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
 .checkout-payment-card {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   gap: 14px;
   padding: 18px;
-  border: 1px solid #a17b54;
+  border: 1px solid #e9e5df;
   border-radius: 6px;
+  background: #ffffff;
+  cursor: pointer;
+  transition: border-color 0.2s, background 0.2s;
+}
+
+.checkout-payment-card.selected {
+  border-color: #a17b54;
   background: #fcfaf7;
 }
 
+.checkout-payment-input {
+  position: absolute;
+  opacity: 0;
+  pointer-events: none;
+}
+
 .checkout-payment-radio {
-  width: 15px;
-  height: 15px;
-  border: 5px solid #a17b54;
+  flex-shrink: 0;
+  margin-top: 2px;
+  width: 16px;
+  height: 16px;
+  border: 2px solid #c9c2b8;
   border-radius: 50%;
+  box-sizing: border-box;
+  transition: border 0.15s ease;
+}
+
+.checkout-payment-card.selected .checkout-payment-radio {
+  border: 5px solid #a17b54;
+}
+
+.checkout-payment-body {
+  flex: 1;
+}
+
+.checkout-payment-title-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.sepay-badge {
+  display: inline-block;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: #ecfdf5;
+  border: 1px solid #a7f3d0;
+  color: #047857;
+  font-size: 11px;
+  font-weight: 600;
 }
 
 .checkout-payment-card strong {
@@ -176,7 +225,8 @@
 .checkout-payment-card p {
   margin: 6px 0 0;
   color: #888;
-  font-size: 12px;
+  font-size: 12.5px;
+  line-height: 1.5;
 }
 
 .checkout-note {
@@ -606,5 +656,322 @@
   .checkout-address-actions {
     align-items: flex-start;
     flex-direction: column;
+  }
+}
+
+.checkout-shipping-ghn-card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 18px 20px;
+  background: #ffffff;
+  border: 1.5px solid #fed7aa;
+  border-radius: 10px;
+  margin-top: 12px;
+  transition: all 0.2s ease;
+}
+
+.ghn-card-badge {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.ghn-card-badge span {
+  background: #ea580c;
+  color: #fff;
+  font-size: 11px;
+  font-weight: 700;
+  padding: 3px 8px;
+  border-radius: 4px;
+  letter-spacing: 0.5px;
+}
+
+.ghn-card-badge small {
+  color: #6b7280;
+  font-size: 12px;
+}
+
+.ghn-card-body strong {
+  display: block;
+  font-size: 15px;
+  color: #111827;
+  margin-bottom: 4px;
+}
+
+.ghn-card-body p {
+  margin: 0;
+  font-size: 13px;
+  color: #4b5563;
+}
+
+.ghn-card-price {
+  margin-top: 6px;
+  font-size: 16px;
+  color: #ea580c;
+}
+
+
+/* ==========================================
+   TRANG THANH TOÁN VIETQR SEPAY
+   ========================================== */
+.sepay-page-card {
+  max-width: 960px;
+  margin: 0 auto;
+  padding: 32px;
+  background: #ffffff;
+  border: 1px solid #eeeae5;
+  border-radius: 12px;
+  box-shadow: 0 6px 24px rgba(32, 42, 61, 0.04);
+}
+
+.sepay-page-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 20px;
+  padding-bottom: 22px;
+  margin-bottom: 26px;
+  border-bottom: 1px solid #eeeae5;
+  flex-wrap: wrap;
+}
+
+.sepay-page-header h1 {
+  margin: 6px 0 8px;
+  font-size: 30px;
+  color: #202a3d;
+}
+
+.sepay-page-header h1 span {
+  color: #a17b54;
+}
+
+.sepay-page-header p {
+  margin: 0;
+  color: #6b7280;
+  font-size: 14px;
+}
+
+.sepay-countdown {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 8px 14px;
+  border-radius: 999px;
+  background: #fff7ed;
+  border: 1px solid #fed7aa;
+  color: #c2410c;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.sepay-content-grid {
+  display: grid;
+  grid-template-columns: 330px 1fr;
+  gap: 30px;
+  align-items: start;
+}
+
+.sepay-qr-panel {
+  padding: 22px;
+  border-radius: 10px;
+  background: #faf7f2;
+  border: 1px solid #ece6dc;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 16px;
+  text-align: center;
+}
+
+.sepay-qr-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 14px;
+  font-weight: 600;
+  color: #202a3d;
+}
+
+.sepay-qr-box {
+  width: 260px;
+  height: 260px;
+  padding: 12px;
+  background: #ffffff;
+  border: 1px solid #e7e1d7;
+  border-radius: 10px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.sepay-qr-box img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+.sepay-unconfigured-box {
+  padding: 20px 16px;
+  border-radius: 10px;
+  background: #fffbeb;
+  border: 1px dashed #f59e0b;
+  color: #92400e;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.sepay-unconfigured-box code {
+  background: rgba(146, 64, 14, 0.1);
+  padding: 1px 5px;
+  border-radius: 4px;
+  font-size: 12px;
+}
+
+.sepay-waiting-indicator {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  color: #047857;
+  font-weight: 500;
+}
+
+.sepay-spin {
+  animation: sepayRotate 1s linear infinite;
+}
+
+@keyframes sepayRotate {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.sepay-info-panel h3 {
+  margin: 0 0 16px;
+  font-size: 17px;
+  color: #202a3d;
+}
+
+.sepay-info-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.sepay-info-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 15px;
+  border-radius: 8px;
+  border: 1px solid #eeeae5;
+  background: #fcfaf7;
+  font-size: 13.5px;
+}
+
+.sepay-info-row.highlight {
+  background: #fffbeb;
+  border-color: #fcd34d;
+}
+
+.sepay-info-row > span {
+  color: #6b7280;
+}
+
+.sepay-copy-val {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.sepay-amount {
+  color: #b45309;
+  font-size: 16px;
+}
+
+.sepay-code {
+  color: #202a3d;
+  font-size: 16px;
+  letter-spacing: 0.6px;
+}
+
+.sepay-copy-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 5px 10px;
+  border: 1px solid #dcd5ca;
+  border-radius: 6px;
+  background: #ffffff;
+  color: #374151;
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.sepay-copy-btn:hover {
+  border-color: #202a3d;
+  color: #202a3d;
+}
+
+.sepay-note-box {
+  margin-top: 16px;
+  padding: 12px 14px;
+  border-radius: 8px;
+  background: #f8f5f0;
+  border-left: 3px solid #a17b54;
+  color: #4b5563;
+  font-size: 13px;
+  line-height: 1.55;
+}
+
+.sepay-actions {
+  margin-top: 20px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+.sepay-actions .order-success-primary {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  border: none;
+  cursor: pointer;
+}
+
+.sepay-paid-banner {
+  padding: 36px 20px;
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  color: #047857;
+}
+
+.sepay-paid-banner h2 {
+  margin: 0;
+  color: #14532d;
+}
+
+.sepay-paid-banner p {
+  margin: 0 0 8px;
+  color: #4b5563;
+}
+
+@media (max-width: 780px) {
+  .sepay-page-card {
+    padding: 20px 16px;
+  }
+
+  .sepay-content-grid {
+    grid-template-columns: 1fr;
   }
 }

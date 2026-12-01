@@ -17,18 +17,18 @@ import {
 
 const router = express.Router();
 
-// API dành cho khách hàng
+// API dành cho khách hàng & người dùng cá nhân (kể cả admin mua hàng)
 router.get(
   "/my",
   authenticateToken,
-  authorizeRoles("CUSTOMER"),
+  authorizeRoles("CUSTOMER", "ADMIN"),
   getMyOrders
 );
 
 router.get(
   "/my/:id",
   authenticateToken,
-  authorizeRoles("CUSTOMER"),
+  authorizeRoles("CUSTOMER", "ADMIN"),
   getMyOrderById
 );
 

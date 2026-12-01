@@ -1,3 +1,113 @@
+/* Ẩn hoàn toàn mũi tên đếm số (stepper) trên toàn bộ input number */
+input[type="number"]::-webkit-outer-spin-button,
+input[type="number"]::-webkit-inner-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
+}
+
+input[type="number"] {
+  -moz-appearance: textfield;
+}
+
+.product-add-new-btn {
+  background: none;
+  border: none;
+  color: #b46f79;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0;
+  margin-top: 2px;
+}
+
+.product-add-new-btn:hover {
+  text-decoration: underline;
+  color: #934c56;
+}
+
+/* Generator chọn nhiều màu và size */
+.variant-matrix-generator {
+  background: #fdfaf8;
+  border: 1px dashed #d97706;
+  border-radius: 12px;
+  padding: 16px;
+  margin-bottom: 20px;
+}
+
+.variant-matrix-title {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 12px;
+}
+
+.variant-matrix-title h4 {
+  margin: 0;
+  font-size: 14px;
+  color: #92400e;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.variant-matrix-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 14px;
+}
+
+.variant-chip {
+  padding: 6px 12px;
+  border: 1px solid #d1d5db;
+  border-radius: 20px;
+  background: #fff;
+  font-size: 13px;
+  cursor: pointer;
+  user-select: none;
+  transition: all 0.2s ease;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.variant-chip.active {
+  background: #111827;
+  color: #fff;
+  border-color: #111827;
+}
+
+.variant-chip-color-dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  border: 1px solid rgba(0,0,0,0.1);
+}
+
+.variant-matrix-actions {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+}
+
+.variant-matrix-btn {
+  background: #d97706;
+  color: white;
+  border: none;
+  padding: 8px 16px;
+  border-radius: 6px;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.variant-matrix-btn:hover {
+  background: #b45309;
+}
+
 .product-modal-overlay {
   position: fixed;
   inset: 0;
@@ -436,8 +546,9 @@
 }
 
 @media (max-width: 850px) {
-  .product-modal-overlay {
-    padding: 10px;
+  .product-modal {
+    width: 100%;
+    max-height: 96vh;
   }
 
   .product-variant-row {

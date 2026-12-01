@@ -10,23 +10,24 @@ import {
   LogOut,
   ChevronDown,
   MapPin,
+  LayoutDashboard,
 } from "lucide-react";
 
 import { useCart } from "../../contexts/useCart";
 import { useAuth } from "../../contexts/useAuth";
+import { useStoreSettings } from "../../contexts/store-settings-context";
 import { shopCategories } from "../../data/shopCategories";
-import { useStoreSettings } from "../../contexts/storeSettingsContext";
-import StoreBrand from "./StoreBrand";
 
 const Header = () => {
   const { totalItems } = useCart();
   const { user, logout, isAuthenticated } = useAuth();
-  const { settings, status } = useStoreSettings();
+  const { settings } = useStoreSettings();
 
   const [menuOpen, setMenuOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
   const [searchKeyword, setSearchKeyword] = useState("");
   const [accountMenuOpen, setAccountMenuOpen] = useState(false);
+  const [failedLogoUrl, setFailedLogoUrl] = useState<string | null>(null);
 
   const categoryMenuRef = useRef<HTMLDetailsElement>(null);
   const categoryTriggerRef = useRef<HTMLElement>(null);
@@ -74,9 +75,19 @@ const Header = () => {
     navigate("/");
   };
 
+  const brandName = settings.ten_thuong_hieu?.trim() || "EVA";
+  const tagline = settings.tagline?.trim() || "Thanh lịch & phong cách";
+  const headerNotice = settings.thong_bao_header?.trim();
+  const hasImageLogo =
+    Boolean(settings.url_logo?.trim()) && failedLogoUrl !== settings.url_logo;
+
   return (
-    <header className="header" aria-busy={status === "loading"}>
-      {settings.header_announcement && <div className="header-top store-announcement">{settings.header_announcement}</div>}
+    <header className="header">
+      {headerNotice && (
+        <div className="header-top">
+          {headerNotice}
+        </div>
+      )}
 
       <div className="header-main">
         {searchOpen && (
@@ -107,8 +118,19 @@ const Header = () => {
         </button>
 
         <Link to="/" className="logo" onClick={closeMenu}>
-          <StoreBrand name={settings.brand_name} logoUrl={settings.logo_url} accent />
-          {settings.tagline && <small>{settings.tagline}</small>}
+          {hasImageLogo ? (
+            <img
+              src={settings.url_logo}
+              alt={brandName}
+              className="logo-image"
+              onError={() => setFailedLogoUrl(settings.url_logo)}
+            />
+          ) : (
+            <>
+              {brandName}<span>.</span>
+              {tagline && <small>{tagline.toUpperCase()}</small>}
+            </>
+          )}
         </Link>
 
         <nav
@@ -185,7 +207,20 @@ const Header = () => {
                 aria-expanded={accountMenuOpen}
                 onClick={() => setAccountMenuOpen((prev) => !prev)}
               >
-                <UserRound size={20} />
+                {user.anh_dai_dien ? (
+                  <img
+                    src={user.anh_dai_dien}
+                    alt="Avatar"
+                    style={{
+                      width: 24,
+                      height: 24,
+                      borderRadius: "50%",
+                      objectFit: "cover",
+                    }}
+                  />
+                ) : (
+                  <UserRound size={20} />
+                )}
                 <span className="account-name">
                   {user.ho_ten || user.email}
                 </span>
@@ -195,9 +230,36 @@ const Header = () => {
               {accountMenuOpen && (
                 <div className="account-dropdown">
                   <div className="account-dropdown-info">
-                    <strong>{user.ho_ten || "Khách hàng"}</strong>
+                    <strong>{user.ho_ten || (user.vai_tro === "ADMIN" ? "Quản trị viên" : "Khách hàng")}</strong>
                     <span>{user.email}</span>
                   </div>
+
+                  <Link
+                    to="/profile"
+                    className="account-dropdown-link"
+                    onClick={() => {
+                      setAccountMenuOpen(false);
+                      closeMenu();
+                    }}
+                  >
+                    <UserRound size={16} />
+                    Thông tin tài khoản
+                  </Link>
+
+                  {user.vai_tro === "ADMIN" && (
+                    <Link
+                      to="/admin/products"
+                      className="account-dropdown-link"
+                      style={{ fontWeight: "600", color: "#b45309" }}
+                      onClick={() => {
+                        setAccountMenuOpen(false);
+                        closeMenu();
+                      }}
+                    >
+                      <LayoutDashboard size={16} />
+                      Quản lý sản phẩm (Admin)
+                    </Link>
+                  )}
 
                   <Link
                     to="/addresses"

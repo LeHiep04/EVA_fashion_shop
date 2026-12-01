@@ -3,8 +3,11 @@ import {
   register,
   login,
   getCurrentUser,
+  updateProfile,
+  updateAvatar,
 } from "../services/auth.service.js";
 import { loginWithGoogle } from "../services/social-auth.service.js";
+import { uploadAvatarToCloudinary } from "../services/cloudinary-upload.service.js";
 export const registerAccount = async (req, res) => {
   try {
     const { ho_ten, email, mat_khau, so_dien_thoai } = req.body;
@@ -120,6 +123,71 @@ export const googleLogin = async (req, res) => {
       message: error.status
         ? error.message
         : "Không thể đăng nhập bằng Google.",
+    });
+  }
+};
+
+export const updateUserProfile = async (req, res) => {
+  try {
+    const { ho_ten, so_dien_thoai, gioi_tinh, ngay_sinh } = req.body;
+
+    if (!ho_ten?.trim()) {
+      return res.status(400).json({
+        success: false,
+        message: "Họ và tên không được để trống.",
+      });
+    }
+
+    const updatedUser = await updateProfile(req.user.ma_tk, {
+      ho_ten: ho_ten.trim(),
+      so_dien_thoai: so_dien_thoai?.trim() || null,
+      gioi_tinh: gioi_tinh || "KHAC",
+      ngay_sinh: ngay_sinh || null,
+    });
+
+    return res.json({
+      success: true,
+      message: "Cập nhật thông tin thành công.",
+      user: updatedUser,
+    });
+  } catch (error) {
+    console.error("Update profile error:", error);
+    if (error.code === "ER_DUP_ENTRY") {
+      return res.status(400).json({
+        success: false,
+        message: "Số điện thoại này đã được sử dụng bởi tài khoản khác.",
+      });
+    }
+    return res.status(error.status || 500).json({
+      success: false,
+      message: error.message || "Không thể cập nhật thông tin.",
+    });
+  }
+};
+
+export const uploadUserAvatar = async (req, res) => {
+  try {
+    if (!req.file) {
+      return res.status(400).json({
+        success: false,
+        message: "Vui lòng chọn ảnh đại diện.",
+      });
+    }
+
+    const { url } = await uploadAvatarToCloudinary(req.file);
+    const updatedUser = await updateAvatar(req.user.ma_tk, url);
+
+    return res.json({
+      success: true,
+      message: "Cập nhật ảnh đại diện thành công.",
+      avatarUrl: url,
+      user: updatedUser,
+    });
+  } catch (error) {
+    console.error("Upload avatar error:", error);
+    return res.status(error.status || 500).json({
+      success: false,
+      message: error.message || "Không thể tải lên ảnh đại diện.",
     });
   }
 };

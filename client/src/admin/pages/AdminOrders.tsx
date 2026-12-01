@@ -1,5 +1,5 @@
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import {
   Search,
   RefreshCw,
@@ -18,9 +18,7 @@ import {
   getOrders,
   getOrderById,
   getOrderStats,
-  getOrderApiError,
   updateOrderStatus,
-  type OrderApiError,
 } from "../../services/orderService";
 
 import type {
@@ -28,9 +26,7 @@ import type {
   OrderDetail,
   OrderStats,
   OrderStatus,
-  OrderStatusChange,
 } from "../../types/order";
-import { getOrderStatusLabel, orderPaymentStatusLabels, orderStatusLabels } from "../../utils/orderStatus";
 
 import "../styles/orders.css";
 
@@ -46,13 +42,13 @@ const emptyStats: OrderStats = {
   da_huy: 0,
 };
 
-const statByStatus: Record<OrderStatus, keyof OrderStats> = {
-  PENDING: "cho_xac_nhan",
-  CONFIRMED: "da_xac_nhan",
-  PACKING: "dang_dong_goi",
-  SHIPPING: "dang_giao",
-  COMPLETED: "hoan_thanh",
-  CANCELLED: "da_huy",
+const statusLabels: Record<OrderStatus, string> = {
+  PENDING: "Chờ xác nhận",
+  CONFIRMED: "Đã xác nhận",
+  PACKING: "Đang chuẩn bị",
+  SHIPPING: "Đang giao",
+  COMPLETED: "Hoàn thành",
+  CANCELLED: "Đã hủy",
 };
 
 const paymentLabels: Record<string, string> = {
@@ -60,6 +56,13 @@ const paymentLabels: Record<string, string> = {
   BANKING: "Chuyển khoản",
   MOMO: "Ví MoMo",
   VNPAY: "VNPay",
+};
+
+const paymentStatusLabels: Record<string, string> = {
+  PENDING: "Chờ thanh toán",
+  PAID: "Đã thanh toán",
+  FAILED: "Thanh toán thất bại",
+  REFUNDED: "Đã hoàn tiền",
 };
 
 const formatCurrency = (value: number | string | null | undefined) =>
@@ -73,147 +76,123 @@ const formatDate = (value: string) =>
 
 function AdminOrders() {
   const [orders, setOrders] = useState<Order[]>([]);
-  const [loadedStats, setStats] = useState<OrderStats | null>(null);
+  const [stats, setStats] = useState<OrderStats>(emptyStats);
   const [keyword, setKeyword] = useState("");
   const [status, setStatus] = useState<StatusFilter>("ALL");
 
   const [selectedOrder, setSelectedOrder] =
     useState<OrderDetail | null>(null);
 
-  const [selectedStatus, setSelectedStatus] = useState<OrderStatus | "">("");
+  const [selectedStatus, setSelectedStatus] =
+    useState<OrderStatus>("PENDING");
 
   const [loading, setLoading] = useState(true);
   const [detailLoading, setDetailLoading] = useState(false);
   const [saving, setSaving] = useState(false);
 
-  const [loadError, setLoadError] = useState("");
-  const [detailError, setDetailError] = useState("");
-  const [updateError, setUpdateError] = useState<OrderApiError | null>(null);
+  const [error, setError] = useState("");
   const [message, setMessage] = useState("");
-  const listRequest = useRef<AbortController | null>(null);
-  const detailRequest = useRef<AbortController | null>(null);
-  const stats = loadedStats ?? emptyStats;
-  const nextStatuses = selectedOrder?.trang_thai_tiep_theo ?? [];
 
   const loadData = useCallback(async () => {
-    listRequest.current?.abort();
-    const controller = new AbortController();
-    listRequest.current = controller;
-    setLoading(true);
-    setLoadError("");
+    try {
+      setLoading(true);
+      setError("");
 
-    const [orderData, statsData] = await Promise.allSettled([
-      getOrders({ keyword, status }, controller.signal),
-      getOrderStats(controller.signal),
-    ]);
-    if (controller.signal.aborted) return;
+      const [orderData, statsData] = await Promise.all([
+       getOrders({
+          keyword,
+          status,
+        }),
+        getOrderStats(),
+      ]);
 
-    const errors = [];
-    if (orderData.status === "fulfilled") setOrders(orderData.value);
-    else {
-      const error = getOrderApiError(orderData.reason, "Máy chủ chưa trả danh sách đơn hàng.");
-      errors.push(`Không làm mới được danh sách đơn hàng. ${error.message}`);
+      setOrders(orderData);
+      setStats(statsData);
+    } catch (err) {
+      console.error(err);
+      setError("Không thể tải danh sách đơn hàng.");
+    } finally {
+      setLoading(false);
     }
-    if (statsData.status === "fulfilled") setStats(statsData.value);
-    else {
-      const error = getOrderApiError(statsData.reason, "Máy chủ chưa trả thống kê đơn hàng.");
-      errors.push(`Không làm mới được thống kê. ${error.message}`);
-    }
-    setLoadError(errors.join(" "));
-    setLoading(false);
   }, [keyword, status]);
 
   useEffect(() => {
-    const timer = setTimeout(() => void loadData(), 300);
-    return () => {
-      clearTimeout(timer);
-      listRequest.current?.abort();
-    };
+    const timer = setTimeout(() => {
+      loadData();
+    }, 300);
+
+    return () => clearTimeout(timer);
   }, [loadData]);
 
-  useEffect(() => () => detailRequest.current?.abort(), []);
-
-  const loadDetail = async (id: number) => {
-    detailRequest.current?.abort();
-    const controller = new AbortController();
-    detailRequest.current = controller;
-    setDetailLoading(true);
-    setDetailError("");
-
+  const handleViewDetail = async (id: number) => {
     try {
-      const detail = await getOrderById(id, controller.signal);
-      if (controller.signal.aborted) return;
+      setDetailLoading(true);
+      setError("");
+      setSelectedOrder(null);
+
+      const detail = await getOrderById(id);
+
       setSelectedOrder(detail);
-      setSelectedStatus("");
-      setUpdateError((error) => error?.status === 409 ? null : error);
-    } catch (error) {
-      if (!controller.signal.aborted) {
-        const info = getOrderApiError(error, "Máy chủ chưa trả chi tiết đơn hàng.");
-        setDetailError(`Không làm mới được chi tiết đơn hàng. ${info.message}`);
-      }
+      setSelectedStatus(detail.trang_thai);
+    } catch (err) {
+      console.error(err);
+      setError("Không thể tải chi tiết đơn hàng.");
     } finally {
-      if (!controller.signal.aborted) setDetailLoading(false);
+      setDetailLoading(false);
     }
-  };
-
-  const handleViewDetail = (id: number) => {
-    setSelectedOrder(null);
-    setSelectedStatus("");
-    setUpdateError(null);
-    setMessage("");
-    void loadDetail(id);
-  };
-
-  const closeDetail = () => {
-    if (saving) return;
-    detailRequest.current?.abort();
-    setDetailLoading(false);
-    setSelectedOrder(null);
-    setDetailError("");
-    setUpdateError(null);
   };
 
   const handleUpdateStatus = async () => {
-    if (!selectedOrder || !selectedStatus || !nextStatuses.includes(selectedStatus) || saving || detailLoading || updateError?.status === 409) return;
-    const statsBeforeSave = loadedStats;
-    setSaving(true);
-    setUpdateError(null);
-    setMessage("");
-    let saved: OrderStatusChange;
-    try {
-      saved = await updateOrderStatus(selectedOrder.ma_dh, selectedStatus, selectedOrder.trang_thai);
-    } catch (error) {
-      setUpdateError(getOrderApiError(error, "Không thể cập nhật trạng thái đơn hàng."));
+    if (!selectedOrder) return;
+
+    if (selectedOrder.trang_thai === selectedStatus) {
+      setMessage("Trạng thái đơn hàng chưa thay đổi.");
       return;
+    }
+
+    try {
+      setSaving(true);
+      setError("");
+      setMessage("");
+
+      await updateOrderStatus(
+        selectedOrder.ma_dh,
+        selectedStatus
+      );
+
+      setMessage("Cập nhật trạng thái đơn hàng thành công.");
+
+      const updatedDetail = await getOrderById(
+        selectedOrder.ma_dh
+      );
+
+      setSelectedOrder(updatedDetail);
+      setSelectedStatus(updatedDetail.trang_thai);
+
+      await loadData();
+    } catch (err) {
+      console.error(err);
+      setError("Cập nhật trạng thái đơn hàng thất bại.");
     } finally {
       setSaving(false);
     }
-
-    listRequest.current?.abort();
-    setSelectedOrder({
-      ...selectedOrder,
-      trang_thai: saved.trang_thai,
-      trang_thai_tiep_theo: saved.trang_thai_tiep_theo,
-    });
-    setSelectedStatus("");
-    setOrders((rows) => rows.flatMap((order) => {
-      if (order.ma_dh !== saved.ma_dh) return [order];
-      return status === "ALL" || status === saved.trang_thai ? [{ ...order, trang_thai: saved.trang_thai }] : [];
-    }));
-    if (statsBeforeSave && saved.trang_thai !== saved.trang_thai_truoc) {
-      const previous = statByStatus[saved.trang_thai_truoc];
-      const next = statByStatus[saved.trang_thai];
-      setStats({
-        ...statsBeforeSave,
-        [previous]: Math.max(0, Number(statsBeforeSave[previous]) - 1),
-        [next]: Number(statsBeforeSave[next]) + 1,
-      });
-    }
-    setMessage("Cập nhật trạng thái đơn hàng thành công.");
-
-    void loadDetail(saved.ma_dh);
-    void loadData();
   };
+
+  const getStatusClass = (value: OrderStatus) => {
+    const classes: Record<OrderStatus, string> = {
+      PENDING: "pending",
+      CONFIRMED: "confirmed",
+      PACKING: "packing",
+      SHIPPING: "shipping",
+      COMPLETED: "completed",
+      CANCELLED: "cancelled",
+    };
+
+    return classes[value];
+  };
+
+  const getStatusLabel = (value: OrderStatus) =>
+    statusLabels[value] || value;
 
   return (
     <div className="orders-page">
@@ -224,10 +203,9 @@ function AdminOrders() {
         </div>
 
         <button
-          type="button"
           className="orders-refresh"
           onClick={loadData}
-          disabled={loading || saving}
+          disabled={loading}
         >
           <RefreshCw size={17} />
           Làm mới
@@ -250,18 +228,8 @@ function AdminOrders() {
             <Clock size={22} />
           </div>
           <div>
-            <span>{orderStatusLabels.PENDING}</span>
+            <span>Chờ xác nhận</span>
             <strong>{stats.cho_xac_nhan || 0}</strong>
-          </div>
-        </div>
-
-        <div className="orders-stat-card">
-          <div className="orders-stat-icon confirmed">
-            <CheckCircle size={22} />
-          </div>
-          <div>
-            <span>{orderStatusLabels.CONFIRMED}</span>
-            <strong>{stats.da_xac_nhan || 0}</strong>
           </div>
         </div>
 
@@ -270,7 +238,7 @@ function AdminOrders() {
             <Package size={22} />
           </div>
           <div>
-            <span>{orderStatusLabels.PACKING}</span>
+            <span>Đang đóng gói</span>
             <strong>{stats.dang_dong_goi || 0}</strong>
           </div>
         </div>
@@ -280,7 +248,7 @@ function AdminOrders() {
             <Truck size={22} />
           </div>
           <div>
-            <span>{orderStatusLabels.SHIPPING}</span>
+            <span>Đang giao</span>
             <strong>{stats.dang_giao || 0}</strong>
           </div>
         </div>
@@ -290,7 +258,7 @@ function AdminOrders() {
             <CheckCircle size={22} />
           </div>
           <div>
-            <span>{orderStatusLabels.COMPLETED}</span>
+            <span>Hoàn thành</span>
             <strong>{stats.hoan_thanh || 0}</strong>
           </div>
         </div>
@@ -300,7 +268,7 @@ function AdminOrders() {
             <XCircle size={22} />
           </div>
           <div>
-            <span>{orderStatusLabels.CANCELLED}</span>
+            <span>Đã hủy</span>
             <strong>{stats.da_huy || 0}</strong>
           </div>
         </div>
@@ -313,33 +281,28 @@ function AdminOrders() {
             type="text"
             placeholder="Tìm mã đơn, tên hoặc số điện thoại..."
             value={keyword}
-            disabled={saving || detailLoading || Boolean(selectedOrder)}
-            onChange={(event) => {
-              setLoading(true);
-              setOrders([]);
-              setKeyword(event.target.value);
-            }}
+            onChange={(event) => setKeyword(event.target.value)}
           />
         </div>
 
         <select
           value={status}
-          aria-label="Lọc theo trạng thái đơn hàng"
-          disabled={saving || detailLoading || Boolean(selectedOrder)}
-          onChange={(event) => {
-            setLoading(true);
-            setOrders([]);
-            setStatus(event.target.value as StatusFilter);
-          }}
+          onChange={(event) =>
+            setStatus(event.target.value as StatusFilter)
+          }
         >
           <option value="ALL">Tất cả trạng thái</option>
-          {Object.entries(orderStatusLabels).map(([code, label]) => <option key={code} value={code}>{label}</option>)}
+          <option value="PENDING">Chờ xác nhận</option>
+          <option value="CONFIRMED">Đã xác nhận</option>
+          <option value="PACKING">Đang chuẩn bị</option>
+          <option value="SHIPPING">Đang giao</option>
+          <option value="COMPLETED">Hoàn thành</option>
+          <option value="CANCELLED">Đã hủy</option>
         </select>
       </div>
 
-      {loadError && <div className="orders-alert warning" role="alert">{loadError}</div>}
-      {!selectedOrder && detailError && <div className="orders-alert warning" role="alert">{detailError}</div>}
-      {!selectedOrder && message && <div className="orders-alert success" role="status">{message}</div>}
+      {error && <div className="orders-alert error">{error}</div>}
+      {message && <div className="orders-alert success">{message}</div>}
 
       <div className="orders-table-wrapper">
         <table className="orders-table">
@@ -374,6 +337,22 @@ function AdminOrders() {
                 <tr key={order.ma_dh}>
                   <td className="order-code">
                     #DH{order.ma_dh}
+                    {order.ma_van_don && (
+                      <span
+                        style={{
+                          display: "block",
+                          fontSize: "11px",
+                          color: "#c2410c",
+                          background: "#fff7ed",
+                          padding: "1px 5px",
+                          borderRadius: "3px",
+                          marginTop: "3px",
+                          fontWeight: 600,
+                        }}
+                      >
+                        GHN: {order.ma_van_don}
+                      </span>
+                    )}
                   </td>
 
                   <td>
@@ -399,18 +378,18 @@ function AdminOrders() {
 
                   <td>
                     <span
-                      className={`order-status ${order.trang_thai.toLowerCase()}`}
+                      className={`order-status ${getStatusClass(
+                        order.trang_thai
+                      )}`}
                     >
-                      {getOrderStatusLabel(order.trang_thai)}
+                      {getStatusLabel(order.trang_thai)}
                     </span>
                   </td>
 
                   <td>
                     <button
-                      type="button"
                       className="orders-view-button"
                       onClick={() => handleViewDetail(order.ma_dh)}
-                      disabled={saving || detailLoading || Boolean(selectedOrder)}
                     >
                       <Eye size={16} />
                       Chi tiết
@@ -427,7 +406,7 @@ function AdminOrders() {
         Hiển thị {orders.length} đơn hàng
       </div>
 
-      {detailLoading && !selectedOrder && (
+      {detailLoading && (
         <div className="orders-modal-overlay">
           <div className="orders-modal-loading">
             Đang tải chi tiết đơn hàng...
@@ -440,23 +419,20 @@ function AdminOrders() {
           className="orders-modal-overlay"
           onMouseDown={(event) => {
             if (event.target === event.currentTarget) {
-              closeDetail();
+              setSelectedOrder(null);
             }
           }}
         >
-          <div className="orders-modal" role="dialog" aria-modal="true" aria-labelledby="admin-order-title">
+          <div className="orders-modal">
             <div className="orders-modal-header">
               <div>
-                <h2 id="admin-order-title">Chi tiết đơn hàng #DH{selectedOrder.ma_dh}</h2>
+                <h2>Chi tiết đơn hàng #DH{selectedOrder.ma_dh}</h2>
                 <p>{formatDate(selectedOrder.ngay_dat)}</p>
               </div>
 
               <button
-                type="button"
                 className="orders-close"
-                onClick={closeDetail}
-                disabled={saving}
-                aria-label="Đóng chi tiết đơn hàng"
+                onClick={() => setSelectedOrder(null)}
               >
                 <X size={20} />
               </button>
@@ -492,6 +468,54 @@ function AdminOrders() {
                   ]
                     .filter(Boolean)
                     .join(", ") || "Chưa có địa chỉ"}
+                </p>
+              </section>
+
+              <section
+                className="orders-detail-section"
+                style={{
+                  background: "#fff7ed",
+                  padding: "14px",
+                  borderRadius: "8px",
+                  border: "1px solid #fed7aa",
+                }}
+              >
+                <h3
+                  style={{
+                    color: "#c2410c",
+                    display: "flex",
+                    alignItems: "center",
+                    gap: "6px",
+                    margin: "0 0 10px 0",
+                  }}
+                >
+                  <Truck size={18} /> Vận chuyển Giao Hàng Nhanh (GHN Dev)
+                </h3>
+                <p>
+                  <strong>Mã vận đơn:</strong>{" "}
+                  {selectedOrder.ma_van_don ? (
+                    <strong style={{ color: "#ea580c" }}>
+                      {selectedOrder.ma_van_don}
+                    </strong>
+                  ) : (
+                    <span style={{ color: "#888" }}>
+                      Chưa tạo (Sẽ tự động tạo khi duyệt đơn)
+                    </span>
+                  )}
+                </p>
+                {selectedOrder.ghn_tracking && (
+                  <p>
+                    <strong>Trạng thái GHN:</strong>{" "}
+                    <span style={{ color: "#047857", fontWeight: 600 }}>
+                      {selectedOrder.ghn_tracking.status_name}
+                    </span>
+                  </p>
+                )}
+                <p>
+                  <strong>Dự kiến giao:</strong>{" "}
+                  {selectedOrder.ngay_giao_du_kien
+                    ? formatDate(selectedOrder.ngay_giao_du_kien)
+                    : "Chưa có"}
                 </p>
               </section>
 
@@ -564,7 +588,7 @@ function AdminOrders() {
                 <p>
                   <strong>Trạng thái:</strong>{" "}
                   {selectedOrder.trang_thai_thanh_toan
-                    ? orderPaymentStatusLabels[
+                    ? paymentStatusLabels[
                         selectedOrder.trang_thai_thanh_toan
                       ]
                     : "Chưa có thông tin"}
@@ -586,42 +610,32 @@ function AdminOrders() {
 
               <section className="orders-detail-section">
                 <h3>Cập nhật trạng thái đơn hàng</h3>
-                <p>Trạng thái hiện tại <strong>{getOrderStatusLabel(selectedOrder.trang_thai)}</strong></p>
-                {message && <div className="orders-alert success" role="status">{message}</div>}
-                {updateError && <div className="orders-alert error" role="alert">{updateError.message}</div>}
-                {(detailError || (message && loadError) || updateError?.status === 409) && (
-                  <div className="orders-alert warning">
-                    {detailError && <div role="alert">{detailError}</div>}
-                    {message && loadError && <div role="alert">{loadError}</div>}
-                    <button type="button" className="orders-refresh" disabled={detailLoading || loading || saving} onClick={() => {
-                      void loadDetail(selectedOrder.ma_dh);
-                      void loadData();
-                    }}>Thử làm mới dữ liệu</button>
-                  </div>
-                )}
 
                 <div className="orders-status-update">
-                  {nextStatuses.length > 0 ? (
-                    <select
-                      aria-label="Chọn trạng thái tiếp theo"
-                      value={selectedStatus}
-                      disabled={saving || detailLoading || updateError?.status === 409}
-                      onChange={(event) => setSelectedStatus(event.target.value as OrderStatus | "")}
-                    >
-                      <option value="" disabled>Chọn trạng thái tiếp theo</option>
-                      {nextStatuses.map((value) => <option key={value} value={value}>{getOrderStatusLabel(value)}</option>)}
-                    </select>
-                  ) : (
-                    <p>{selectedOrder.trang_thai === "COMPLETED" || selectedOrder.trang_thai === "CANCELLED"
-                      ? "Đơn hàng đã ở trạng thái cuối."
-                      : "Không có bước cập nhật trạng thái."}</p>
-                  )}
+                  <select
+                    value={selectedStatus}
+                    onChange={(event) =>
+                      setSelectedStatus(
+                        event.target.value as OrderStatus
+                      )
+                    }
+                  >
+                    {Object.entries(statusLabels).map(
+                      ([value, label]) => (
+                        <option key={value} value={value}>
+                          {label}
+                        </option>
+                      )
+                    )}
+                  </select>
 
                   <button
-                    type="button"
                     className="orders-update-button"
                     onClick={handleUpdateStatus}
-                    disabled={saving || detailLoading || !selectedStatus || !nextStatuses.includes(selectedStatus) || updateError?.status === 409}
+                    disabled={
+                      saving ||
+                      selectedStatus === selectedOrder.trang_thai
+                    }
                   >
                     <Save size={16} />
                     {saving ? "Đang lưu..." : "Cập nhật"}

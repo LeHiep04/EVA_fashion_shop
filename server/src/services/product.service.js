@@ -17,8 +17,6 @@ export async function getFeaturedProducts() {
     ORDER BY luot_ban DESC, ngay_tao DESC
   `);
 
-  console.log("[PRODUCT] Số sản phẩm:", products.length);
-
   return products;
 }
 

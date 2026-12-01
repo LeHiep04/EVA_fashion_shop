@@ -117,6 +117,23 @@ img {
   letter-spacing: 2px;
 }
 
+.logo-image {
+  display: block;
+  max-height: 52px;
+  max-width: 170px;
+  width: auto;
+  object-fit: contain;
+}
+
+.footer-logo-image {
+  display: block;
+  max-height: 50px;
+  max-width: 180px;
+  width: auto;
+  object-fit: contain;
+  margin-bottom: 10px;
+}
+
 .navigation {
   display: flex;
   align-items: center;
@@ -251,21 +268,6 @@ img {
 
 .mobile-menu {
   display: none;
-}
-
-.account-dropdown-link {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 11px 16px;
-  color: #514a43;
-  font-size: 13px;
-  text-decoration: none;
-}
-
-.account-dropdown-link:hover {
-  background: #f8f5f1;
-  color: #9a795c;
 }
 
 /* HERO */
@@ -1541,17 +1543,24 @@ img {
   top: calc(100% + 15px);
   right: 0;
   z-index: 100;
-  width: 250px;
-  padding: 18px;
-  border: 1px solid var(--eva-border);
-  background: var(--eva-white);
-  box-shadow: var(--eva-shadow);
+  width: 260px;
+  padding: 12px;
+  border-radius: 12px;
+  border: 1px solid #ebe5dc;
+  background: #ffffff;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.08);
+  display: flex;
+  flex-direction: column;
 }
 
 .account-dropdown-info {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 4px;
+  padding: 6px 12px 12px;
+  border-bottom: 1px solid #f0eae1;
+  margin-bottom: 6px;
+  text-align: left;
 }
 
 .account-dropdown-info strong {
@@ -1559,38 +1568,91 @@ img {
   font-family: var(--eva-heading-font);
   font-size: 16px;
   font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .account-dropdown-info span {
   overflow: hidden;
   color: var(--eva-muted);
-  font-size: 11px;
+  font-size: 12px;
   text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.account-dropdown-link {
+  display: flex !important;
+  align-items: center !important;
+  justify-content: flex-start !important;
+  gap: 12px !important;
+  width: 100% !important;
+  padding: 9px 12px !important;
+  border-radius: 8px;
+  color: #433d36 !important;
+  font-size: 13.5px;
+  font-weight: 500;
+  text-decoration: none !important;
+  transition: all 0.15s ease;
+  box-sizing: border-box;
+}
+
+.account-dropdown-link:hover {
+  background: #f7f3ed !important;
+  color: #9a795c !important;
+}
+
+.account-dropdown-link svg,
+.account-logout svg {
+  width: 17px !important;
+  height: 17px !important;
+  flex-shrink: 0 !important;
+  color: #8c8378;
+  transition: color 0.15s ease;
+}
+
+.account-dropdown-link:hover svg {
+  color: #9a795c;
 }
 
 .account-dropdown-divider {
   height: 1px;
-  margin: 15px 0;
-  background: var(--eva-border);
+  margin: 6px 0;
+  background: #f0eae1;
+  border: none;
 }
 
 .account-logout {
-  display: flex;
-  align-items: center;
-  gap: 9px;
-  width: 100%;
-  padding: 8px 0;
+  display: flex !important;
+  align-items: center !important;
+  justify-content: flex-start !important;
+  gap: 12px !important;
+  width: 100% !important;
+  padding: 9px 12px !important;
+  border-radius: 8px;
   border: none;
   background: transparent;
-  color: var(--eva-text);
+  color: #c45b5b !important;
   font-family: var(--eva-body-font);
-  font-size: 12px;
+  font-size: 13.5px;
+  font-weight: 500;
   cursor: pointer;
+  transition: all 0.15s ease;
   text-align: left;
+  box-sizing: border-box;
+}
+
+.account-logout svg {
+  color: #c45b5b;
 }
 
 .account-logout:hover {
-  color: #c45b5b;
+  background: #fdf2f2 !important;
+  color: #d32f2f !important;
+}
+
+.account-logout:hover svg {
+  color: #d32f2f;
 }
 
 @media (max-width: 650px) {

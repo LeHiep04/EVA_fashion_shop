@@ -17,16 +17,54 @@ export interface CheckoutItem {
   so_luong: number;
 }
 
+export type PaymentMethod = "COD" | "BANKING";
+
+export interface SepayPaymentInfo {
+  configured: boolean;
+  bankCode: string;
+  accountNumber: string;
+  accountName: string;
+  amount: number;
+  transferContent: string;
+  qrUrl: string;
+}
+
 export interface CreateOrderData {
   ma_dia_chi: number;
   ghi_chu?: string;
   items: CheckoutItem[];
+  ma_voucher?: number;
+  phuong_thuc?: PaymentMethod;
 }
 
 export interface CreatedOrder {
   ma_dh: number;
   tong_tien: number;
+  tam_tinh?: number;
+  tien_giam?: number;
+  phi_van_chuyen?: number;
   trang_thai: string;
+  phuong_thuc?: PaymentMethod;
+  trang_thai_thanh_toan?: "PENDING" | "PAID" | "FAILED" | "REFUNDED";
+  ma_giao_dich?: string | null;
+  thoi_gian_thanh_toan?: string | null;
+  sepay?: SepayPaymentInfo | null;
+  ma_van_don?: string | null;
+  ngay_giao_du_kien?: string | null;
+}
+
+export async function getOrderPaymentStatus(orderId: number): Promise<CreatedOrder> {
+  const response = await api.get<{
+    success: boolean;
+    data: CreatedOrder;
+    message?: string;
+  }>(`/payment/orders/${orderId}/status`);
+
+  if (!response.data.success) {
+    throw new Error(response.data.message || "Không thể kiểm tra trạng thái thanh toán.");
+  }
+
+  return response.data.data;
 }
 
 export async function getMyAddresses() {

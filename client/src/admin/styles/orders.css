@@ -90,7 +90,6 @@
   background: #fff4d9;
 }
 
-.orders-stat-icon.confirmed,
 .orders-stat-icon.shipping {
   color: #2875bd;
   background: #e8f2fc;
@@ -174,15 +173,6 @@
 .orders-alert.success {
   color: #167344;
   background: #eaf7ef;
-}
-
-.orders-alert.warning {
-  color: #775010;
-  background: #fff4d9;
-}
-
-.orders-alert.warning button {
-  margin-top: 10px;
 }
 
 .orders-table-wrapper {

@@ -1,25 +1,72 @@
-import { useCallback, useState } from "react";
+import { useEffect, useState } from "react";
 import { Link, useParams } from "react-router-dom";
-import { ArrowLeft, ShoppingBag } from "lucide-react";
+import { ArrowLeft, ShoppingBag, Sparkles } from "lucide-react";
 
 import {
   getProductById,
+  getProductImage,
   formatPrice,
 } from "../services/productService";
 
-import type { ProductVariant } from "../types/product";
+import type {
+  Product,
+  ProductVariant,
+} from "../types/product";
 
 import { useCart } from "../contexts/useCart";
-import ProductGallery from "../components/product/ProductGallery";
-import ProductDetailSkeleton from "../components/product/ProductDetailSkeleton";
-import ProductLoadError from "../components/product/ProductLoadError";
-import { useProductQuery } from "../hooks/useProductQuery";
+import VirtualTryOnModal from "../components/tryon/VirtualTryOnModal";
 
 const ProductDetail = () => {
   const { id } = useParams();
+  const { addToCart } = useCart();
+
+  const [product, setProduct] = useState<Product | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+  const [selectedSizeId, setSelectedSizeId] = useState<number | null>(null);
+  const [selectedColorId, setSelectedColorId] = useState<number | null>(null);
+  const [message, setMessage] = useState("");
+  const [tryOnOpen, setTryOnOpen] = useState(false);
+
   const productId = Number(id);
 
-  if (!Number.isSafeInteger(productId) || productId <= 0) {
+  const isValidId =
+    id !== undefined &&
+    Number.isInteger(productId) &&
+    productId > 0;
+
+  useEffect(() => {
+    if (!isValidId) return;
+
+    let isMounted = true;
+
+    const loadProduct = async () => {
+      try {
+        const data = await getProductById(productId);
+
+        if (isMounted) {
+          setProduct(data);
+          setError("");
+        }
+      } catch {
+        if (isMounted) {
+          setError("Không thể tải thông tin sản phẩm.");
+        }
+      } finally {
+        if (isMounted) {
+          setLoading(false);
+        }
+      }
+    };
+
+    loadProduct();
+
+    return () => {
+      isMounted = false;
+    };
+  }, [productId, isValidId]);
+
+  if (!isValidId) {
     return (
       <div className="product-detail-error">
         Mã sản phẩm không hợp lệ.
@@ -27,27 +74,18 @@ const ProductDetail = () => {
     );
   }
 
-  return <ProductDetailContent key={productId} productId={productId} />;
-};
-
-function ProductDetailContent({ productId }: { productId: number }) {
-  const { addToCart } = useCart();
-
-  const loadProduct = useCallback((signal: AbortSignal) => getProductById(productId, signal), [productId]);
-  const { data: product, loading, error, retry } = useProductQuery(loadProduct, "Không thể tải thông tin sản phẩm.");
-  const [selectedSizeId, setSelectedSizeId] = useState<number | null>(null);
-  const [selectedColorId, setSelectedColorId] = useState<number | null>(null);
-  const [message, setMessage] = useState("");
-
   if (loading) {
-    return <ProductDetailSkeleton />;
+    return <div className="products-message">Đang tải sản phẩm...</div>;
   }
 
   if (error || !product) {
     return (
-      <ProductLoadError message={error || "Không tìm thấy sản phẩm."} onRetry={retry}>
-        <Link to="/products">Quay lại danh sách sản phẩm</Link>
-      </ProductLoadError>
+      <div className="products-message error-message">
+        {error || "Không tìm thấy sản phẩm."}
+        <p>
+          <Link to="/products">Quay lại danh sách sản phẩm</Link>
+        </p>
+      </div>
     );
   }
 
@@ -149,7 +187,12 @@ function ProductDetailContent({ productId }: { productId: number }) {
       </Link>
 
       <div className="product-detail">
-        <ProductGallery product={product} />
+        <div className="detail-image">
+          <img
+            src={getProductImage(product)}
+            alt={product.ten_sp}
+          />
+        </div>
 
         <div className="detail-content">
           <span className="section-eyebrow">BỘ SƯU TẬP EVA</span>
@@ -297,6 +340,15 @@ function ProductDetailContent({ productId }: { productId: number }) {
               : "THÊM VÀO GIỎ HÀNG"}
           </button>
 
+          <button
+            type="button"
+            className="tryon-trigger-btn"
+            onClick={() => setTryOnOpen(true)}
+          >
+            <Sparkles size={18} />
+            THỬ ĐỒ ẢO BẰNG AI
+          </button>
+
           {message && (
             <p className="variant-message">{message}</p>
           )}
@@ -306,8 +358,15 @@ function ProductDetailContent({ productId }: { productId: number }) {
           </p>
         </div>
       </div>
+
+      <VirtualTryOnModal
+        isOpen={tryOnOpen}
+        onClose={() => setTryOnOpen(false)}
+        productName={product.ten_sp}
+        garmentImageUrl={getProductImage(product)}
+      />
     </div>
   );
-}
+};
 
 export default ProductDetail;

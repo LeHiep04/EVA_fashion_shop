@@ -7,11 +7,29 @@ const getCustomerId = async (connection, ma_tk) => {
     [ma_tk]
   );
 
-  if (!rows.length) {
-    throw new Error("Không tìm thấy thông tin khách hàng.");
+  if (rows.length > 0) {
+    return rows[0].ma_kh;
   }
 
-  return rows[0].ma_kh;
+  // Tự động liên kết/tạo hồ sơ khách hàng nếu tài khoản tồn tại
+  const [tkRows] = await connection.query(
+    "SELECT email FROM tai_khoan WHERE ma_tk = ? LIMIT 1",
+    [ma_tk]
+  );
+
+  if (!tkRows.length) {
+    const error = new Error("Tài khoản không tồn tại.");
+    error.status = 404;
+    throw error;
+  }
+
+  const defaultName = tkRows[0].email.split("@")[0];
+  const [insertRes] = await connection.query(
+    "INSERT INTO khach_hang (ma_tk, ho_ten) VALUES (?, ?)",
+    [ma_tk, defaultName]
+  );
+
+  return insertRes.insertId;
 };
 
 const validateAddress = (data) => {
@@ -26,12 +44,16 @@ const validateAddress = (data) => {
 
   for (const field of requiredFields) {
     if (!String(data[field] ?? "").trim()) {
-      throw new Error("Vui lòng nhập đầy đủ thông tin địa chỉ.");
+      const error = new Error("Vui lòng nhập đầy đủ thông tin địa chỉ.");
+      error.status = 400;
+      throw error;
     }
   }
 
-  if (!/^[0-9+\s().-]{9,15}$/.test(data.so_dien_thoai.trim())) {
-    throw new Error("Số điện thoại không hợp lệ.");
+  if (!/^[0-9+\s().-]{9,15}$/.test(String(data.so_dien_thoai ?? "").trim())) {
+    const error = new Error("Số điện thoại không hợp lệ.");
+    error.status = 400;
+    throw error;
   }
 };
 

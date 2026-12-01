@@ -31,6 +31,10 @@ export function uploadImageToCloudinary(file, folder = "eva-fashion/products") {
   });
 }
 
+export function uploadAvatarToCloudinary(file) {
+  return uploadImageToCloudinary(file, "eva-fashion/avatars");
+}
+
 export async function uploadProductImages(
   files,
   uploadedAssetIds = []

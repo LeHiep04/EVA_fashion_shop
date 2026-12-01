@@ -1,224 +1,373 @@
 import db from "../config/database.js";
-import {
-  cleanupUploadedImages,
-  uploadImageToCloudinary,
-} from "../services/cloudinary-upload.service.js";
+import { saveImageDualStorage } from "../utils/media-storage.js";
+import { normalizeAlphanumeric } from "../utils/text.js";
 
-const imageFolder = "eva-fashion/clothing-rack";
-const maxOrder = 4294967295;
+const DEFAULT_RACK_ITEMS = [
+  {
+    ten_hien_thi: "Váy sơ mi be",
+    nhan_hien_thi: "MỀM MẠI",
+    anh_truoc: "/images/clothing-rack/vay_so_mi_be_front.webp",
+    anh_nghieng: "/images/clothing-rack/vay_so_mi_be_side.webp",
+    thu_tu: 1,
+  },
+  {
+    ten_hien_thi: "Áo Blazer be",
+    nhan_hien_thi: "ĐƯỜNG MAY TINH TẾ",
+    anh_truoc: "/images/clothing-rack/blazer_be_front.webp",
+    anh_nghieng: "/images/clothing-rack/blazer_be_side.webp",
+    thu_tu: 2,
+  },
+  {
+    ten_hien_thi: "Váy suông Minimal đen",
+    nhan_hien_thi: "TỐI GIẢN",
+    anh_truoc: "/images/clothing-rack/vay_suong_minimal_den_front.webp",
+    anh_nghieng: "/images/clothing-rack/vay_suong_minimal_den_side.webp",
+    thu_tu: 3,
+  },
+  {
+    ten_hien_thi: "Chân váy xếp ly đen",
+    nhan_hien_thi: "CƠ BẢN",
+    anh_truoc: "/images/clothing-rack/chan_vay_xep_ly_den_front.webp",
+    anh_nghieng: "/images/clothing-rack/chan_vay_xep_ly_den_side.webp",
+    thu_tu: 4,
+  },
+  {
+    ten_hien_thi: "Váy Y2K xám",
+    nhan_hien_thi: "PHONG CÁCH Y2K",
+    anh_truoc: "/images/clothing-rack/vay_y2k_xam_front.webp",
+    anh_nghieng: "/images/clothing-rack/vay_y2k_xam_side.webp",
+    thu_tu: 5,
+  },
+];
 
-function requestError(status, message) {
-  return Object.assign(new Error(message), { status });
+async function saveImageFile(file, prefix) {
+  const saved = await saveImageDualStorage(file, {
+    prefix,
+    folder: "eva-fashion/clothing-rack",
+    defaultExt: ".webp",
+  });
+  return saved.url;
 }
 
-function positiveInteger(value, max, message) {
-  const number = typeof value === "number" || (typeof value === "string" && /^\d+$/.test(value))
-    ? Number(value)
-    : NaN;
+let initialized = false;
 
-  if (!Number.isSafeInteger(number) || number < 1 || number > max) {
-    throw requestError(400, message);
-  }
-  return number;
-}
+async function ensureClothingRackTable() {
+  if (initialized) return;
 
-function rackItemId(value) {
-  return positiveInteger(value, Number.MAX_SAFE_INTEGER, "Mã mục tủ đồ không hợp lệ.");
-}
-
-function visibility(value) {
-  if (value !== "VISIBLE" && value !== "HIDDEN") {
-    throw requestError(400, "Trạng thái tủ đồ không hợp lệ.");
-  }
-  return value;
-}
-
-function rackFields(body) {
-  const { ma_sp, ten_hien_thi, nhan_mo_ta = "", thu_tu, trang_thai } = body;
-  const name = typeof ten_hien_thi === "string" ? ten_hien_thi.trim() : "";
-  const label = typeof nhan_mo_ta === "string" ? nhan_mo_ta.trim() : null;
-
-  if (!name || [...name].length > 180) {
-    throw requestError(400, "Tên hiển thị phải có từ 1 đến 180 ký tự.");
-  }
-  if (label === null || [...label].length > 120) {
-    throw requestError(400, "Nhãn mô tả tối đa 120 ký tự.");
-  }
-
-  return [
-    positiveInteger(ma_sp, Number.MAX_SAFE_INTEGER, "Mã sản phẩm không hợp lệ."),
-    name,
-    label,
-    positiveInteger(thu_tu, maxOrder, "Thứ tự phải là số nguyên từ 1 đến 4294967295."),
-    visibility(trang_thai),
-  ];
-}
-
-function isSupportedImage({ buffer, mimetype }) {
-  switch (mimetype) {
-    case "image/jpeg":
-      return buffer.subarray(0, 3).equals(Buffer.from([0xff, 0xd8, 0xff]));
-    case "image/png":
-      return buffer.subarray(0, 8).equals(Buffer.from("89504e470d0a1a0a", "hex"));
-    case "image/webp":
-      return buffer.toString("ascii", 0, 4) === "RIFF" && buffer.toString("ascii", 8, 12) === "WEBP";
-    default:
-      return false;
-  }
-}
-
-async function listRack(publicOnly) {
-  const [rows] = await db.query(`
-    SELECT rack.*, p.ma_sp AS product_id, p.ten_sp, p.gia,
-      p.gia_khuyen_mai, p.trang_thai AS product_status
-    FROM clothing_rack_items AS rack
-    LEFT JOIN san_pham AS p ON p.ma_sp = rack.ma_sp
-      ${publicOnly ? "AND p.trang_thai IN ('NEW', 'ON_SALE')" : ""}
-    ${publicOnly ? "WHERE rack.trang_thai = 'VISIBLE'" : ""}
-    ORDER BY rack.thu_tu, rack.id
+  await db.query(`
+    CREATE TABLE IF NOT EXISTS clothing_rack (
+      ma_item INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+      ma_sp BIGINT UNSIGNED NULL,
+      ten_hien_thi VARCHAR(160) NOT NULL,
+      nhan_hien_thi VARCHAR(120) DEFAULT '',
+      anh_truoc VARCHAR(500) NOT NULL,
+      anh_nghieng VARCHAR(500) NOT NULL,
+      thu_tu INT NOT NULL DEFAULT 1,
+      trang_thai TINYINT(1) NOT NULL DEFAULT 1,
+      ngay_tao DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      ngay_cap_nhat DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
   `);
 
-  return rows.map(({ product_id, ten_sp, gia, gia_khuyen_mai, product_status, ...rack }) => ({
-    ...rack,
-    product: product_id === null ? null : {
-      ma_sp: product_id, ten_sp, gia, gia_khuyen_mai, trang_thai: product_status,
-    },
-  }));
+  const [existing] = await db.query("SELECT COUNT(*) AS total FROM clothing_rack");
+  if ((existing[0]?.total || 0) === 0) {
+    let products = [];
+    try {
+      const [prodRows] = await db.query("SELECT ma_sp, ten_sp FROM san_pham");
+      products = prodRows;
+    } catch {
+      products = [];
+    }
+
+    for (const item of DEFAULT_RACK_ITEMS) {
+      const matched = products.find(
+        (p) => normalizeAlphanumeric(p.ten_sp) === normalizeAlphanumeric(item.ten_hien_thi)
+      );
+      await db.query(
+        `
+          INSERT INTO clothing_rack (ma_sp, ten_hien_thi, nhan_hien_thi, anh_truoc, anh_nghieng, thu_tu, trang_thai)
+          VALUES (?, ?, ?, ?, ?, ?, 1)
+        `,
+        [
+          matched ? matched.ma_sp : null,
+          item.ten_hien_thi,
+          item.nhan_hien_thi,
+          item.anh_truoc,
+          item.anh_nghieng,
+          item.thu_tu,
+        ]
+      );
+    }
+  }
+
+  initialized = true;
 }
 
-export async function getPublicClothingRack(req, res, next) {
+/**
+ * 1. Lấy danh sách Clothing Rack (public chỉ lấy trang_thai = 1, admin lấy tất cả)
+ */
+export async function getClothingRack(req, res, next) {
   try {
-    res.set("Cache-Control", "no-store");
-    res.json({ success: true, data: await listRack(true) });
+    await ensureClothingRackTable();
+    const { all } = req.query;
+
+    let sql = `
+      SELECT
+        cr.*,
+        sp.ten_sp AS ten_san_pham,
+        sp.gia,
+        sp.gia_khuyen_mai,
+        sp.trang_thai AS trang_thai_san_pham
+      FROM clothing_rack cr
+      LEFT JOIN san_pham sp ON cr.ma_sp = sp.ma_sp
+    `;
+
+    if (!all) {
+      sql += " WHERE cr.trang_thai = 1";
+    }
+
+    sql += " ORDER BY cr.thu_tu ASC, cr.ma_item ASC";
+
+    const [rows] = await db.query(sql);
+
+    res.json({
+      success: true,
+      data: rows,
+    });
   } catch (error) {
     next(error);
   }
 }
 
-export async function getAdminClothingRack(req, res, next) {
+/**
+ * 2. Thêm trang phục mới vào Clothing Rack
+ */
+export async function createClothingRackItem(req, res, next) {
   try {
-    res.set("Cache-Control", "no-store");
-    res.json({ success: true, data: await listRack(false) });
-  } catch (error) {
-    next(error);
-  }
-}
+    await ensureClothingRackTable();
 
-export async function saveClothingRackItem(req, res, next) {
-  const uploadedIds = [];
+    const { ma_sp, ten_hien_thi, nhan_hien_thi, anh_truoc, anh_nghieng, thu_tu, trang_thai } =
+      req.body;
 
-  try {
-    const id = req.params.id === undefined ? null : rackItemId(req.params.id);
-    const fields = rackFields(req.body ?? {});
-    const front = req.files?.front_image?.[0];
-    const side = req.files?.side_image?.[0];
-
-    if (id === null && (!front || !side)) {
-      throw requestError(400, "Vui lòng tải lên cả ảnh mặt trước và ảnh mặt nghiêng.");
-    }
-    if ([front, side].some((file) => file && !isSupportedImage(file))) {
-      throw requestError(400, "Nội dung ảnh phải đúng định dạng JPG, PNG hoặc WEBP.");
+    if (!ten_hien_thi || !ten_hien_thi.trim()) {
+      return res.status(400).json({
+        success: false,
+        message: "Vui lòng nhập tên hiển thị của trang phục.",
+      });
     }
 
-    const [products] = await db.query("SELECT ma_sp FROM san_pham WHERE ma_sp = ?", [fields[0]]);
-    if (!products.length) {
-      throw requestError(400, "Sản phẩm đã chọn không còn tồn tại.");
+    const frontFile = req.files?.front_image?.[0];
+    const sideFile = req.files?.side_image?.[0];
+
+    let finalFront = (anh_truoc || "").trim();
+    let finalSide = (anh_nghieng || "").trim();
+
+    if (frontFile) {
+      finalFront = await saveImageFile(frontFile, "rack-front");
+    }
+    if (sideFile) {
+      finalSide = await saveImageFile(sideFile, "rack-side");
     }
 
-    const imageUrls = [];
-    for (const file of [front, side]) {
-      const asset = file && await uploadImageToCloudinary(file, imageFolder);
-      if (asset) uploadedIds.push(asset.publicId);
-      imageUrls.push(asset?.url ?? null);
+    if (!finalFront) {
+      return res.status(400).json({
+        success: false,
+        message: "Vui lòng cung cấp ảnh góc chính diện.",
+      });
     }
 
-    if (id === null) {
-      const [result] = await db.query(`
-        INSERT INTO clothing_rack_items
-          (ma_sp, ten_hien_thi, nhan_mo_ta, thu_tu, trang_thai, front_image_url, side_image_url)
+    // Nếu không có ảnh góc nghiêng thì dùng tạm ảnh chính diện
+    if (!finalSide) {
+      finalSide = finalFront;
+    }
+
+    const [maxRows] = await db.query("SELECT COALESCE(MAX(thu_tu), 0) AS max_order FROM clothing_rack");
+    const nextOrder = Number(thu_tu) || (maxRows[0]?.max_order || 0) + 1;
+
+    const [result] = await db.query(
+      `
+        INSERT INTO clothing_rack (ma_sp, ten_hien_thi, nhan_hien_thi, anh_truoc, anh_nghieng, thu_tu, trang_thai)
         VALUES (?, ?, ?, ?, ?, ?, ?)
-      `, [...fields, ...imageUrls]);
-      return res.status(201).json({ success: true, data: { id: result.insertId } });
-    }
+      `,
+      [
+        ma_sp ? Number(ma_sp) : null,
+        ten_hien_thi.trim(),
+        (nhan_hien_thi || "").trim().toUpperCase(),
+        finalFront,
+        finalSide,
+        nextOrder,
+        trang_thai !== undefined ? Number(trang_thai) : 1,
+      ]
+    );
 
-    const [result] = await db.query(`
-      UPDATE clothing_rack_items
-      SET ma_sp = ?, ten_hien_thi = ?, nhan_mo_ta = ?, thu_tu = ?, trang_thai = ?,
-        front_image_url = COALESCE(?, front_image_url), side_image_url = COALESCE(?, side_image_url)
-      WHERE id = ?
-    `, [...fields, ...imageUrls, id]);
-    if (!result.affectedRows) throw requestError(404, "Không tìm thấy mục tủ đồ.");
-
-    res.json({ success: true });
-  } catch (error) {
-    await cleanupUploadedImages(uploadedIds);
-    next(error.code === "ER_NO_REFERENCED_ROW_2"
-      ? requestError(400, "Sản phẩm đã chọn không còn tồn tại.")
-      : error);
-  }
-}
-
-export async function setClothingRackVisibility(req, res, next) {
-  try {
-    const id = rackItemId(req.params.id);
-    const status = visibility(req.body?.trang_thai);
-    const [result] = await db.query("UPDATE clothing_rack_items SET trang_thai = ? WHERE id = ?", [status, id]);
-    if (!result.affectedRows) throw requestError(404, "Không tìm thấy mục tủ đồ.");
-
-    res.json({ success: true });
+    res.status(201).json({
+      success: true,
+      message: "Đã thêm trang phục vào Clothing Rack.",
+      data: { ma_item: result.insertId },
+    });
   } catch (error) {
     next(error);
   }
 }
 
-export async function moveClothingRackItem(req, res, next) {
-  let connection;
-
+/**
+ * 3. Cập nhật trang phục trong Clothing Rack
+ */
+export async function updateClothingRackItem(req, res, next) {
   try {
-    const id = rackItemId(req.params.id);
-    const direction = req.body?.direction;
-    if (direction !== "up" && direction !== "down") {
-      throw requestError(400, "Hướng sắp xếp không hợp lệ.");
+    await ensureClothingRackTable();
+
+    const { id } = req.params;
+    const { ma_sp, ten_hien_thi, nhan_hien_thi, anh_truoc, anh_nghieng, thu_tu, trang_thai } =
+      req.body;
+
+    const [existing] = await db.query("SELECT * FROM clothing_rack WHERE ma_item = ?", [id]);
+    if (existing.length === 0) {
+      return res.status(404).json({
+        success: false,
+        message: "Không tìm thấy trang phục trong Clothing Rack.",
+      });
     }
 
-    connection = await db.getConnection();
-    await connection.beginTransaction();
-    const [rows] = await connection.query("SELECT id, thu_tu FROM clothing_rack_items ORDER BY thu_tu, id FOR UPDATE");
-    const from = rows.findIndex((row) => row.id === id);
-    if (from === -1) throw requestError(404, "Không tìm thấy mục tủ đồ.");
-
-    const to = from + (direction === "up" ? -1 : 1);
-    if (to >= 0 && to < rows.length) {
-      [rows[from], rows[to]] = [rows[to], rows[from]];
-
-      const changes = rows
-        .map((row, index) => ({ ...row, order: index + 1 }))
-        .filter((row) => row.thu_tu !== row.order);
-
-      await connection.query(`
-        UPDATE clothing_rack_items
-        SET thu_tu = CASE id ${changes.map(() => "WHEN ? THEN ?").join(" ")} END
-        WHERE id IN (?)
-      `, [...changes.flatMap((row) => [row.id, row.order]), changes.map((row) => row.id)]);
+    const current = existing[0];
+    if (!ten_hien_thi || !ten_hien_thi.trim()) {
+      return res.status(400).json({
+        success: false,
+        message: "Tên hiển thị không được để trống.",
+      });
     }
 
-    await connection.commit();
-    res.json({ success: true });
+    const frontFile = req.files?.front_image?.[0];
+    const sideFile = req.files?.side_image?.[0];
+
+    let finalFront =
+      typeof anh_truoc === "string" && anh_truoc.trim() ? anh_truoc.trim() : current.anh_truoc;
+    let finalSide =
+      typeof anh_nghieng === "string" && anh_nghieng.trim()
+        ? anh_nghieng.trim()
+        : current.anh_nghieng;
+
+    if (frontFile) {
+      finalFront = await saveImageFile(frontFile, "rack-front");
+    }
+    if (sideFile) {
+      finalSide = await saveImageFile(sideFile, "rack-side");
+    }
+
+    await db.query(
+      `
+        UPDATE clothing_rack
+        SET ma_sp = ?,
+            ten_hien_thi = ?,
+            nhan_hien_thi = ?,
+            anh_truoc = ?,
+            anh_nghieng = ?,
+            thu_tu = ?,
+            trang_thai = ?
+        WHERE ma_item = ?
+      `,
+      [
+        ma_sp ? Number(ma_sp) : null,
+        ten_hien_thi.trim(),
+        (nhan_hien_thi ?? "").trim().toUpperCase(),
+        finalFront,
+        finalSide,
+        Number(thu_tu) || current.thu_tu,
+        trang_thai !== undefined ? Number(trang_thai) : current.trang_thai,
+        id,
+      ]
+    );
+
+    res.json({
+      success: true,
+      message: "Đã cập nhật trang phục thành công.",
+    });
   } catch (error) {
-    await connection?.rollback().catch(() => {});
     next(error);
-  } finally {
-    connection?.release();
   }
 }
 
+/**
+ * 4. Ẩn / Hiện trang phục
+ */
+export async function toggleClothingRackItem(req, res, next) {
+  try {
+    await ensureClothingRackTable();
+    const { id } = req.params;
+
+    const [existing] = await db.query("SELECT trang_thai FROM clothing_rack WHERE ma_item = ?", [id]);
+    if (existing.length === 0) {
+      return res.status(404).json({ success: false, message: "Không tìm thấy trang phục." });
+    }
+
+    const nextStatus = existing[0].trang_thai ? 0 : 1;
+    await db.query("UPDATE clothing_rack SET trang_thai = ? WHERE ma_item = ?", [nextStatus, id]);
+
+    res.json({
+      success: true,
+      message: nextStatus ? "Đã hiện trang phục trên trang chủ." : "Đã ẩn trang phục khỏi trang chủ.",
+    });
+  } catch (error) {
+    next(error);
+  }
+}
+
+/**
+ * 5. Đổi thứ tự danh sách Clothing Rack
+ */
+export async function reorderClothingRack(req, res, next) {
+  try {
+    await ensureClothingRackTable();
+    const { orderedIds } = req.body;
+
+    if (!Array.isArray(orderedIds) || orderedIds.length === 0) {
+      return res.status(400).json({
+        success: false,
+        message: "Danh sách thứ tự không hợp lệ.",
+      });
+    }
+
+    for (let i = 0; i < orderedIds.length; i += 1) {
+      await db.query("UPDATE clothing_rack SET thu_tu = ? WHERE ma_item = ?", [
+        i + 1,
+        Number(orderedIds[i]),
+      ]);
+    }
+
+    res.json({
+      success: true,
+      message: "Đã đổi thứ tự",
+    });
+  } catch (error) {
+    next(error);
+  }
+}
+
+/**
+ * 6. Xóa trang phục khỏi Clothing Rack
+ */
 export async function deleteClothingRackItem(req, res, next) {
   try {
-    const id = rackItemId(req.params.id);
-    const [result] = await db.query("DELETE FROM clothing_rack_items WHERE id = ?", [id]);
-    if (!result.affectedRows) throw requestError(404, "Không tìm thấy mục tủ đồ.");
+    await ensureClothingRackTable();
+    const { id } = req.params;
 
-    res.json({ success: true });
+    await db.query("DELETE FROM clothing_rack WHERE ma_item = ?", [id]);
+
+    // Chuẩn hóa lại số thứ tự 1..N
+    const [remaining] = await db.query(
+      "SELECT ma_item FROM clothing_rack ORDER BY thu_tu ASC, ma_item ASC"
+    );
+    for (let i = 0; i < remaining.length; i += 1) {
+      await db.query("UPDATE clothing_rack SET thu_tu = ? WHERE ma_item = ?", [
+        i + 1,
+        remaining[i].ma_item,
+      ]);
+    }
+
+    res.json({
+      success: true,
+      message: "Đã xóa trang phục khỏi Clothing Rack.",
+    });
   } catch (error) {
     next(error);
   }

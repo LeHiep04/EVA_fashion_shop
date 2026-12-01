@@ -30,6 +30,9 @@ export interface Order {
   tong_tien: number | string;
   trang_thai: OrderStatus;
   ghi_chu: string | null;
+  ma_van_don?: string | null;
+  ngay_giao_du_kien?: string | null;
+  trang_thai_ghn?: string | null;
   nguoi_nhan: string | null;
   sdt_nguoi_nhan: string | null;
   dia_chi_chi_tiet: string | null;
@@ -42,18 +45,18 @@ export interface Order {
 }
 
 export interface OrderDetail extends Order {
-  trang_thai_tiep_theo: OrderStatus[];
   ma_giao_dich: string | null;
   so_tien: number | string | null;
   thoi_gian_thanh_toan: string | null;
+  ghn_tracking?: {
+    order_code: string;
+    raw_status: string;
+    status_name: string;
+    current_step: number;
+    leadtime: string | null;
+    log?: Record<string, unknown>[];
+  } | null;
   chi_tiet: OrderItem[];
-}
-
-export interface OrderStatusChange {
-  ma_dh: number;
-  trang_thai: OrderStatus;
-  trang_thai_truoc: OrderStatus;
-  trang_thai_tiep_theo: OrderStatus[];
 }
 
 export interface OrderStats {

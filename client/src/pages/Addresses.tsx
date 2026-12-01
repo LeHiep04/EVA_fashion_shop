@@ -20,6 +20,10 @@ import {
   type AddressFormData,
 } from "../services/checkoutService";
 
+import AddressMapPicker, {
+  type AddressMapResult,
+} from "../components/common/AddressMapPicker";
+
 import "../styles/addresses.css";
 
 const initialForm: AddressFormData = {
@@ -98,6 +102,16 @@ const Addresses = () => {
     setForm((prev) => ({
       ...prev,
       [name]: type === "checkbox" ? checked : value,
+    }));
+  };
+
+  const handleMapSelect = (geo: AddressMapResult) => {
+    setForm((prev) => ({
+      ...prev,
+      dia_chi_chi_tiet: geo.dia_chi_chi_tiet || prev.dia_chi_chi_tiet,
+      phuong_xa: geo.phuong_xa || prev.phuong_xa,
+      quan_huyen: geo.quan_huyen || prev.quan_huyen,
+      tinh_thanh: geo.tinh_thanh || prev.tinh_thanh,
     }));
   };
 
@@ -221,6 +235,8 @@ const Addresses = () => {
             </div>
 
             <form onSubmit={handleSubmit}>
+              <AddressMapPicker onAddressSelect={handleMapSelect} />
+
               <div className="address-form-grid">
                 <label>
                   Người nhận

@@ -30,6 +30,13 @@ function OrderSuccess() {
               <strong>#{order.ma_dh}</strong>
             </div>
 
+            {order.ma_van_don && (
+              <div>
+                <span>Mã vận đơn GHN</span>
+                <strong style={{ color: "#ea580c" }}>{order.ma_van_don}</strong>
+              </div>
+            )}
+
             <div>
               <span>Tổng thanh toán</span>
               <strong>
@@ -39,18 +46,52 @@ function OrderSuccess() {
 
             <div>
               <span>Trạng thái</span>
-              <strong>Chờ xác nhận</strong>
+              <strong>
+                {order.trang_thai_thanh_toan === "PAID" || order.trang_thai === "CONFIRMED"
+                  ? "Đã xác nhận"
+                  : "Chờ xác nhận"}
+              </strong>
             </div>
+          </div>
+        )}
+
+        {order?.ma_van_don && (
+          <div
+            style={{
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              gap: "10px",
+              padding: "10px 16px",
+              background: "#fff7ed",
+              border: "1px solid #ffedd5",
+              borderRadius: "8px",
+              margin: "15px 0",
+              color: "#9a3412",
+              fontSize: "14px",
+            }}
+          >
+            <span>🚚 Đơn hàng đang được tạo vận đơn tự động qua <strong>Giao Hàng Nhanh (GHN)</strong>.</span>
           </div>
         )}
 
         <div className="order-success-payment">
           <PackageCheck size={20} />
-          <span>Phương thức thanh toán: Thanh toán khi nhận hàng (COD)</span>
+          <span>
+            Phương thức thanh toán:{" "}
+            {order?.phuong_thuc === "BANKING"
+              ? order.trang_thai_thanh_toan === "PAID"
+                ? "Chuyển khoản ngân hàng (SePay VietQR) — Đã thanh toán"
+                : "Chuyển khoản ngân hàng (SePay VietQR) — Chờ thanh toán"
+              : "Thanh toán khi nhận hàng (COD)"}
+          </span>
         </div>
 
         <div className="order-success-actions">
-          <Link to="/products" className="order-success-primary">
+          <Link to="/orders" className="order-success-primary">
+            Xem đơn hàng của tôi
+          </Link>
+          <Link to="/products" className="order-success-secondary">
             Tiếp tục mua sắm
           </Link>
           <Link to="/" className="order-success-secondary">

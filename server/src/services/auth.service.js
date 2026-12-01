@@ -163,7 +163,8 @@ export const getCurrentUser = async (ma_tk) => {
         kh.chieu_cao,
         kh.can_nang,
         kh.dang_nguoi,
-        kh.gu_thoi_trang
+        kh.gu_thoi_trang,
+        kh.anh_dai_dien
      FROM tai_khoan tk
      LEFT JOIN khach_hang kh ON tk.ma_tk = kh.ma_tk
      WHERE tk.ma_tk = ?
@@ -178,4 +179,48 @@ export const getCurrentUser = async (ma_tk) => {
   }
 
   return rows[0];
+};
+
+export const updateProfile = async (ma_tk, { ho_ten, so_dien_thoai, gioi_tinh, ngay_sinh }) => {
+  const [rows] = await db.query(
+    "SELECT ma_kh FROM khach_hang WHERE ma_tk = ? LIMIT 1",
+    [ma_tk]
+  );
+
+  if (!rows.length) {
+    await db.query(
+      "INSERT INTO khach_hang (ma_tk, ho_ten, so_dien_thoai, gioi_tinh, ngay_sinh) VALUES (?, ?, ?, ?, ?)",
+      [ma_tk, ho_ten || null, so_dien_thoai || null, gioi_tinh || "KHAC", ngay_sinh || null]
+    );
+  } else {
+    await db.query(
+      `UPDATE khach_hang
+       SET ho_ten = ?, so_dien_thoai = ?, gioi_tinh = ?, ngay_sinh = ?
+       WHERE ma_tk = ?`,
+      [ho_ten || null, so_dien_thoai || null, gioi_tinh || "KHAC", ngay_sinh || null, ma_tk]
+    );
+  }
+
+  return getCurrentUser(ma_tk);
+};
+
+export const updateAvatar = async (ma_tk, avatarUrl) => {
+  const [rows] = await db.query(
+    "SELECT ma_kh FROM khach_hang WHERE ma_tk = ? LIMIT 1",
+    [ma_tk]
+  );
+
+  if (!rows.length) {
+    await db.query(
+      "INSERT INTO khach_hang (ma_tk, anh_dai_dien) VALUES (?, ?)",
+      [ma_tk, avatarUrl]
+    );
+  } else {
+    await db.query(
+      "UPDATE khach_hang SET anh_dai_dien = ? WHERE ma_tk = ?",
+      [avatarUrl, ma_tk]
+    );
+  }
+
+  return getCurrentUser(ma_tk);
 };

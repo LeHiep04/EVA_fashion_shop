@@ -1,18 +1,38 @@
-import { useStoreSettings } from "../../contexts/storeSettingsContext";
-import StoreBrand from "./StoreBrand";
+import { useState } from "react";
+import { useStoreSettings } from "../../contexts/store-settings-context";
 
 const Footer = () => {
-  const { settings, status } = useStoreSettings();
-  const phone = settings.contact_phone.replace(/[^\d+]/g, "");
-  const email = encodeURIComponent(settings.contact_email).replace("%40", "@");
+  const { settings } = useStoreSettings();
+  const [failedLogoUrl, setFailedLogoUrl] = useState<string | null>(null);
+
+  const brandName = settings.ten_thuong_hieu?.trim() || "EVA";
+  const tagline = settings.tagline?.trim() || "Thanh lịch & phong cách";
+  const description =
+    settings.mo_ta?.trim() || "Tôn vinh vẻ đẹp riêng của bạn qua từng phong cách.";
+  const email = settings.email_lien_he?.trim() || "support@eva-fashion.vn";
+  const phone = settings.so_dien_thoai?.trim() || "1900 0000";
+  const address = settings.dia_chi?.trim() || "";
+  const copyright =
+    settings.copyright_footer?.trim() || `© 2026 ${brandName}. Bảo lưu mọi quyền.`;
+  const hasImageLogo =
+    Boolean(settings.url_logo?.trim()) && failedLogoUrl !== settings.url_logo;
 
   return (
-    <footer className="footer" aria-busy={status === "loading"}>
+    <footer className="footer">
       <div className="footer-content">
         <div className="footer-brand">
-          <h2><StoreBrand name={settings.brand_name} logoUrl={settings.logo_url} /></h2>
-          {settings.tagline && <p>{settings.tagline}</p>}
-          {settings.description && <span>{settings.description}</span>}
+          {hasImageLogo ? (
+            <img
+              src={settings.url_logo}
+              alt={brandName}
+              className="footer-logo-image"
+              onError={() => setFailedLogoUrl(settings.url_logo)}
+            />
+          ) : (
+            <h2>{brandName}.</h2>
+          )}
+          {tagline && <p>{tagline}</p>}
+          {description && <span>{description}</span>}
         </div>
 
         <div>
@@ -23,28 +43,21 @@ const Footer = () => {
         </div>
 
         <div>
-          <h3>Về {settings.brand_name}</h3>
+          <h3>Về {brandName}</h3>
           <p>Giới thiệu</p>
           <p>Liên hệ</p>
           <p>Điều khoản sử dụng</p>
         </div>
 
-        {(settings.contact_email || settings.contact_phone || settings.address) && (
-          <div className="footer-contact">
-            <h3>Liên hệ</h3>
-            {settings.contact_email && <p>Email: <a href={`mailto:${email}`}>{settings.contact_email}</a></p>}
-            {settings.contact_phone && <p>Đường dây hỗ trợ: <a href={`tel:${phone}`}>{settings.contact_phone}</a></p>}
-            {settings.address && <p>Địa chỉ: {settings.address}</p>}
-          </div>
-        )}
+        <div>
+          <h3>Liên hệ</h3>
+          {email && <p>Email: {email}</p>}
+          {phone && <p>Đường dây hỗ trợ: {phone}</p>}
+          {address && <p>Địa chỉ: {address}</p>}
+        </div>
       </div>
 
-      {(settings.footer_copyright || status === "error") && (
-        <div className="footer-bottom">
-          {settings.footer_copyright}
-          {status === "error" && <small className="footer-settings-status" role="status">Đang hiển thị thông tin cửa hàng mặc định.</small>}
-        </div>
-      )}
+      <div className="footer-bottom">{copyright}</div>
     </footer>
   );
 };

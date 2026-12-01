@@ -7,10 +7,12 @@ import {
   ShoppingBag,
   Users,
   Image,
-  Shirt,
   Settings,
   ArrowLeft,
+  Percent,
+  Shirt,
 } from "lucide-react";
+import { useStoreSettings } from "../../contexts/store-settings-context";
 
 const menuGroups = [
   {
@@ -27,6 +29,7 @@ const menuGroups = [
       { label: "Kho hàng", path: "/admin/inventory", icon: Warehouse },
       { label: "Đơn hàng", path: "/admin/orders", icon: ShoppingBag },
       { label: "Khách hàng", path: "/admin/customers", icon: Users },
+      { label: "Mã giảm giá & Sale", path: "/admin/sales", icon: Percent },
     ],
   },
   {
@@ -40,11 +43,28 @@ const menuGroups = [
 ];
 
 function AdminSidebar() {
+  const { settings } = useStoreSettings();
+  const brandName = settings.ten_thuong_hieu?.trim() || "EVA";
+  const brandSubtitle = settings.tagline?.trim() || "ELEGANCE & STYLE";
+
   return (
     <aside className="admin-sidebar">
       <div className="admin-brand">
-        <span className="admin-brand-name">EVA</span>
-        <span className="admin-brand-subtitle">ELEGANCE & STYLE</span>
+        {settings.url_logo ? (
+          <img
+            src={settings.url_logo}
+            alt={brandName}
+            style={{
+              maxHeight: 46,
+              maxWidth: 165,
+              objectFit: "contain",
+              marginBottom: 6,
+            }}
+          />
+        ) : (
+          <span className="admin-brand-name">{brandName}</span>
+        )}
+        <span className="admin-brand-subtitle">{brandSubtitle.toUpperCase()}</span>
         <span className="admin-brand-label">ADMINISTRATION</span>
       </div>
 
