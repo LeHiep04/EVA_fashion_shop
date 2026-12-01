@@ -63,7 +63,7 @@ function HeroCarousel({ slides }: { slides: Banner[] }) {
   }, [slides]);
 
   return (
-    <section className="hero hero-slider">
+    <section className="hero-slider" aria-label="Ảnh giới thiệu">
       {slides.map((slide, index) => {
         const active = index === current;
         const link = active && slide.button ? storefrontUrl(slide.link) : null;
@@ -85,13 +85,7 @@ function HeroCarousel({ slides }: { slides: Banner[] }) {
       })}
 
       {multiple && (
-        <>
-          <button type="button" className="hero-nav hero-prev" onClick={() => setActiveId((id) => nextId(slides, id, -1))} aria-label="Ảnh giới thiệu trước">
-            <ChevronLeft size={24} />
-          </button>
-          <button type="button" className="hero-nav hero-next" onClick={() => setActiveId((id) => nextId(slides, id, 1))} aria-label="Ảnh giới thiệu tiếp theo">
-            <ChevronRight size={24} />
-          </button>
+        <div className="hero-controls">
           <div className="hero-pagination">
             {slides.map((slide, index) => (
               <button
@@ -104,10 +98,18 @@ function HeroCarousel({ slides }: { slides: Banner[] }) {
               />
             ))}
           </div>
-          <div className="hero-index">
-            {String(current + 1).padStart(2, "0")} / {String(slides.length).padStart(2, "0")}
+          <div className="hero-navigation">
+            <span className="hero-index">
+              {String(current + 1).padStart(2, "0")} / {String(slides.length).padStart(2, "0")}
+            </span>
+            <button type="button" className="hero-nav" onClick={() => setActiveId((id) => nextId(slides, id, -1))} aria-label="Ảnh giới thiệu trước">
+              <ChevronLeft size={19} aria-hidden="true" />
+            </button>
+            <button type="button" className="hero-nav" onClick={() => setActiveId((id) => nextId(slides, id, 1))} aria-label="Ảnh giới thiệu tiếp theo">
+              <ChevronRight size={19} aria-hidden="true" />
+            </button>
           </div>
-        </>
+        </div>
       )}
     </section>
   );

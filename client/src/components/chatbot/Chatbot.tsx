@@ -1,8 +1,10 @@
 
-import { useEffect, useRef, useState, type KeyboardEvent,} from "react";
-import { MessageCircle, X, Send, Bot, User } from "lucide-react";
+import { useEffect, useRef, useState, useSyncExternalStore, type KeyboardEvent } from "react";
+import { Bot, ImageOff, MessageCircle, Send, User, X } from "lucide-react";
+import { Link } from "react-router-dom";
 
-import aiService from "../../services/aiService";
+import aiService, { type RecommendedProduct } from "../../services/aiService";
+import { formatPrice, resolveProductImageUrl } from "../../services/productService";
 import "./chatbot.css";
 
 interface ChatMessage {
@@ -10,12 +12,20 @@ interface ChatMessage {
   role: "user" | "assistant";
   content: string;
   includeInHistory?: boolean;
+  products?: RecommendedProduct[];
 }
 
-const Chatbot = () => {
-  const [isOpen, setIsOpen] = useState(false);
-  const [message, setMessage] = useState("");
-  const [messages, setMessages] = useState<ChatMessage[]>([
+interface ChatSession {
+  isOpen: boolean;
+  isLoading: boolean;
+  messages: ChatMessage[];
+}
+
+let nextMessageId = 2;
+let chatSession: ChatSession = {
+  isOpen: false,
+  isLoading: false,
+  messages: [
     {
       id: 1,
       role: "assistant",
@@ -23,97 +33,118 @@ const Chatbot = () => {
         "Xin chào! Mình là trợ lý thời trang EVA AI. Bạn đang muốn tìm trang phục cho dịp nào? Mình có thể giúp bạn chọn phong cách phù hợp nhé!",
       includeInHistory: false,
     },
-  ]);
+  ],
+};
+const chatListeners = new Set<() => void>();
 
-  const [isLoading, setIsLoading] = useState(false);
+function subscribeToChat(listener: () => void) {
+  chatListeners.add(listener);
+  return () => {
+    chatListeners.delete(listener);
+  };
+}
+
+function getChatSession() {
+  return chatSession;
+}
+
+function updateChatSession(update: Partial<ChatSession>) {
+  chatSession = { ...chatSession, ...update };
+  chatListeners.forEach((listener) => listener());
+}
+
+function ChatbotProductCard({ product }: { product: RecommendedProduct }) {
+  const [imageFailed, setImageFailed] = useState(false);
+  const imageUrl = product.hinh_anh ? resolveProductImageUrl(product.hinh_anh) : null;
+  const salePrice = product.gia_khuyen_mai !== null &&
+    Number(product.gia_khuyen_mai) < Number(product.gia) ? product.gia_khuyen_mai : null;
+
+  return (
+    <li className="chatbot-product-item">
+      <Link className="chatbot-product-card" to={product.url}>
+        <span className="chatbot-product-image">
+          {imageUrl && !imageFailed ? (
+            <img
+              src={imageUrl}
+              alt=""
+              loading="lazy"
+              decoding="async"
+              onError={() => setImageFailed(true)}
+            />
+          ) : (
+            <ImageOff size={24} aria-hidden="true" />
+          )}
+        </span>
+        <span className="chatbot-product-info">
+          <strong className="chatbot-product-name">{product.ten_sp}</strong>
+          <span className="chatbot-product-price">
+            <strong>{formatPrice(salePrice ?? product.gia)}</strong>
+            {salePrice !== null && <del>{formatPrice(product.gia)}</del>}
+          </span>
+          <span className="chatbot-product-details">Xem chi tiết</span>
+        </span>
+      </Link>
+    </li>
+  );
+}
+
+const Chatbot = () => {
+  const { isOpen, isLoading, messages } = useSyncExternalStore(subscribeToChat, getChatSession);
+  const [message, setMessage] = useState("");
   const messagesEndRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({
       behavior: "smooth",
     });
-  }, [messages, isLoading]);
+  }, [isOpen, messages, isLoading]);
 
-  
-const handleSendMessage = async () => {
-  const content = message.trim();
+  const handleSendMessage = async () => {
+    const content = message.trim();
+    if (!content || chatSession.isLoading) return;
 
-  if (!content || isLoading) return;
+    const history = chatSession.messages
+      .filter((item) => item.includeInHistory !== false)
+      .slice(-10)
+      .map((item) => ({
+        role: item.role === "user" ? ("user" as const) : ("model" as const),
+        text: item.content,
+      }));
 
-  
-  const history = messages
-    .filter((item) => item.includeInHistory !== false)
-    .slice(-10)
-    .map((item) => ({
-      role: item.role === "user"
-        ? ("user" as const)
-        : ("model" as const),
-      text: item.content,
-    }));
+    updateChatSession({
+      messages: [...chatSession.messages, { id: nextMessageId++, role: "user", content }],
+      isLoading: true,
+    });
+    setMessage("");
 
-  const userMessage: ChatMessage = {
-    id: Date.now(),
-    role: "user",
-    content,
-  };
+    let reply: ChatMessage;
+    try {
+      const response = await aiService.sendMessage(content, history);
+      reply = {
+        id: nextMessageId++,
+        role: "assistant",
+        content: response.reply,
+        products: response.products,
+      };
+    } catch (error) {
+      console.error("Lỗi chatbot:", error);
+      if (error && typeof error === "object" && "response" in error) {
+        console.error("API Response:", error.response);
+      }
 
-  setMessages((previous) => [...previous, userMessage]);
-  setMessage("");
-  setIsLoading(true);
-
-  try {
-    const response = await aiService.sendMessage(
-      content,
-      history
-    );
-
-    const botMessage: ChatMessage = {
-      id: Date.now() + 1,
-      role: "assistant",
-      content: response.reply,
-    };
-
-    setMessages((previous) => [...previous, botMessage]);
-  } catch (error) {
-    console.error("Lỗi chatbot:", error);
-
-    if (
-      error &&
-      typeof error === "object" &&
-      "response" in error
-    ) {
-      console.error(
-        "API Response:",
-        (
-          error as {
-            response?: {
-              status?: number;
-              data?: unknown;
-            };
-          }
-        ).response
-      );
-    }
-
-    setMessages((previous) => [
-      ...previous,
-      {
-        id: Date.now() + 1,
+      reply = {
+        id: nextMessageId++,
         role: "assistant",
         content:
           "Xin lỗi, hiện tại mình chưa thể kết nối với hệ thống AI. Bạn thử lại sau nhé!",
         includeInHistory: false,
-      },
-    ]);
-  } finally {
-    setIsLoading(false);
-  }
-};
+      };
+    }
 
+    updateChatSession({ messages: [...chatSession.messages, reply], isLoading: false });
+  };
 
-  const handleKeyDown = (
-  event: KeyboardEvent<HTMLTextAreaElement>
-  ) => {
+  const handleKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
     if (event.key === "Enter" && !event.shiftKey) {
       event.preventDefault();
       void handleSendMessage();
@@ -138,7 +169,7 @@ const handleSendMessage = async () => {
 
             <button
               className="chatbot-close"
-              onClick={() => setIsOpen(false)}
+              onClick={() => updateChatSession({ isOpen: false })}
               aria-label="Đóng trò chuyện"
             >
               <X size={21} />
@@ -159,8 +190,15 @@ const handleSendMessage = async () => {
                   )}
                 </div>
 
-                <div className="chatbot-message-content">
-                  {item.content}
+                <div className="chatbot-message-body">
+                  <div className="chatbot-message-content">{item.content}</div>
+                  {!!item.products?.length && (
+                    <ul className="chatbot-product-list" aria-label="Sản phẩm EVA gợi ý">
+                      {item.products.map((product) => (
+                        <ChatbotProductCard key={product.ma_sp} product={product} />
+                      ))}
+                    </ul>
+                  )}
                 </div>
               </div>
             ))}
@@ -208,7 +246,7 @@ const handleSendMessage = async () => {
 
       <button
         className={`chatbot-toggle ${isOpen ? "active" : ""}`}
-        onClick={() => setIsOpen((previous) => !previous)}
+        onClick={() => updateChatSession({ isOpen: !chatSession.isOpen })}
         aria-label={isOpen ? "Đóng trò chuyện" : "Mở trò chuyện"}
       >
         {isOpen ? <X size={25} /> : <MessageCircle size={25} />}

@@ -1,9 +1,16 @@
 
 import api from "./api";
+import type { Product } from "../types/product";
+
+export interface RecommendedProduct extends Pick<Product, "ma_sp" | "ten_sp" | "gia" | "gia_khuyen_mai"> {
+  hinh_anh: string | null;
+  url: string;
+}
 
 export interface AIChatResponse {
   model: string;
   reply: string;
+  products?: RecommendedProduct[];
 }
 
 export interface AIChatHistory {

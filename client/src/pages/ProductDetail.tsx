@@ -1,6 +1,6 @@
 import { useCallback, useState } from "react";
 import { Link, useParams } from "react-router-dom";
-import { ArrowLeft, ShoppingBag } from "lucide-react";
+import { ArrowLeft, Minus, Plus, ShoppingBag } from "lucide-react";
 
 import {
   getProductById,
@@ -14,6 +14,7 @@ import ProductGallery from "../components/product/ProductGallery";
 import ProductDetailSkeleton from "../components/product/ProductDetailSkeleton";
 import ProductLoadError from "../components/product/ProductLoadError";
 import { useProductQuery } from "../hooks/useProductQuery";
+import "../styles/product-detail-quantity.css";
 
 const ProductDetail = () => {
   const { id } = useParams();
@@ -35,8 +36,8 @@ function ProductDetailContent({ productId }: { productId: number }) {
 
   const loadProduct = useCallback((signal: AbortSignal) => getProductById(productId, signal), [productId]);
   const { data: product, loading, error, retry } = useProductQuery(loadProduct, "Không thể tải thông tin sản phẩm.");
-  const [selectedSizeId, setSelectedSizeId] = useState<number | null>(null);
-  const [selectedColorId, setSelectedColorId] = useState<number | null>(null);
+  const [selectedVariantId, setSelectedVariantId] = useState<number | null>(null);
+  const [requestedQuantity, setRequestedQuantity] = useState(1);
   const [message, setMessage] = useState("");
 
   if (loading) {
@@ -64,24 +65,12 @@ function ProductDetailContent({ productId }: { productId: number }) {
     (variant) => variant.so_luong_ton > 0
   );
 
- 
-  let selectedVariant: ProductVariant | undefined;
-
-  if (selectedSizeId !== null && selectedColorId !== null) {
-    selectedVariant = variants.find(
-      (variant) =>
-        variant.ma_size === selectedSizeId &&
-        variant.ma_mau === selectedColorId
-    );
-  }
-
-  
-  if (!selectedVariant) {
-    selectedVariant = availableVariants[0];
-  }
-
-  
+  const selectedVariant = variants.find((variant) => variant.ma_bien_the === selectedVariantId)
+    ?? availableVariants[0];
   const currentSizeId = selectedVariant?.ma_size ?? null;
+  const stock = selectedVariant?.so_luong_ton ?? 0;
+  const quantityLimit = Math.max(1, stock);
+  const quantity = Math.min(requestedQuantity, quantityLimit);
 
   const colors = variants.filter(
     (variant, index, self) =>
@@ -99,46 +88,33 @@ function ProductDetailContent({ productId }: { productId: number }) {
     product.gia
   );
 
-  const handleSelectSize = (sizeId: number) => {
-    const variantsOfSize = variants.filter(
-      (variant) => variant.ma_size === sizeId
-    );
-
-    const currentColorVariant = variantsOfSize.find(
-      (variant) =>
-        variant.ma_mau === selectedVariant?.ma_mau &&
-        variant.so_luong_ton > 0
-    );
-
-    const firstAvailable = variantsOfSize.find(
-      (variant) => variant.so_luong_ton > 0
-    );
-
-    const nextVariant = currentColorVariant ?? firstAvailable;
-
-    setSelectedSizeId(sizeId);
-    setSelectedColorId(nextVariant?.ma_mau ?? null);
+  const handleSelectVariant = (variant: ProductVariant) => {
+    setSelectedVariantId(variant.ma_bien_the);
+    setRequestedQuantity((current) => Math.min(current, Math.max(1, variant.so_luong_ton)));
     setMessage("");
   };
 
-  const handleSelectColor = (colorId: number) => {
-    setSelectedColorId(colorId);
+  const handleSelectSize = (sizeId: number) => {
+    const variantsOfSize = availableVariants.filter((variant) => variant.ma_size === sizeId);
+    const nextVariant = variantsOfSize.find((variant) => variant.ma_mau === selectedVariant?.ma_mau)
+      ?? variantsOfSize[0];
+    if (nextVariant) handleSelectVariant(nextVariant);
+  };
+
+  const changeQuantity = (step: number) => {
+    setRequestedQuantity((current) =>
+      Math.min(quantityLimit, Math.max(1, Math.min(current, quantityLimit) + step))
+    );
     setMessage("");
   };
 
   const handleAddToCart = () => {
-    if (!selectedVariant) {
-      setMessage("Sản phẩm hiện không có biến thể còn hàng.");
-      return;
-    }
+    if (!selectedVariant || stock <= 0) return;
 
-    if (selectedVariant.so_luong_ton <= 0) {
-      setMessage("Biến thể này đã hết hàng.");
-      return;
-    }
-
-    addToCart(product, selectedVariant);
-    setMessage("Đã thêm sản phẩm vào giỏ hàng.");
+    const result = addToCart(product, selectedVariant, quantity);
+    setMessage(result.success
+      ? `Đã thêm ${result.quantity} sản phẩm vào giỏ hàng.`
+      : result.message);
   };
 
   return (
@@ -225,9 +201,7 @@ function ProductDetailContent({ productId }: { productId: number }) {
                             : ""
                         } ${!isAvailable ? "unavailable" : ""}`}
                         disabled={!isAvailable}
-                        onClick={() =>
-                          handleSelectColor(variant.ma_mau)
-                        }
+                        onClick={() => handleSelectVariant(variant)}
                       >
                         <span
                           style={{
@@ -249,11 +223,7 @@ function ProductDetailContent({ productId }: { productId: number }) {
               <div className="variant-stock">
                 <span>Tình trạng kho</span>
                 <strong>
-                  {selectedVariant
-                    ? selectedVariant.so_luong_ton > 0
-                      ? `Còn ${selectedVariant.so_luong_ton} sản phẩm`
-                      : "Hết hàng"
-                    : "Hết hàng"}
+                  {stock > 0 ? `Còn ${stock} sản phẩm` : "Hết hàng"}
                 </strong>
               </div>
             </>
@@ -283,22 +253,41 @@ function ProductDetailContent({ productId }: { productId: number }) {
             </p>
           </div>
 
+          <div className="detail-quantity" role="group" aria-label="Số lượng sản phẩm">
+            <span className="detail-quantity-label">Số lượng</span>
+            <div className="detail-quantity-stepper">
+              <button
+                type="button"
+                aria-label="Giảm số lượng"
+                disabled={stock <= 0 || quantity <= 1}
+                onClick={() => changeQuantity(-1)}
+              >
+                <Minus size={16} aria-hidden="true" />
+              </button>
+              <output aria-label="Số lượng hiện tại">{quantity}</output>
+              <button
+                type="button"
+                aria-label="Tăng số lượng"
+                disabled={stock <= 0 || quantity >= stock}
+                onClick={() => changeQuantity(1)}
+              >
+                <Plus size={16} aria-hidden="true" />
+              </button>
+            </div>
+          </div>
+
           <button
+            type="button"
             className="detail-cart-button"
-            disabled={
-              !selectedVariant ||
-              selectedVariant.so_luong_ton <= 0
-            }
+            disabled={stock <= 0}
             onClick={handleAddToCart}
           >
             <ShoppingBag size={19} />
-            {!selectedVariant || selectedVariant.so_luong_ton <= 0
-              ? "TẠM HẾT HÀNG"
-              : "THÊM VÀO GIỎ HÀNG"}
+            {stock <= 0 ? "TẠM HẾT HÀNG" : "THÊM VÀO GIỎ HÀNG"}
           </button>
 
           {message && (
-            <p className="variant-message">{message}</p>
+            <p className="variant-message" role="status">{message}</p>
           )}
 
           <p className="detail-note">

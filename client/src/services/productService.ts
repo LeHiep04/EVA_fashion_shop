@@ -108,8 +108,8 @@ export interface ProductOptions {
   }[];
 }
 
-export async function getProductOptions(): Promise<ProductOptions> {
-  const response = await api.get("/products/options");
+export async function getProductOptions(signal?: AbortSignal): Promise<ProductOptions> {
+  const response = await api.get("/products/options", { signal });
 
   if (!response.data.success) {
     throw new Error("Không thể lấy dữ liệu danh mục sản phẩm.");

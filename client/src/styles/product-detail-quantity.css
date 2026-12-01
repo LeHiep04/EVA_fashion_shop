@@ -1,0 +1,64 @@
+.detail-quantity {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 20px;
+  color: var(--eva-navy);
+}
+
+.detail-quantity-label {
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.detail-quantity-stepper {
+  display: inline-grid;
+  grid-template-columns: 44px minmax(44px, auto) 44px;
+  align-items: stretch;
+  border: 1px solid var(--eva-border);
+  border-radius: var(--eva-radius);
+  background: var(--eva-cream);
+}
+
+.detail-quantity-stepper button,
+.detail-quantity-stepper output {
+  display: grid;
+  min-height: 44px;
+  place-items: center;
+}
+
+.detail-quantity-stepper button {
+  border: 0;
+  background: transparent;
+  color: inherit;
+  transition: background-color var(--eva-transition);
+}
+
+.detail-quantity-stepper button:hover:not(:disabled) {
+  background: var(--eva-border);
+}
+
+.detail-quantity-stepper button:focus-visible {
+  outline: 2px solid var(--eva-navy);
+  outline-offset: -3px;
+}
+
+.detail-quantity-stepper button:disabled {
+  color: var(--eva-muted);
+  cursor: not-allowed;
+}
+
+.detail-quantity-stepper output {
+  padding-inline: 8px;
+  border-inline: 1px solid var(--eva-border);
+  background: var(--eva-white);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+}
+
+.detail-quantity + .detail-cart-button {
+  margin-top: 14px;
+}

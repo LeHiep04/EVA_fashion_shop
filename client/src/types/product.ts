@@ -22,6 +22,7 @@ export interface ProductImage {
 export interface Product {
   ma_sp: number;
   ma_dm?: number;
+  ma_phong_cach?: number | null;
   ten_sp: string;
   mo_ta: string | null;
   gia: number | string;

@@ -7,11 +7,15 @@ export interface CartItem {
   quantity: number;
 }
 
+export type AddToCartResult =
+  | { success: true; quantity: number }
+  | { success: false; message: string };
+
 export interface CartContextType {
   items: CartItem[];
   totalItems: number;
   totalPrice: number;
-  addToCart: (product: Product, variant: ProductVariant) => void;
+  addToCart: (product: Product, variant: ProductVariant, quantity?: number) => AddToCartResult;
   updateQuantity: (variantId: number, quantity: number) => void;
   removeFromCart: (variantId: number) => void;
   clearCart: () => void;

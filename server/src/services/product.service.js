@@ -1,20 +1,50 @@
 
 import db from "../config/database.js";
 
+const CHAT_PRODUCT_LIMIT = 3;
+const categoryNames = {
+  ao: ["Áo", "Áo thun", "Áo sơ mi", "Áo khoác"],
+  ao_thun: ["Áo thun"],
+  quan: ["Quần"],
+  vay: ["Váy", "Đầm", "Váy đầm"],
+  phu_kien: ["Phụ kiện"],
+  giay: ["Giày", "giay"],
+};
+
+const recommendationFields = `
+  sp.ma_sp,
+  sp.ten_sp,
+  sp.gia,
+  sp.gia_khuyen_mai,
+  (
+    SELECT ha.url_anh
+    FROM hinh_anh_san_pham ha
+    WHERE ha.ma_sp = sp.ma_sp AND NULLIF(TRIM(ha.url_anh), '') IS NOT NULL
+    ORDER BY (ha.la_anh_chinh = 1) DESC, ha.thu_tu ASC, ha.ma_anh ASC
+    LIMIT 1
+  ) AS hinh_anh
+`;
+
+function buildRecommendation(product) {
+  return { ...product, url: `/products/${product.ma_sp}` };
+}
+
 // Lấy danh sách sản phẩm từ MySQL
 export async function getFeaturedProducts() {
   const [products] = await db.query(`
     SELECT
-      ma_sp,
-      ten_sp,
-      mo_ta,
-      gia,
-      gia_khuyen_mai,
-      trang_thai,
-      luot_ban
-    FROM san_pham
-    WHERE trang_thai <> 'HIDDEN'
-    ORDER BY luot_ban DESC, ngay_tao DESC
+      sp.ma_sp,
+      sp.ten_sp,
+      sp.mo_ta,
+      sp.gia,
+      sp.gia_khuyen_mai,
+      sp.trang_thai,
+      sp.luot_ban,
+      dm.ten_dm
+    FROM san_pham sp
+    LEFT JOIN danh_muc dm ON dm.ma_dm = sp.ma_dm
+    WHERE sp.trang_thai <> 'HIDDEN'
+    ORDER BY sp.luot_ban DESC, sp.ngay_tao DESC, sp.ma_sp DESC
   `);
 
   console.log("[PRODUCT] Số sản phẩm:", products.length);
@@ -32,6 +62,7 @@ export function buildProductContext(products) {
     .map((product) => `
 Ma san pham: ${product.ma_sp}
 Ten: ${product.ten_sp}
+Danh muc: ${product.ten_dm ?? "Chua co danh muc"}
 Mo ta: ${product.mo_ta || "Chua co mo ta"}
 Gia goc: ${product.gia} VND
 Gia khuyen mai: ${product.gia_khuyen_mai ?? "Khong co"}
@@ -100,54 +131,64 @@ export async function getProductSizeContext(products) {
       .join("\n");
   }
 
-export async function getProductsByPriceFilter({
-  category,
-  maxPrice,
-}) {
-  const categoryMap = {
-    ao: ["Áo", "Áo thun"],
-    ao_thun: ["Áo thun"],
-    quan: ["Quần"],
-    vay: ["Váy"],
-    phu_kien: ["Phụ kiện"],
-  };
+export async function getChatCatalogProducts({ category, price } = {}) {
+  const categories = categoryNames[category];
+  const sellingPrice = "LEAST(sp.gia, COALESCE(sp.gia_khuyen_mai, sp.gia))";
+  const conditions = ["sp.trang_thai <> 'HIDDEN'"];
+  const params = [];
 
-  const categories = categoryMap[category];
-
-  if (
-    !categories ||
-    !Number.isFinite(maxPrice) ||
-    maxPrice <= 0
-  ) {
-    throw new Error("Bộ lọc sản phẩm không hợp lệ.");
+  if (categories) {
+    const placeholders = categories.map(() => "?").join(", ");
+    conditions.push(`dm.ten_dm IN (${placeholders})`);
+    params.push(...categories);
   }
 
-  const placeholders = categories.map(() => "?").join(",");
+  if (price?.min != null) {
+    conditions.push(`${sellingPrice} ${price.includeMin ? ">=" : ">"} ?`);
+    params.push(price.min);
+  }
+
+  if (price?.max != null) {
+    conditions.push(`${sellingPrice} ${price.includeMax ? "<=" : "<"} ?`);
+    params.push(price.max);
+  }
+
+  const orderBy = price
+    ? `${sellingPrice} ASC, sp.ma_sp ASC`
+    : "sp.luot_ban DESC, sp.ngay_tao DESC, sp.ma_sp DESC";
 
   const [products] = await db.query(
     `
-    SELECT
-      sp.ma_sp,
-      sp.ten_sp,
-      sp.gia,
-      sp.gia_khuyen_mai,
-      COALESCE(
-        sp.gia_khuyen_mai,
-        sp.gia
-      ) AS gia_ban
+    SELECT ${recommendationFields}
     FROM san_pham sp
-    JOIN danh_muc dm
-      ON dm.ma_dm = sp.ma_dm
-    WHERE sp.trang_thai <> 'HIDDEN'
-      AND dm.ten_dm IN (${placeholders})
-      AND COALESCE(
-        sp.gia_khuyen_mai,
-        sp.gia
-      ) < ?
-    ORDER BY gia_ban ASC, sp.ma_sp ASC
+    LEFT JOIN danh_muc dm ON dm.ma_dm = sp.ma_dm
+    WHERE ${conditions.join(" AND ")}
+    ORDER BY ${orderBy}
+    LIMIT ?
     `,
-    [...categories, maxPrice]
+    [...params, CHAT_PRODUCT_LIMIT]
   );
 
-  return products;
+  return products.map(buildRecommendation);
+}
+
+export async function getChatProductsByIds(ids) {
+  const uniqueIds = [...new Set(ids)].slice(0, CHAT_PRODUCT_LIMIT);
+  if (!uniqueIds.length) return [];
+
+  const placeholders = uniqueIds.map(() => "?").join(", ");
+  const [products] = await db.query(
+    `
+    SELECT ${recommendationFields}
+    FROM san_pham sp
+    WHERE sp.trang_thai <> 'HIDDEN' AND sp.ma_sp IN (${placeholders})
+    `,
+    uniqueIds
+  );
+
+  const byId = new Map(products.map((product) => [String(product.ma_sp), product]));
+  return uniqueIds
+    .map((id) => byId.get(String(id)))
+    .filter(Boolean)
+    .map(buildRecommendation);
 }

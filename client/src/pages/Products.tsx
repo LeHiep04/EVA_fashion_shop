@@ -3,10 +3,12 @@ import { useMemo, useState } from "react";
 import { Search, SlidersHorizontal } from "lucide-react";
 import { Link, useLocation, useSearchParams } from "react-router-dom";
 import { shopCategories } from "../data/shopCategories";
+import { shopStyles } from "../data/shopStyles";
 import { getCategories } from "../services/categoryService";
 import {
   getProducts,
   getProductImage,
+  getProductOptions,
   getProductPrice,
   formatPrice,
 } from "../services/productService";
@@ -16,6 +18,11 @@ import ProductLoadError from "../components/product/ProductLoadError";
 
 const PRODUCTS_PER_PAGE = 12;
 const loadCategories = (signal: AbortSignal) => getCategories("", signal);
+const loadStyles = async (signal: AbortSignal) => {
+  const { styles } = await getProductOptions(signal);
+  if (!Array.isArray(styles)) throw new Error("Dữ liệu phong cách không hợp lệ.");
+  return styles;
+};
 
 const normalizeCategoryName = (name: string) =>
   name.toLowerCase().normalize("NFD").replace(/\p{Diacritic}/gu, "");
@@ -27,6 +34,9 @@ const Products = () => {
   const { data: categories, loading: categoriesLoading, error: categoryError, retry: retryCategories } = useProductQuery(
     loadCategories, "Không thể tải danh mục để lọc sản phẩm.",
   );
+  const { data: styleOptions, loading: stylesLoading } = useProductQuery(
+    loadStyles, "Không thể tải danh sách phong cách.",
+  );
   const categoryNames = useMemo(() => new Map<number, string>(
     categories?.map(({ ma_dm, ten_dm }) => [ma_dm, ten_dm]),
   ), [categories]);
@@ -37,6 +47,16 @@ const Products = () => {
   const keyword = searchParams.get("search") || "";
   const categorySlug = searchParams.get("category");
   const category = shopCategories.find(({ slug }) => slug === categorySlug);
+  const styleSlug = searchParams.get("style");
+  const hasStyleFilter = styleSlug !== null;
+  const style = shopStyles.find(({ slug }) => slug === styleSlug);
+  const invalidStyle = hasStyleFilter && !style;
+  const styleOption = styleOptions?.find(({ ten_phong_cach }) =>
+    ten_phong_cach.trim().toLowerCase() === style?.slug
+  );
+  const styleId = styleOption?.ma_phong_cach ?? (
+    !stylesLoading && !styleOptions ? style?.fallbackId : undefined
+  );
 
   const [maxPrice, setMaxPrice] = useState("all");
   const [sort, setSort] = useState("newest");
@@ -46,7 +66,12 @@ const Products = () => {
 
   // Lọc và sắp xếp sản phẩm
   const filteredProducts = useMemo(() => {
+    if (hasStyleFilter && styleId == null) return [];
+
     let result = [...(products ?? [])];
+    if (styleId != null) {
+      result = result.filter((product) => product.ma_phong_cach === styleId);
+    }
 
     // Tìm kiếm theo tên
     if (keyword.trim()) {
@@ -97,10 +122,17 @@ const Products = () => {
     }
 
     return result;
-  }, [products, keyword, category, categoryNames, maxPrice, sort]);
+  }, [products, keyword, category, categoryNames, hasStyleFilter, styleId, maxPrice, sort]);
 
-  const error = productError ?? (category ? categoryError : undefined);
-  const loadingResults = loading || Boolean(category && categoriesLoading && !error);
+  const error = invalidStyle ? undefined : productError ?? (category ? categoryError : undefined);
+  const loadingResults = !invalidStyle && (
+    loading || (!error && Boolean((category && categoriesLoading) || (style && stylesLoading)))
+  );
+  const heading = style
+    ? `Phong cách ${style.name}`
+    : invalidStyle
+      ? "Phong cách không hợp lệ"
+      : category?.name ?? "Tất cả sản phẩm";
 
   // Tính toán phân trang
   const totalPages = Math.ceil(
@@ -126,7 +158,7 @@ const Products = () => {
         <div className="products-heading">
           <div>
             <span className="section-eyebrow">BỘ SƯU TẬP EVA</span>
-            <h2>{category?.name ?? "Tất cả sản phẩm"}</h2>
+            <h2>{heading}</h2>
             {!loadingResults && !error && <p>{filteredProducts.length} sản phẩm</p>}
           </div>
         </div>
@@ -182,6 +214,31 @@ const Products = () => {
             </select>
 
             <select
+              aria-label="Phong cách"
+              value={style?.slug ?? (invalidStyle ? "invalid" : "")}
+              onChange={(event) => {
+                const value = event.target.value;
+                setSearchParams((prev) => {
+                  const params = new URLSearchParams(prev);
+
+                  if (value) {
+                    params.set("style", value);
+                  } else {
+                    params.delete("style");
+                  }
+
+                  return params;
+                });
+              }}
+            >
+              <option value="">Tất cả phong cách</option>
+              {invalidStyle && <option value="invalid" disabled>Phong cách không hợp lệ</option>}
+              {shopStyles.map(({ slug, name }) => (
+                <option key={slug} value={slug}>{name}</option>
+              ))}
+            </select>
+
+            <select
               value={maxPrice}
               onChange={(event) => {
                 setMaxPrice(event.target.value);
@@ -217,8 +274,10 @@ const Products = () => {
         )}
 
         {!loadingResults && !error && filteredProducts.length === 0 && (
-          <div className="products-message">
-            Không tìm thấy sản phẩm phù hợp.
+          <div className="products-message" role="status">
+            {invalidStyle
+              ? "Liên kết có phong cách không hợp lệ. Bạn có thể chọn lại trong bộ lọc Phong cách."
+              : "Không tìm thấy sản phẩm phù hợp với bộ lọc đã chọn."}
           </div>
         )}
 

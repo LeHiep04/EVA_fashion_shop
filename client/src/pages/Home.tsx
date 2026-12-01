@@ -93,12 +93,14 @@ const Home = () => {
               className="category-card"
               key={category.slug}
             >
-              <img src={category.image} alt="" loading="lazy" />
+              <img src={category.image} alt="" loading="lazy" decoding="async" />
               <div className="category-info">
-                <span>{category.subtitle}</span>
-                <h3>{category.name}</h3>
-                <span className="category-arrow">
-                  <ArrowUpRight size={20} />
+                <div>
+                  <h3>{category.name}</h3>
+                  <p>{category.subtitle}</p>
+                </div>
+                <span className="category-arrow" aria-hidden="true">
+                  <ArrowUpRight size={17} />
                 </span>
               </div>
             </Link>
