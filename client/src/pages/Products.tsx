@@ -1,6 +1,5 @@
-
-import { useEffect, useMemo, useState } from "react";
-import { Search, SlidersHorizontal } from "lucide-react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { Search, SlidersHorizontal, X } from "lucide-react";
 import { Link, useLocation, useSearchParams } from "react-router-dom";
 import { shopCategories } from "../data/shopCategories";
 import { getCategories } from "../services/categoryService";
@@ -10,12 +9,20 @@ import {
   getProductPrice,
   formatPrice,
 } from "../services/productService";
+import { normalizeVietnamese } from "../utils/text";
 import type { Product } from "../types/product";
 
 const PRODUCTS_PER_PAGE = 12;
 
-const normalizeCategoryName = (name: string) =>
-  name.toLowerCase().normalize("NFD").replace(/\p{Diacritic}/gu, "");
+const hasVietnameseDiacritics = (value: string) =>
+  /[\u0300-\u036f]/u.test(value.normalize("NFD")) || /[đĐ]/.test(value);
+
+const splitWords = (value: string) =>
+  value
+    .toLowerCase()
+    .trim()
+    .split(/[\s\-_/.,()]+/)
+    .filter(Boolean);
 
 const Products = () => {
   const [products, setProducts] = useState<Product[]>([]);
@@ -26,15 +33,54 @@ const Products = () => {
   const [searchParams, setSearchParams] = useSearchParams();
   const { key } = useLocation();
 
-  const keyword = searchParams.get("search") || "";
+  const urlSearch = searchParams.get("search") || "";
   const categorySlug = searchParams.get("category");
   const category = shopCategories.find(({ slug }) => slug === categorySlug);
+
+  const [searchInput, setSearchInput] = useState(urlSearch);
+  const [prevUrlSearch, setPrevUrlSearch] = useState(urlSearch);
+  const [lastSyncedSearch, setLastSyncedSearch] = useState(urlSearch);
+  const isComposingRef = useRef(false);
+
+  // Đồng bộ khi URL search thay đổi từ bên ngoài (ví dụ thanh tìm kiếm Header)
+  if (urlSearch !== prevUrlSearch) {
+    setPrevUrlSearch(urlSearch);
+    if (urlSearch !== lastSyncedSearch) {
+      setSearchInput(urlSearch);
+      setLastSyncedSearch(urlSearch);
+    }
+  }
 
   const [maxPrice, setMaxPrice] = useState("all");
   const [sort, setSort] = useState("newest");
   const [pageSelection, setPageSelection] = useState({ key, page: 1 });
   const currentPage = pageSelection.key === key ? pageSelection.page : 1;
   const setCurrentPage = (page: number) => setPageSelection({ key, page });
+
+  // Đồng bộ searchInput lên URL (debounce, không phá bộ gõ tiếng Việt IME)
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      if (isComposingRef.current) return;
+      const trimmed = searchInput.trim();
+      if (trimmed === lastSyncedSearch) return;
+
+      setLastSyncedSearch(trimmed);
+      setSearchParams(
+        (prev) => {
+          const params = new URLSearchParams(prev);
+          if (trimmed) {
+            params.set("search", trimmed);
+          } else {
+            params.delete("search");
+          }
+          return params;
+        },
+        { replace: true }
+      );
+    }, 220);
+
+    return () => window.clearTimeout(timer);
+  }, [searchInput, lastSyncedSearch, setSearchParams]);
 
   // Tải danh sách sản phẩm
   useEffect(() => {
@@ -64,48 +110,80 @@ const Products = () => {
   const filteredProducts = useMemo(() => {
     let result = [...products];
 
-    // Tìm kiếm theo tên
-    if (keyword.trim()) {
-      const search = keyword.toLowerCase().trim();
+    // Tìm kiếm thông minh: hỗ trợ cả có dấu & không dấu, ưu tiên khớp đầu từ
+    const rawQuery = searchInput.trim();
+    if (rawQuery) {
+      const accentSensitive = hasVietnameseDiacritics(rawQuery);
+      const queryTokensAccented = splitWords(rawQuery);
+      const queryTokensPlain = splitWords(normalizeVietnamese(rawQuery));
 
-      result = result.filter((product) =>
-        product.ten_sp.toLowerCase().includes(search)
-      );
+      const matchProduct = (product: Product, strictPrefix: boolean) => {
+        const catName =
+          product.ma_dm != null ? categoryNames?.get(product.ma_dm) || "" : "";
+        const targetRaw = `${product.ten_sp} ${catName}`;
+        const targetPlain = normalizeVietnamese(targetRaw);
+
+        if (strictPrefix) {
+          const wordsAccented = splitWords(targetRaw);
+          const wordsPlain = splitWords(targetPlain);
+
+          if (accentSensitive) {
+            return queryTokensAccented.every((token) =>
+              wordsAccented.some((w) => w.startsWith(token))
+            );
+          }
+          return queryTokensPlain.every((token) =>
+            wordsPlain.some((w) => w.startsWith(token))
+          );
+        }
+
+        const fullTargetPlain = normalizeVietnamese(
+          `${product.ten_sp} ${catName} ${product.mo_ta || ""}`
+        );
+        return queryTokensPlain.every((token) => fullTargetPlain.includes(token));
+      };
+
+      const prefixMatches = result.filter((p) => matchProduct(p, true));
+      result =
+        prefixMatches.length > 0
+          ? prefixMatches
+          : result.filter((p) => matchProduct(p, false));
     }
 
     // Lọc theo giá
     if (maxPrice === "300") {
-      result = result.filter(
-        (product) => getProductPrice(product) < 300000
-      );
+      result = result.filter((product) => getProductPrice(product) < 300000);
     } else if (maxPrice === "700") {
       result = result.filter(
         (product) =>
           getProductPrice(product) >= 300000 &&
           getProductPrice(product) <= 700000
       );
+    } else if (maxPrice === "above700") {
+      result = result.filter((product) => getProductPrice(product) > 700000);
     }
 
     // Lọc theo danh mục
     if (category) {
-      const categoryPattern = new RegExp(`\\b${normalizeCategoryName(category.name)}\\b`);
+      const categoryPattern = new RegExp(
+        `\\b${normalizeVietnamese(category.name)}\\b`
+      );
       result = result.filter((product) => {
-        const categoryName = product.ma_dm == null
-          ? undefined
-          : categoryNames?.get(product.ma_dm);
-        return categoryPattern.test(normalizeCategoryName(categoryName ?? product.ten_sp));
+        const categoryName =
+          product.ma_dm == null
+            ? undefined
+            : categoryNames?.get(product.ma_dm);
+        return categoryPattern.test(
+          normalizeVietnamese(categoryName ?? product.ten_sp)
+        );
       });
     }
 
     // Sắp xếp
     if (sort === "price-asc") {
-      result.sort(
-        (a, b) => getProductPrice(a) - getProductPrice(b)
-      );
+      result.sort((a, b) => getProductPrice(a) - getProductPrice(b));
     } else if (sort === "price-desc") {
-      result.sort(
-        (a, b) => getProductPrice(b) - getProductPrice(a)
-      );
+      result.sort((a, b) => getProductPrice(b) - getProductPrice(a));
     } else if (sort === "popular") {
       result.sort((a, b) => b.luot_ban - a.luot_ban);
     } else {
@@ -113,21 +191,32 @@ const Products = () => {
     }
 
     return result;
-  }, [products, keyword, category, categoryNames, maxPrice, sort]);
+  }, [products, searchInput, category, categoryNames, maxPrice, sort]);
 
   const loadingResults = loading || Boolean(category && !categoryNames && !error);
 
   // Tính toán phân trang
-  const totalPages = Math.ceil(
-    filteredProducts.length / PRODUCTS_PER_PAGE
-  );
-
-  const startIndex = (currentPage - 1) * PRODUCTS_PER_PAGE;
-
+  const totalPages = Math.ceil(filteredProducts.length / PRODUCTS_PER_PAGE);
+  const safeCurrentPage = totalPages > 0 ? Math.min(currentPage, totalPages) : 1;
+  const startIndex = (safeCurrentPage - 1) * PRODUCTS_PER_PAGE;
   const currentProducts = filteredProducts.slice(
     startIndex,
     startIndex + PRODUCTS_PER_PAGE
   );
+
+  const handleClearSearch = () => {
+    setSearchInput("");
+    setLastSyncedSearch("");
+    setSearchParams(
+      (prev) => {
+        const params = new URLSearchParams(prev);
+        params.delete("search");
+        return params;
+      },
+      { replace: true }
+    );
+    setCurrentPage(1);
+  };
 
   return (
     <div className="products-page">
@@ -150,23 +239,32 @@ const Products = () => {
           <div className="product-search">
             <Search size={18} />
             <input
-              value={keyword}
-              onChange={(event) => {
-                const value = event.target.value;
-                setSearchParams((prev) => {
-                  const params = new URLSearchParams(prev);
-
-                  if (value.trim()) {
-                    params.set("search", value);
-                  } else {
-                    params.delete("search");
-                  }
-
-                  return params;
-                });
+              type="text"
+              value={searchInput}
+              onCompositionStart={() => {
+                isComposingRef.current = true;
               }}
-              placeholder="Tìm kiếm sản phẩm..."
+              onCompositionEnd={(event) => {
+                isComposingRef.current = false;
+                setSearchInput(event.currentTarget.value);
+              }}
+              onChange={(event) => {
+                setSearchInput(event.target.value);
+                setCurrentPage(1);
+              }}
+              placeholder="Tìm theo tên sản phẩm (VD: áo khoác, váy)..."
+              aria-label="Tìm kiếm sản phẩm"
             />
+            {searchInput && (
+              <button
+                type="button"
+                className="product-search-clear"
+                onClick={handleClearSearch}
+                aria-label="Xóa từ khóa tìm kiếm"
+              >
+                <X size={15} />
+              </button>
+            )}
           </div>
 
           <div className="product-filters">
@@ -192,7 +290,9 @@ const Products = () => {
             >
               <option value="all">Tất cả danh mục</option>
               {shopCategories.map(({ slug, name }) => (
-                <option key={slug} value={slug}>{name}</option>
+                <option key={slug} value={slug}>
+                  {name}
+                </option>
               ))}
             </select>
 
@@ -201,11 +301,12 @@ const Products = () => {
               onChange={(event) => {
                 setMaxPrice(event.target.value);
                 setCurrentPage(1);
-             }}
+              }}
             >
               <option value="all">Tất cả mức giá</option>
               <option value="300">Dưới 300.000đ</option>
               <option value="700">300.000đ - 700.000đ</option>
+              <option value="above700">Trên 700.000đ</option>
             </select>
 
             <select
@@ -224,20 +325,16 @@ const Products = () => {
         </div>
 
         {loadingResults && (
-          <div className="products-message">
-            Đang tải sản phẩm...
-          </div>
+          <div className="products-message">Đang tải sản phẩm...</div>
         )}
 
         {!loadingResults && error && (
-          <div className="products-message error-message">
-            {error}
-          </div>
+          <div className="products-message error-message">{error}</div>
         )}
 
         {!loadingResults && !error && filteredProducts.length === 0 && (
           <div className="products-message">
-            Không tìm thấy sản phẩm phù hợp.
+            Không tìm thấy sản phẩm phù hợp với "{searchInput}".
           </div>
         )}
 
@@ -273,9 +370,7 @@ const Products = () => {
                     <h3>{product.ten_sp}</h3>
 
                     <div className="product-prices">
-                      <strong>
-                        {formatPrice(getProductPrice(product))}
-                      </strong>
+                      <strong>{formatPrice(getProductPrice(product))}</strong>
 
                       {product.gia_khuyen_mai !== null &&
                         product.gia_khuyen_mai !== undefined && (
@@ -292,8 +387,8 @@ const Products = () => {
               <div className="pagination">
                 <button
                   type="button"
-                  disabled={currentPage === 1}
-                  onClick={() => setCurrentPage(currentPage - 1)}
+                  disabled={safeCurrentPage === 1}
+                  onClick={() => setCurrentPage(safeCurrentPage - 1)}
                 >
                   ‹
                 </button>
@@ -302,9 +397,7 @@ const Products = () => {
                   <button
                     type="button"
                     key={index + 1}
-                    className={
-                      currentPage === index + 1 ? "active" : ""
-                    }
+                    className={safeCurrentPage === index + 1 ? "active" : ""}
                     onClick={() => setCurrentPage(index + 1)}
                   >
                     {index + 1}
@@ -313,8 +406,8 @@ const Products = () => {
 
                 <button
                   type="button"
-                  disabled={currentPage === totalPages}
-                  onClick={() => setCurrentPage(currentPage + 1)}
+                  disabled={safeCurrentPage === totalPages}
+                  onClick={() => setCurrentPage(safeCurrentPage + 1)}
                 >
                   ›
                 </button>

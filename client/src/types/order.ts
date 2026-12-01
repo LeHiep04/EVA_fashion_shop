@@ -3,6 +3,7 @@ export type OrderStatus =
   | "PENDING"
   | "CONFIRMED"
   | "PACKING"
+  | "READY_TO_SHIP"
   | "SHIPPING"
   | "COMPLETED"
   | "CANCELLED";
@@ -64,6 +65,7 @@ export interface OrderStats {
   cho_xac_nhan: number;
   da_xac_nhan: number;
   dang_dong_goi: number;
+  cho_lay_hang?: number;
   dang_giao: number;
   hoan_thanh: number;
   da_huy: number;

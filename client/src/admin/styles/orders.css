@@ -251,6 +251,34 @@
   background: #f1eafd;
 }
 
+.order-status.ready-to-ship {
+  color: #c2410c;
+  background: #fff7ed;
+}
+
+.orders-next-step-button {
+  height: 42px;
+  padding: 0 16px;
+  border: 1px solid #c2410c;
+  border-radius: 7px;
+  background: #fff7ed;
+  color: #c2410c;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.2s ease;
+}
+
+.orders-next-step-button:hover:not(:disabled) {
+  background: #ea580c;
+  color: #ffffff;
+}
+
+.orders-next-step-button:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
 .order-status.shipping {
   color: #2875bd;
   background: #e8f2fc;

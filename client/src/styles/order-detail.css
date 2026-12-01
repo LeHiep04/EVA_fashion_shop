@@ -302,6 +302,30 @@
   margin: 20px 0 25px;
 }
 
+.ghn-timeline-6 {
+  grid-template-columns: repeat(6, 1fr);
+  gap: 8px;
+}
+
+.order-cancelled-banner {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  border-radius: 8px;
+  margin-bottom: 16px;
+}
+
+.ghn-status-summary {
+  display: grid;
+  gap: 4px;
+}
+
+.ghn-status-desc {
+  margin: 0;
+  font-size: 13px;
+  color: #6b7280;
+}
+
 .ghn-step {
   display: flex;
   flex-direction: column;
@@ -398,8 +422,9 @@
   border-radius: 6px;
 }
 
-@media (max-width: 650px) {
-  .ghn-timeline {
+@media (max-width: 760px) {
+  .ghn-timeline,
+  .ghn-timeline-6 {
     grid-template-columns: 1fr;
     gap: 15px;
   }

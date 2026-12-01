@@ -37,6 +37,7 @@ const emptyStats: OrderStats = {
   cho_xac_nhan: 0,
   da_xac_nhan: 0,
   dang_dong_goi: 0,
+  cho_lay_hang: 0,
   dang_giao: 0,
   hoan_thanh: 0,
   da_huy: 0,
@@ -45,15 +46,34 @@ const emptyStats: OrderStats = {
 const statusLabels: Record<OrderStatus, string> = {
   PENDING: "Chờ xác nhận",
   CONFIRMED: "Đã xác nhận",
-  PACKING: "Đang chuẩn bị",
-  SHIPPING: "Đang giao",
+  PACKING: "Đang đóng gói",
+  READY_TO_SHIP: "Chờ ĐVVC lấy hàng",
+  SHIPPING: "Đang giao hàng",
   COMPLETED: "Hoàn thành",
   CANCELLED: "Đã hủy",
 };
 
+const nextStatusMap: Partial<Record<OrderStatus, OrderStatus>> = {
+  PENDING: "CONFIRMED",
+  CONFIRMED: "PACKING",
+  PACKING: "READY_TO_SHIP",
+  READY_TO_SHIP: "SHIPPING",
+  SHIPPING: "COMPLETED",
+};
+
+const allowedNextStatuses: Record<OrderStatus, OrderStatus[]> = {
+  PENDING: ["PENDING", "CONFIRMED", "CANCELLED"],
+  CONFIRMED: ["CONFIRMED", "PACKING", "CANCELLED"],
+  PACKING: ["PACKING", "READY_TO_SHIP", "SHIPPING", "CANCELLED"],
+  READY_TO_SHIP: ["READY_TO_SHIP", "SHIPPING", "CANCELLED"],
+  SHIPPING: ["SHIPPING", "COMPLETED"],
+  COMPLETED: ["COMPLETED"],
+  CANCELLED: ["CANCELLED"],
+};
+
 const paymentLabels: Record<string, string> = {
-  COD: "Thanh toán khi nhận hàng",
-  BANKING: "Chuyển khoản",
+  COD: "Thanh toán khi nhận hàng (COD)",
+  BANKING: "Chuyển khoản VietQR (SePay)",
   MOMO: "Ví MoMo",
   VNPAY: "VNPay",
 };
@@ -142,10 +162,11 @@ function AdminOrders() {
     }
   };
 
-  const handleUpdateStatus = async () => {
+  const handleUpdateStatus = async (overrideStatus?: OrderStatus) => {
     if (!selectedOrder) return;
+    const targetStatus = overrideStatus ?? selectedStatus;
 
-    if (selectedOrder.trang_thai === selectedStatus) {
+    if (selectedOrder.trang_thai === targetStatus) {
       setMessage("Trạng thái đơn hàng chưa thay đổi.");
       return;
     }
@@ -155,16 +176,13 @@ function AdminOrders() {
       setError("");
       setMessage("");
 
-      await updateOrderStatus(
-        selectedOrder.ma_dh,
-        selectedStatus
+      await updateOrderStatus(selectedOrder.ma_dh, targetStatus);
+
+      setMessage(
+        `Đã chuyển đơn #DH${selectedOrder.ma_dh} sang "${statusLabels[targetStatus]}".`
       );
 
-      setMessage("Cập nhật trạng thái đơn hàng thành công.");
-
-      const updatedDetail = await getOrderById(
-        selectedOrder.ma_dh
-      );
+      const updatedDetail = await getOrderById(selectedOrder.ma_dh);
 
       setSelectedOrder(updatedDetail);
       setSelectedStatus(updatedDetail.trang_thai);
@@ -172,7 +190,11 @@ function AdminOrders() {
       await loadData();
     } catch (err) {
       console.error(err);
-      setError("Cập nhật trạng thái đơn hàng thất bại.");
+      setError(
+        err instanceof Error
+          ? err.message
+          : "Cập nhật trạng thái đơn hàng thất bại."
+      );
     } finally {
       setSaving(false);
     }
@@ -183,6 +205,7 @@ function AdminOrders() {
       PENDING: "pending",
       CONFIRMED: "confirmed",
       PACKING: "packing",
+      READY_TO_SHIP: "ready-to-ship",
       SHIPPING: "shipping",
       COMPLETED: "completed",
       CANCELLED: "cancelled",
@@ -294,8 +317,9 @@ function AdminOrders() {
           <option value="ALL">Tất cả trạng thái</option>
           <option value="PENDING">Chờ xác nhận</option>
           <option value="CONFIRMED">Đã xác nhận</option>
-          <option value="PACKING">Đang chuẩn bị</option>
-          <option value="SHIPPING">Đang giao</option>
+          <option value="PACKING">Đang đóng gói</option>
+          <option value="READY_TO_SHIP">Chờ ĐVVC lấy hàng</option>
+          <option value="SHIPPING">Đang giao hàng</option>
           <option value="COMPLETED">Hoàn thành</option>
           <option value="CANCELLED">Đã hủy</option>
         </select>
@@ -609,7 +633,10 @@ function AdminOrders() {
               )}
 
               <section className="orders-detail-section">
-                <h3>Cập nhật trạng thái đơn hàng</h3>
+                <h3>Cập nhật trạng thái vận chuyển & đơn hàng</h3>
+                <p style={{ fontSize: "13px", color: "#666", marginBottom: "10px" }}>
+                  Quy trình chuẩn: <strong>Chờ xác nhận → Đã xác nhận → Đang đóng gói → Chờ ĐVVC lấy hàng → Đang giao hàng → Hoàn thành</strong>
+                </p>
 
                 <div className="orders-status-update">
                   <select
@@ -620,18 +647,19 @@ function AdminOrders() {
                       )
                     }
                   >
-                    {Object.entries(statusLabels).map(
-                      ([value, label]) => (
+                    {(allowedNextStatuses[selectedOrder.trang_thai] || [selectedOrder.trang_thai]).map(
+                      (value) => (
                         <option key={value} value={value}>
-                          {label}
+                          {statusLabels[value]}
                         </option>
                       )
                     )}
                   </select>
 
                   <button
+                    type="button"
                     className="orders-update-button"
-                    onClick={handleUpdateStatus}
+                    onClick={() => handleUpdateStatus()}
                     disabled={
                       saving ||
                       selectedStatus === selectedOrder.trang_thai
@@ -640,6 +668,21 @@ function AdminOrders() {
                     <Save size={16} />
                     {saving ? "Đang lưu..." : "Cập nhật"}
                   </button>
+
+                  {nextStatusMap[selectedOrder.trang_thai] && (
+                    <button
+                      type="button"
+                      className="orders-next-step-button"
+                      onClick={() =>
+                        handleUpdateStatus(
+                          nextStatusMap[selectedOrder.trang_thai]
+                        )
+                      }
+                      disabled={saving}
+                    >
+                      Chuyển sang: {statusLabels[nextStatusMap[selectedOrder.trang_thai]!]}
+                    </button>
+                  )}
                 </div>
               </section>
             </div>

@@ -851,6 +851,17 @@ img {
   font-size: 12px;
 }
 
+.footer-link {
+  color: #c5c9d0;
+  text-decoration: none;
+  transition: color 0.2s ease;
+}
+
+.footer-link:hover {
+  color: #ffffff;
+  text-decoration: underline;
+}
+
 .footer-bottom {
   padding: 22px 0;
   border-top: 1px solid #424b5b;
@@ -1111,23 +1122,48 @@ img {
 }
 
 .product-search {
-  min-width: 220px;
-  padding: 12px 14px;
+  min-width: 280px;
+  padding: 10px 14px;
   display: flex;
   align-items: center;
   gap: 10px;
   border: 1px solid var(--eva-border);
+  background: #ffffff;
+  transition: border-color 0.2s ease;
+}
+
+.product-search:focus-within {
+  border-color: #202a3d;
 }
 
 .product-search svg {
   color: var(--eva-muted);
+  flex-shrink: 0;
 }
 
 .product-search input {
   width: 100%;
   border: 0;
   outline: 0;
-  font-size: 12px;
+  font-size: 13px;
+  background: transparent;
+}
+
+.product-search-clear {
+  border: 0;
+  background: transparent;
+  padding: 2px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--eva-muted);
+  cursor: pointer;
+  border-radius: 50%;
+}
+
+.product-search-clear:hover {
+  background: #f3f1ee;
+  color: #202a3d;
 }
 
 .product-filters {

@@ -23,12 +23,19 @@ const ProductDetail = () => {
   const [product, setProduct] = useState<Product | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
-  const [selectedSizeId, setSelectedSizeId] = useState<number | null>(null);
-  const [selectedColorId, setSelectedColorId] = useState<number | null>(null);
+  const [selection, setSelection] = useState<{
+    productId: number | null;
+    sizeId: number | null;
+    colorId: number | null;
+  }>({ productId: null, sizeId: null, colorId: null });
   const [message, setMessage] = useState("");
   const [tryOnOpen, setTryOnOpen] = useState(false);
 
   const productId = Number(id);
+  const selectedSizeId =
+    selection.productId === productId ? selection.sizeId : null;
+  const selectedColorId =
+    selection.productId === productId ? selection.colorId : null;
 
   const isValidId =
     id !== undefined &&
@@ -152,15 +159,23 @@ const ProductDetail = () => {
       (variant) => variant.so_luong_ton > 0
     );
 
-    const nextVariant = currentColorVariant ?? firstAvailable;
+    const nextVariant = currentColorVariant ?? firstAvailable ?? variantsOfSize[0];
 
-    setSelectedSizeId(sizeId);
-    setSelectedColorId(nextVariant?.ma_mau ?? null);
+    setSelection({
+      productId,
+      sizeId,
+      colorId: nextVariant?.ma_mau ?? null,
+    });
     setMessage("");
   };
 
   const handleSelectColor = (colorId: number) => {
-    setSelectedColorId(colorId);
+    const targetSizeId = selectedSizeId ?? currentSizeId;
+    setSelection({
+      productId,
+      sizeId: targetSizeId,
+      colorId,
+    });
     setMessage("");
   };
 

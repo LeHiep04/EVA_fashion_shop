@@ -12,9 +12,17 @@ const statusLabels: Record<string, string> = {
   PENDING: "Chờ xác nhận",
   CONFIRMED: "Đã xác nhận",
   PACKING: "Đang đóng gói",
+  READY_TO_SHIP: "Chờ ĐVVC lấy hàng",
   SHIPPING: "Đang giao hàng",
   COMPLETED: "Đã hoàn thành",
   CANCELLED: "Đã hủy",
+};
+
+const paymentLabels: Record<string, string> = {
+  COD: "Thanh toán khi nhận hàng",
+  BANKING: "Chuyển khoản VietQR (SePay)",
+  MOMO: "Ví MoMo",
+  VNPAY: "VNPay",
 };
 
 function MyOrders() {
@@ -140,9 +148,9 @@ function MyOrders() {
                   <div>
                     <span>Thanh toán</span>
                     <strong>
-                      {order.phuong_thuc === "COD"
-                        ? "Thanh toán khi nhận hàng"
-                        : order.phuong_thuc || "Chưa xác định"}
+                      {(order.phuong_thuc && paymentLabels[order.phuong_thuc]) ||
+                        order.phuong_thuc ||
+                        "Chưa xác định"}
                     </strong>
                   </div>
                 </div>

@@ -7,6 +7,7 @@ import Products from "./pages/Products";
 import ProductDetail from "./pages/ProductDetail";
 import Cart from "./pages/Cart";
 import About from "./pages/About";
+import SupportPage from "./pages/SupportPage";
 import ProtectedRoute from "./components/auth/ProtectedRoute";
 import { AuthProvider } from "./contexts/AuthProvider";
 import Login from "./pages/Login";
@@ -49,6 +50,26 @@ function App() {
                 <Route path="/cart" element={<Cart />} />
                 <Route path="/styles" element={<Navigate to="/#phong-cach" replace />} />
                 <Route path="/about" element={<About />} />
+                <Route
+                  path="/huong-dan-mua-hang"
+                  element={<SupportPage type="shopping-guide" />}
+                />
+                <Route
+                  path="/chinh-sach-doi-tra"
+                  element={<SupportPage type="return-policy" />}
+                />
+                <Route
+                  path="/chinh-sach-van-chuyen"
+                  element={<SupportPage type="shipping-policy" />}
+                />
+                <Route
+                  path="/lien-he"
+                  element={<SupportPage type="contact" />}
+                />
+                <Route
+                  path="/dieu-khoan-su-dung"
+                  element={<SupportPage type="terms" />}
+                />
               </Route>
 
               {/* Khu vực quản trị */}

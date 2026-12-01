@@ -6,10 +6,37 @@ const ORDER_STATUSES = [
   "PENDING",
   "CONFIRMED",
   "PACKING",
+  "READY_TO_SHIP",
   "SHIPPING",
   "COMPLETED",
   "CANCELLED",
 ];
+
+let orderStatusSchemaReady = false;
+async function ensureOrderStatusSchema() {
+  if (orderStatusSchemaReady) return;
+  try {
+    const [cols] = await db.query(
+      `SELECT COLUMN_TYPE
+       FROM INFORMATION_SCHEMA.COLUMNS
+       WHERE TABLE_SCHEMA = DATABASE()
+         AND TABLE_NAME = 'don_hang'
+         AND COLUMN_NAME = 'trang_thai'`
+    );
+    const colType = String(cols[0]?.COLUMN_TYPE || "");
+    if (!colType.includes("READY_TO_SHIP")) {
+      await db.query(
+        `ALTER TABLE don_hang
+         MODIFY COLUMN trang_thai
+         ENUM('PENDING','CONFIRMED','PACKING','READY_TO_SHIP','SHIPPING','COMPLETED','CANCELLED')
+         NOT NULL DEFAULT 'PENDING'`
+      );
+    }
+    orderStatusSchemaReady = true;
+  } catch (err) {
+    console.warn("Không thể tự động cập nhật ENUM trang_thai:", err.message);
+  }
+}
 
 // Lấy danh sách đơn hàng
 export const getOrders = async (req, res, next) => {
@@ -185,12 +212,14 @@ export const getOrderById = async (req, res, next) => {
 // Thống kê đơn hàng
 export const getOrderStats = async (req, res, next) => {
   try {
+    await ensureOrderStatusSchema();
     const [rows] = await db.query(`
       SELECT
         COUNT(*) AS tong_don,
         COALESCE(SUM(CASE WHEN trang_thai = 'PENDING' THEN 1 ELSE 0 END), 0) AS cho_xac_nhan,
         COALESCE(SUM(CASE WHEN trang_thai = 'CONFIRMED' THEN 1 ELSE 0 END), 0) AS da_xac_nhan,
         COALESCE(SUM(CASE WHEN trang_thai = 'PACKING' THEN 1 ELSE 0 END), 0) AS dang_dong_goi,
+        COALESCE(SUM(CASE WHEN trang_thai = 'READY_TO_SHIP' THEN 1 ELSE 0 END), 0) AS cho_lay_hang,
         COALESCE(SUM(CASE WHEN trang_thai = 'SHIPPING' THEN 1 ELSE 0 END), 0) AS dang_giao,
         COALESCE(SUM(CASE WHEN trang_thai = 'COMPLETED' THEN 1 ELSE 0 END), 0) AS hoan_thanh,
         COALESCE(SUM(CASE WHEN trang_thai = 'CANCELLED' THEN 1 ELSE 0 END), 0) AS da_huy
@@ -209,6 +238,7 @@ export const getOrderStats = async (req, res, next) => {
 // Cập nhật trạng thái đơn hàng
 export const updateOrderStatus = async (req, res, next) => {
   try {
+    await ensureOrderStatusSchema();
     const id = Number(req.params.id);
     const { trang_thai } = req.body;
 
@@ -250,7 +280,8 @@ export const updateOrderStatus = async (req, res, next) => {
     const allowedTransitions = {
       PENDING: ["CONFIRMED", "CANCELLED"],
       CONFIRMED: ["PACKING", "CANCELLED"],
-      PACKING: ["SHIPPING", "CANCELLED"],
+      PACKING: ["READY_TO_SHIP", "SHIPPING", "CANCELLED"],
+      READY_TO_SHIP: ["SHIPPING", "CANCELLED"],
       SHIPPING: ["COMPLETED"],
       COMPLETED: [],
       CANCELLED: [],
@@ -278,17 +309,21 @@ export const updateOrderStatus = async (req, res, next) => {
     }
 
     // Tự động tạo mã vận đơn GHN nếu đơn hàng chưa có
-    if (["CONFIRMED", "PACKING", "SHIPPING"].includes(trang_thai)) {
+    if (["CONFIRMED", "PACKING", "READY_TO_SHIP", "SHIPPING"].includes(trang_thai)) {
       try {
         const [existing] = await db.query(
-          `SELECT dh.ma_dh, dh.ma_van_don, dh.tong_tien, dc.*
+          `SELECT dh.ma_dh, dh.ma_van_don, dh.tong_tien, tt.phuong_thuc, tt.trang_thai AS trang_thai_thanh_toan, dc.*
            FROM don_hang dh
            LEFT JOIN dia_chi dc ON dh.ma_dia_chi = dc.ma_dia_chi
+           LEFT JOIN thanh_toan tt ON dh.ma_dh = tt.ma_dh
            WHERE dh.ma_dh = ?`,
           [id]
         );
 
         if (existing.length > 0 && !existing[0].ma_van_don && existing[0].nguoi_nhan) {
+          const isPrepaid =
+            existing[0].phuong_thuc === "BANKING" ||
+            existing[0].trang_thai_thanh_toan === "PAID";
           const ghnOrder = await ghnService.createShippingOrder({
             orderId: id,
             toName: existing[0].nguoi_nhan,
@@ -297,7 +332,7 @@ export const updateOrderStatus = async (req, res, next) => {
             tinh_thanh: existing[0].tinh_thanh,
             quan_huyen: existing[0].quan_huyen,
             phuong_xa: existing[0].phuong_xa,
-            codAmount: existing[0].tong_tien,
+            codAmount: isPrepaid ? 0 : existing[0].tong_tien,
           });
 
           if (ghnOrder?.order_code) {

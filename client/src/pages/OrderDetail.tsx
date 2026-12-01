@@ -1,7 +1,15 @@
-
 import { useEffect, useState } from "react";
 import { Link, useParams } from "react-router-dom";
-import { ArrowLeft, MapPin, Package, CreditCard, Truck, CheckCircle2, Clock } from "lucide-react";
+import {
+  ArrowLeft,
+  MapPin,
+  Package,
+  CreditCard,
+  Truck,
+  CheckCircle2,
+  Clock,
+  XCircle,
+} from "lucide-react";
 
 import {
   getMyOrderById,
@@ -16,25 +24,45 @@ const statusLabels: Record<string, string> = {
   PENDING: "Chờ xác nhận",
   CONFIRMED: "Đã xác nhận",
   PACKING: "Đang đóng gói",
+  READY_TO_SHIP: "Chờ ĐVVC lấy hàng",
   SHIPPING: "Đang giao hàng",
-  COMPLETED: "Đã hoàn thành",
+  COMPLETED: "Hoàn thành",
   CANCELLED: "Đã hủy",
 };
 
-const statusSteps = [
-  { key: "PENDING", label: "Chờ xác nhận" },
-  { key: "CONFIRMED", label: "Đã xác nhận" },
-  { key: "PACKING", label: "Đang đóng gói" },
-  { key: "SHIPPING", label: "Đang giao hàng" },
-  { key: "COMPLETED", label: "Hoàn thành" },
+const statusDescriptions: Record<string, string> = {
+  PENDING: "Đơn hàng đã được tạo và đang chờ cửa hàng xác nhận.",
+  CONFIRMED: "Cửa hàng đã xác nhận đơn hàng và chuẩn bị chuyển sang kho đóng gói.",
+  PACKING: "Nhân viên kho đang kiểm tra sản phẩm và đóng gói cẩn thận.",
+  READY_TO_SHIP:
+    "Đơn hàng đã đóng gói hoàn tất, đang chờ đơn vị vận chuyển (GHN) đến lấy hàng.",
+  SHIPPING: "Đơn vị vận chuyển đã lấy hàng và đang trên đường giao đến bạn.",
+  COMPLETED: "Đơn hàng đã được giao thành công. Cảm ơn bạn đã mua sắm tại EVA!",
+  CANCELLED: "Đơn hàng đã bị hủy.",
+};
+
+const trackingSteps = [
+  { key: "PENDING", step: 1, label: "Chờ xác nhận" },
+  { key: "CONFIRMED", step: 2, label: "Đã xác nhận" },
+  { key: "PACKING", step: 3, label: "Đang đóng gói" },
+  { key: "READY_TO_SHIP", step: 4, label: "Chờ ĐVVC lấy hàng" },
+  { key: "SHIPPING", step: 5, label: "Đang giao hàng" },
+  { key: "COMPLETED", step: 6, label: "Hoàn thành" },
 ];
 
-const ghnSteps = [
-  { step: 1, label: "Chờ lấy hàng" },
-  { step: 2, label: "Đã lấy hàng" },
-  { step: 3, label: "Đang giao" },
-  { step: 4, label: "Giao thành công" },
-];
+const paymentMethodLabels: Record<string, string> = {
+  COD: "Thanh toán khi nhận hàng (COD)",
+  BANKING: "Chuyển khoản VietQR (SePay)",
+  MOMO: "Ví MoMo",
+  VNPAY: "VNPay",
+};
+
+const paymentStatusLabels: Record<string, string> = {
+  PENDING: "Chờ thanh toán",
+  PAID: "Đã thanh toán",
+  FAILED: "Thanh toán thất bại",
+  REFUNDED: "Đã hoàn tiền",
+};
 
 function OrderDetail() {
   const { id } = useParams<{ id: string }>();
@@ -69,14 +97,14 @@ function OrderDetail() {
     };
 
     if (!id || !Number.isSafeInteger(Number(id)) || Number(id) <= 0) {
-    void Promise.resolve().then(() => {
+      void Promise.resolve().then(() => {
         if (!cancelled) {
-        setError("Mã đơn hàng không hợp lệ.");
-        setLoading(false);
+          setError("Mã đơn hàng không hợp lệ.");
+          setLoading(false);
         }
-    });
+      });
     } else {
-    void fetchOrder();
+      void fetchOrder();
     }
 
     return () => {
@@ -106,9 +134,11 @@ function OrderDetail() {
     );
   }
 
-  const currentStep = statusSteps.findIndex(
+  const currentStepIndex = trackingSteps.findIndex(
     (step) => step.key === order.trang_thai
   );
+  const currentStepNum = currentStepIndex >= 0 ? currentStepIndex + 1 : 0;
+  const expectedDate = order.ghn_tracking?.leadtime || order.ngay_giao_du_kien;
 
   return (
     <main className="order-detail-page">
@@ -128,18 +158,23 @@ function OrderDetail() {
           </Link>
 
           <span>CHI TIẾT ĐƠN HÀNG</span>
-          <h1>Đơn hàng #{order.ma_dh}<span>.</span></h1>
+          <h1>
+            Đơn hàng #{order.ma_dh}
+            <span>.</span>
+          </h1>
           <p>Đặt hàng lúc {formatDate(order.ngay_dat)}</p>
         </header>
 
-        {/* Thanh tiến trình vận chuyển GHN */}
+        {/* Thanh tiến trình theo dõi vận chuyển đồng bộ theo Admin */}
         <section className="order-detail-card ghn-tracking-card">
           <div className="ghn-tracking-header">
             <div className="ghn-header-left">
               <Truck size={22} className="ghn-truck-icon" />
               <div>
-                <h2>Theo dõi vận chuyển Giao Hàng Nhanh (GHN)</h2>
-                <span className="ghn-env-tag">Dev Sandbox (dev-online-gateway.ghn.vn)</span>
+                <h2>Theo dõi vận chuyển & Trạng thái đơn hàng</h2>
+                <span className="ghn-env-tag">
+                  Đơn vị vận chuyển: Giao Hàng Nhanh (GHN)
+                </span>
               </div>
             </div>
 
@@ -151,49 +186,60 @@ function OrderDetail() {
             )}
           </div>
 
-          <div className="ghn-timeline">
-            {ghnSteps.map((step) => {
-              const currentGhnStep = order.ghn_tracking?.current_step || 1;
-              const isPassed = step.step <= currentGhnStep;
-              const isCurrent = step.step === currentGhnStep;
+          {order.trang_thai === "CANCELLED" ? (
+            <div className="order-cancelled order-cancelled-banner">
+              <XCircle size={18} />
+              <span>Đơn hàng này đã bị hủy.</span>
+            </div>
+          ) : (
+            <div className="ghn-timeline ghn-timeline-6">
+              {trackingSteps.map((item) => {
+                const isPassed = item.step <= currentStepNum;
+                const isCurrent = item.step === currentStepNum;
 
-              return (
-                <div
-                  className={`ghn-step ${isPassed ? "completed" : ""} ${
-                    isCurrent ? "current" : ""
-                  }`}
-                  key={step.step}
-                >
-                  <div className="ghn-step-icon-wrap">
-                    {isPassed ? (
-                      <CheckCircle2 size={18} />
-                    ) : (
-                      <span className="ghn-step-num">{step.step}</span>
-                    )}
+                return (
+                  <div
+                    className={`ghn-step ${isPassed ? "completed" : ""} ${
+                      isCurrent ? "current" : ""
+                    }`}
+                    key={item.key}
+                  >
+                    <div className="ghn-step-icon-wrap">
+                      {isPassed ? (
+                        <CheckCircle2 size={17} />
+                      ) : (
+                        <span className="ghn-step-num">{item.step}</span>
+                      )}
+                    </div>
+                    <span className="ghn-step-label">{item.label}</span>
                   </div>
-                  <span className="ghn-step-label">{step.label}</span>
-                </div>
-              );
-            })}
-          </div>
+                );
+              })}
+            </div>
+          )}
 
           <div className="ghn-tracking-footer">
-            <div>
-              <span>Trạng thái GHN:</span>{" "}
-              <strong className="ghn-status-text">
-                {order.ghn_tracking?.status_name || (order.ma_van_don ? "Chờ lấy hàng" : "Đang tạo vận đơn...")}
-              </strong>
+            <div className="ghn-status-summary">
+              <div>
+                <span>Trạng thái hiện tại:</span>{" "}
+                <strong className="ghn-status-text">
+                  {statusLabels[order.trang_thai] || order.trang_thai}
+                </strong>
+              </div>
+              {statusDescriptions[order.trang_thai] && (
+                <p className="ghn-status-desc">
+                  {statusDescriptions[order.trang_thai]}
+                </p>
+              )}
             </div>
 
-            {(order.ghn_tracking?.leadtime || order.ngay_giao_du_kien) && (
+            {expectedDate && order.trang_thai !== "CANCELLED" && (
               <div className="ghn-leadtime">
                 <Clock size={15} />
                 <span>
                   Dự kiến giao:{" "}
                   <strong>
-                    {new Date(
-                      order.ghn_tracking?.leadtime || order.ngay_giao_du_kien!
-                    ).toLocaleDateString("vi-VN", {
+                    {new Date(expectedDate).toLocaleDateString("vi-VN", {
                       weekday: "long",
                       day: "2-digit",
                       month: "2-digit",
@@ -204,40 +250,6 @@ function OrderDetail() {
               </div>
             )}
           </div>
-        </section>
-
-        <section className="order-detail-card">
-          <div className="order-detail-card-heading">
-            <Package size={20} />
-            <h2>Trạng thái đơn hàng tại cửa hàng</h2>
-          </div>
-
-          {order.trang_thai === "CANCELLED" ? (
-            <div className="order-cancelled">
-              Đơn hàng đã bị hủy.
-            </div>
-          ) : (
-            <div className="order-timeline">
-              {statusSteps.map((step, index) => (
-                <div
-                  className={`order-timeline-step ${
-                    index <= currentStep ? "active" : ""
-                  }`}
-                  key={step.key}
-                >
-                  <span className="order-timeline-dot" />
-                  <span>{step.label}</span>
-                </div>
-              ))}
-            </div>
-          )}
-
-          <p className="order-current-status">
-            Trạng thái hiện tại:{" "}
-            <strong>
-              {statusLabels[order.trang_thai] || order.trang_thai}
-            </strong>
-          </p>
         </section>
 
         <div className="order-detail-grid">
@@ -293,16 +305,20 @@ function OrderDetail() {
               <div className="order-payment-row">
                 <span>Phương thức</span>
                 <strong>
-                  {order.phuong_thuc === "COD"
-                    ? "Thanh toán khi nhận hàng"
-                    : order.phuong_thuc || "Chưa xác định"}
+                  {(order.phuong_thuc &&
+                    paymentMethodLabels[order.phuong_thuc]) ||
+                    order.phuong_thuc ||
+                    "Chưa xác định"}
                 </strong>
               </div>
 
               <div className="order-payment-row">
                 <span>Trạng thái</span>
                 <strong>
-                  {order.trang_thai_thanh_toan || "Chưa xác định"}
+                  {(order.trang_thai_thanh_toan &&
+                    paymentStatusLabels[order.trang_thai_thanh_toan]) ||
+                    order.trang_thai_thanh_toan ||
+                    "Chưa xác định"}
                 </strong>
               </div>
 

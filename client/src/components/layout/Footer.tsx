@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { Link } from "react-router-dom";
 import { useStoreSettings } from "../../contexts/store-settings-context";
 
 const Footer = () => {
@@ -37,16 +38,40 @@ const Footer = () => {
 
         <div>
           <h3>Hỗ trợ khách hàng</h3>
-          <p>Hướng dẫn mua hàng</p>
-          <p>Chính sách đổi trả</p>
-          <p>Chính sách vận chuyển</p>
+          <p>
+            <Link to="/huong-dan-mua-hang" className="footer-link">
+              Hướng dẫn mua hàng
+            </Link>
+          </p>
+          <p>
+            <Link to="/chinh-sach-doi-tra" className="footer-link">
+              Chính sách đổi trả
+            </Link>
+          </p>
+          <p>
+            <Link to="/chinh-sach-van-chuyen" className="footer-link">
+              Chính sách vận chuyển
+            </Link>
+          </p>
         </div>
 
         <div>
           <h3>Về {brandName}</h3>
-          <p>Giới thiệu</p>
-          <p>Liên hệ</p>
-          <p>Điều khoản sử dụng</p>
+          <p>
+            <Link to="/about" className="footer-link">
+              Giới thiệu
+            </Link>
+          </p>
+          <p>
+            <Link to="/lien-he" className="footer-link">
+              Liên hệ
+            </Link>
+          </p>
+          <p>
+            <Link to="/dieu-khoan-su-dung" className="footer-link">
+              Điều khoản sử dụng
+            </Link>
+          </p>
         </div>
 
         <div>

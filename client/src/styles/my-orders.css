@@ -119,6 +119,11 @@
   color: #4775a5;
 }
 
+.status-ready_to_ship {
+  background: #fff7ed;
+  color: #c2410c;
+}
+
 .my-order-info {
   display: grid;
   grid-template-columns: repeat(3, 1fr);
