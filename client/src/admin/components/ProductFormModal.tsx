@@ -14,13 +14,16 @@ import {
   updateProduct,
   getProductOptions,
   getAdminProductById,
+  quickCreateOption,
 } from "../../services/productService";
 
 import type {
   ProductOptions,
   AdminProductImage,
   AdminProductSizeGuide,
+  QuickOptionType,
 } from "../../services/productService";
+
 import VariantMatrixSection from "./product-form/VariantMatrixSection";
 import "../styles/product-form.css";
 
@@ -68,6 +71,7 @@ function ProductFormModal({
   const [options, setOptions] = useState<ProductOptions | null>(null);
   const [loadingOptions, setLoadingOptions] = useState(true);
   const [submitting, setSubmitting] = useState(false);
+  const [creatingOption, setCreatingOption] = useState(false);
   const [error, setError] = useState("");
 
   const [tenSp, setTenSp] = useState("");
@@ -352,6 +356,66 @@ function ProductFormModal({
       { ...initialVariant },
     ]);
   };
+  
+  const handleQuickAdd = async (type: QuickOptionType) => {
+    if (creatingOption || submitting) return;
+
+    const typeNames = {
+      category: "danh mục",
+      brand: "thương hiệu",
+      material: "chất liệu",
+      style: "phong cách",
+    };
+
+    const name = window.prompt(
+      `Nhập tên ${typeNames[type]} mới:`
+    );
+
+    if (!name?.trim()) return;
+
+    try {
+      setCreatingOption(true);
+      setError("");
+
+      const result = await quickCreateOption(type, name.trim());
+
+      const updatedOptions = await getProductOptions();
+
+      setOptions(updatedOptions);
+
+      if (type === "category" && result.ma_dm) {
+        setMaDm(String(result.ma_dm));
+      }
+
+      if (type === "brand" && result.ma_thuong_hieu) {
+        setMaThuongHieu(String(result.ma_thuong_hieu));
+      }
+
+      if (type === "material" && result.ma_chat_lieu) {
+        setMaChatLieu(String(result.ma_chat_lieu));
+      }
+
+      if (type === "style" && result.ma_phong_cach) {
+        setMaPhongCach(String(result.ma_phong_cach));
+      }
+    } catch (err: unknown) {
+      if (axios.isAxiosError(err)) {
+        setError(
+          err.response?.data?.message ||
+          "Không thể tạo mới thuộc tính."
+        );
+      } else {
+        setError(
+          err instanceof Error
+            ? err.message
+            : "Không thể tạo mới thuộc tính."
+        );
+      }
+    } finally {
+      setCreatingOption(false);
+    }
+  };
+
   const handleGenerateVariants = () => {
     if (!options) return;
 
@@ -763,18 +827,30 @@ function ProductFormModal({
 
                 <label className="product-form-field">
                   <span>Danh mục *</span>
+
                   <select
                     value={maDm}
                     onChange={(event) => setMaDm(event.target.value)}
                     required
                   >
                     <option value="">Chọn danh mục</option>
+
                     {options.categories.map((item) => (
                       <option key={item.ma_dm} value={item.ma_dm}>
                         {item.ten_dm}
                       </option>
                     ))}
                   </select>
+
+                  <button
+                    type="button"
+                    className="product-add-new-btn"
+                    disabled={creatingOption || submitting}
+                    onClick={() => void handleQuickAdd("category")}
+                  >
+                    <Plus size={14} />
+                    Thêm danh mục mới
+                  </button>
                 </label>
 
                 <label className="product-form-field">
@@ -795,7 +871,17 @@ function ProductFormModal({
                       </option>
                     ))}
                   </select>
+                  <button
+                    type="button"
+                    className="product-add-new-btn"
+                    disabled={creatingOption || submitting}
+                    onClick={() => void handleQuickAdd("brand")}
+                  >
+                    <Plus size={14} />
+                    Thêm thương hiệu mới
+                  </button>
                 </label>
+                
 
                 <label className="product-form-field">
                   <span>Chất liệu</span>
@@ -815,7 +901,17 @@ function ProductFormModal({
                       </option>
                     ))}
                   </select>
+                  <button
+                    type="button"
+                    className="product-add-new-btn"
+                    disabled={creatingOption || submitting}
+                    onClick={() => void handleQuickAdd("material")}
+                  >
+                    <Plus size={14} />
+                    Thêm chất liệu mới
+                  </button>
                 </label>
+                
 
                 <label className="product-form-field">
                   <span>Phong cách</span>
@@ -835,7 +931,18 @@ function ProductFormModal({
                       </option>
                     ))}
                   </select>
+                  <button
+                    type="button"
+                    className="product-add-new-btn"
+                    disabled={creatingOption || submitting}
+                    onClick={() => void handleQuickAdd("style")}
+                  >
+                    <Plus size={14} />
+                    Thêm phong cách mới
+                  </button>
                 </label>
+
+                
 
                 <label className="product-form-field full">
                   <span>Mô tả sản phẩm</span>
@@ -1365,7 +1472,7 @@ function ProductFormModal({
             <button
               type="submit"
               className="product-submit-button"
-              disabled={submitting}
+              disabled={submitting || creatingOption}
             >
               {submitting ? (
                 <>

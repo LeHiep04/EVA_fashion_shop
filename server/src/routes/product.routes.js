@@ -11,6 +11,7 @@ import {
   hideProduct,
   getAdminProducts,
   restoreProduct,
+  quickCreateOption,
 } from "../controllers/product.controller.js";
 
 import upload from "../middlewares/upload.middleware.js";
@@ -42,11 +43,10 @@ router.get(
 );
 
 router.post(
-  "/",
+  "/quick-option",
   authenticateToken,
   authorizeRoles("ADMIN"),
-  upload.array("images", 10),
-  createProduct
+  quickCreateOption
 );
 
 router.put(

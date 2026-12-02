@@ -1448,3 +1448,106 @@ export const getAdminProducts = async (req, res, next) => {
     next(error);
   }
 };
+export const quickCreateOption = async (req, res, next) => {
+  try {
+    const { type, name } = req.body || {};
+
+    const cleanName = typeof name === "string" ? name.trim() : "";
+
+    if (!cleanName) {
+      return res.status(400).json({
+        success: false,
+        message: "Vui lòng nhập tên cần tạo.",
+      });
+    }
+
+    let resultId;
+    let fieldId;
+    let fieldName;
+
+    switch (type) {
+      case "category": {
+        const [result] = await db.query(
+          `INSERT INTO danh_muc (ten_dm, trang_thai)
+           VALUES (?, 1)`,
+          [cleanName]
+        );
+
+        resultId = result.insertId;
+        fieldId = "ma_dm";
+        fieldName = "ten_dm";
+        break;
+      }
+
+      case "brand": {
+        const [result] = await db.query(
+          `INSERT INTO thuong_hieu (ten_thuong_hieu, trang_thai)
+           VALUES (?, 1)`,
+          [cleanName]
+        );
+
+        resultId = result.insertId;
+        fieldId = "ma_thuong_hieu";
+        fieldName = "ten_thuong_hieu";
+        break;
+      }
+
+      case "material": {
+        const [result] = await db.query(
+          `INSERT INTO chat_lieu (ten_chat_lieu)
+           VALUES (?)`,
+          [cleanName]
+        );
+
+        resultId = result.insertId;
+        fieldId = "ma_chat_lieu";
+        fieldName = "ten_chat_lieu";
+        break;
+      }
+
+      case "style": {
+        const [result] = await db.query(
+          `INSERT INTO phong_cach (ten_phong_cach)
+           VALUES (?)`,
+          [cleanName]
+        );
+
+        resultId = result.insertId;
+        fieldId = "ma_phong_cach";
+        fieldName = "ten_phong_cach";
+        break;
+      }
+
+      default:
+        return res.status(400).json({
+          success: false,
+          message: "Loại thuộc tính không hợp lệ.",
+        });
+    }
+
+    return res.status(201).json({
+      success: true,
+      message: "Tạo mới thuộc tính thành công.",
+      data: {
+        [fieldId]: resultId,
+        [fieldName]: cleanName,
+      },
+    });
+  } catch (error) {
+    if (error.code === "ER_DUP_ENTRY") {
+      return res.status(409).json({
+        success: false,
+        message: "Tên này đã tồn tại trong hệ thống.",
+      });
+    }
+
+    if (error.code === "ER_DATA_TOO_LONG") {
+      return res.status(400).json({
+        success: false,
+        message: "Tên thuộc tính quá dài.",
+      });
+    }
+
+    next(error);
+  }
+};

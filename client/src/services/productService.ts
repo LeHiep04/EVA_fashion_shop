@@ -230,3 +230,44 @@ export async function restoreProduct(id: number) {
 
   return response.data;
 }
+export type QuickOptionType =
+  | "category"
+  | "brand"
+  | "material"
+  | "style";
+
+export interface QuickOptionResult {
+  ma_dm?: number;
+  ten_dm?: string;
+
+  ma_thuong_hieu?: number;
+  ten_thuong_hieu?: string;
+
+  ma_chat_lieu?: number;
+  ten_chat_lieu?: string;
+
+  ma_phong_cach?: number;
+  ten_phong_cach?: string;
+}
+
+export async function quickCreateOption(
+  type: QuickOptionType,
+  name: string
+): Promise<QuickOptionResult> {
+  const response = await api.post<{
+    success: boolean;
+    message?: string;
+    data: QuickOptionResult;
+  }>("/products/quick-option", {
+    type,
+    name,
+  });
+
+  if (!response.data.success) {
+    throw new Error(
+      response.data.message || "Không thể tạo mới thuộc tính."
+    );
+  }
+
+  return response.data.data;
+}
