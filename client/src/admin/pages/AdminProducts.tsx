@@ -7,15 +7,13 @@ import {
   Trash2,
   RefreshCw,
   Package,
-  RotateCcw,
 } from "lucide-react";
 
 import {
   getAdminProducts,
   formatPrice,
   getProductImage,
-  hideProduct,
-  restoreProduct,
+  deleteProduct,
 } from "../../services/productService";
 
 import ProductFormModal from "../components/ProductFormModal";
@@ -94,51 +92,27 @@ function AdminProducts() {
 
   const handleDelete = async (product: Product) => {
     const confirmed = window.confirm(
-      `Bạn có chắc muốn ẩn sản phẩm "${product.ten_sp}" không?`
+      `Bạn có chắc muốn xóa vĩnh viễn sản phẩm "${product.ten_sp}" không?`
     );
 
     if (!confirmed) return;
 
     try {
-      await hideProduct(product.ma_sp);
+      const result = await deleteProduct(product.ma_sp);
 
-      alert("Đã ẩn sản phẩm thành công.");
+      alert(result?.message || "Đã xóa sản phẩm thành công.");
 
       await reloadProducts();
     } catch (err) {
-      console.error("Hide product error:", err);
+      console.error("Delete product error:", err);
 
       alert(
         err instanceof Error
           ? err.message
-          : "Không thể ẩn sản phẩm. Vui lòng thử lại."
+          : "Không thể xóa sản phẩm. Vui lòng thử lại."
       );
     }
   };
-
-  const handleRestore = async (product: Product) => {
-  const confirmed = window.confirm(
-    `Bạn có chắc muốn khôi phục sản phẩm "${product.ten_sp}" không?`
-  );
-
-  if (!confirmed) return;
-
-  try {
-    await restoreProduct(product.ma_sp);
-
-    alert("Khôi phục sản phẩm thành công.");
-
-    await reloadProducts();
-  } catch (err) {
-    console.error("Restore product error:", err);
-
-    alert(
-      err instanceof Error
-        ? err.message
-        : "Không thể khôi phục sản phẩm. Vui lòng thử lại."
-    );
-  }
-};
   // Lọc sản phẩm theo từ khóa và trạng thái
   const filteredProducts = useMemo(() => {
     return products.filter((product) => {
@@ -209,7 +183,6 @@ function AdminProducts() {
           <option value="NEW">Mới</option>
           <option value="ON_SALE">Đang kinh doanh</option>
           <option value="OUT_OF_STOCK">Hết hàng</option>
-          <option value="HIDDEN">Đã ẩn</option>
         </select>
 
         <button
@@ -320,28 +293,16 @@ function AdminProducts() {
                         <Pencil size={16} />
                       </button>
 
-                      {/* Sản phẩm đã ẩn: hiện nút khôi phục */}
-                      {product.trang_thai === "HIDDEN" ? (
-                        <button
-                          type="button"
-                          aria-label="Khôi phục sản phẩm"
-                          title="Khôi phục sản phẩm"
-                          onClick={() => void handleRestore(product)}
-                        >
-                          <RotateCcw size={16} />
-                        </button>
-                      ) : (
-                        /* Sản phẩm chưa ẩn: hiện nút ẩn */
-                        <button
-                          type="button"
-                          aria-label="Ẩn sản phẩm"
-                          title="Ẩn sản phẩm"
-                          className="delete"
-                          onClick={() => void handleDelete(product)}
-                        >
-                          <Trash2 size={16} />
-                        </button>
-                      )}
+                      {/* Nút xóa sản phẩm */}
+                      <button
+                        type="button"
+                        aria-label="Xóa sản phẩm"
+                        title="Xóa sản phẩm"
+                        className="delete"
+                        onClick={() => void handleDelete(product)}
+                      >
+                        <Trash2 size={16} />
+                      </button>
                     </div>
                   </td>
                 </tr>

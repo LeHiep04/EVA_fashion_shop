@@ -1,4 +1,4 @@
-import { Plus, Trash2 } from "lucide-react";
+import { Plus, Sparkles, Trash2 } from "lucide-react";
 import type {
   AdminProductSizeGuide,
   ProductOptions,
@@ -8,6 +8,7 @@ interface SizeGuideSectionProps {
   options: ProductOptions;
   sizeGuides: AdminProductSizeGuide[];
   onAddSizeGuide: () => void;
+  onAutoFillSizeGuides: () => void;
   onUpdateSizeGuide: (
     index: number,
     field: keyof AdminProductSizeGuide,
@@ -20,6 +21,7 @@ export default function SizeGuideSection({
   options,
   sizeGuides,
   onAddSizeGuide,
+  onAutoFillSizeGuides,
   onUpdateSizeGuide,
   onRemoveSizeGuide,
 }: SizeGuideSectionProps) {
@@ -34,14 +36,26 @@ export default function SizeGuideSection({
           </p>
         </div>
 
-        <button
-          type="button"
-          className="product-add-variant"
-          onClick={onAddSizeGuide}
-        >
-          <Plus size={16} />
-          Thêm size
-        </button>
+        <div style={{ display: "flex", gap: "8px", flexWrap: "wrap" }}>
+          <button
+            type="button"
+            className="product-add-variant"
+            onClick={onAutoFillSizeGuides}
+            title="Tự điền thông số chuẩn theo các size đã chọn ở trên"
+          >
+            <Sparkles size={15} />
+            Tự điền size chuẩn
+          </button>
+
+          <button
+            type="button"
+            className="product-add-variant"
+            onClick={onAddSizeGuide}
+          >
+            <Plus size={16} />
+            Thêm size
+          </button>
+        </div>
       </div>
 
       {sizeGuides.length === 0 ? (

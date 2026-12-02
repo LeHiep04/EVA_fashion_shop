@@ -1,13 +1,25 @@
-import { generateVirtualTryOn } from "../services/tryon.service.js";
+import {
+  deleteTryOnHistoryItem,
+  generateVirtualTryOn,
+  getTryOnHistoryByAccount,
+  saveTryOnHistory,
+} from "../services/tryon.service.js";
 
 /**
  * POST /api/try-on
- * Nhận FormData (userImage file + garmentImageUrl + category) hoặc JSON
+ * Nhận FormData (userImage file + garmentImageUrl + category + productId) hoặc JSON
  */
 export async function handleVirtualTryOn(req, res) {
   try {
     const userFile = req.file || null;
-    const { garmentImageUrl, category, userImageUrl } = req.body || {};
+    const {
+      garmentImageUrl,
+      category,
+      garmentPhotoType,
+      mode,
+      userImageUrl,
+      productId,
+    } = req.body || {};
 
     if (!userFile && !userImageUrl) {
       return res.status(400).json({
@@ -28,11 +40,30 @@ export async function handleVirtualTryOn(req, res) {
       userImageUrl,
       garmentImageUrl,
       category,
+      garmentPhotoType,
+      mode,
     });
+
+    let savedRecord = null;
+    if (req.user?.ma_tk && productId) {
+      try {
+        savedRecord = await saveTryOnHistory({
+          ma_tk: req.user.ma_tk,
+          productId,
+          userImageUrl: result.modelImageUrl,
+          garmentImageUrl: result.garmentImageUrl || garmentImageUrl,
+          resultImageUrl: result.imageUrl,
+        });
+      } catch (saveErr) {
+        console.warn("[Try-On History] Không thể lưu lịch sử thử đồ:", saveErr?.message);
+      }
+    }
 
     return res.json({
       success: true,
-      imageUrl: result.imageUrl,
+      imageUrl: savedRecord?.url_anh_ket_qua || result.imageUrl,
+      savedToHistory: Boolean(savedRecord),
+      jobId: savedRecord?.ma_job || null,
     });
   } catch (error) {
     const statusCode = error?.statusCode || 500;
@@ -42,5 +73,46 @@ export async function handleVirtualTryOn(req, res) {
         error?.message ||
         "Đã xảy ra lỗi khi xử lý thử đồ ảo. Bạn vui lòng thử lại sau.",
     });
+  }
+}
+
+/**
+ * GET /api/try-on/history
+ * Lấy danh sách lịch sử thử đồ của người dùng đang đăng nhập
+ */
+export async function getMyTryOnHistory(req, res, next) {
+  try {
+    const items = await getTryOnHistoryByAccount(req.user.ma_tk);
+    return res.json({
+      success: true,
+      data: items,
+    });
+  } catch (error) {
+    next(error);
+  }
+}
+
+/**
+ * DELETE /api/try-on/history/:jobId
+ * Xóa 1 mục khỏi lịch sử thử đồ
+ */
+export async function deleteMyTryOnHistory(req, res, next) {
+  try {
+    const { jobId } = req.params;
+    const deleted = await deleteTryOnHistoryItem(req.user.ma_tk, jobId);
+
+    if (!deleted) {
+      return res.status(404).json({
+        success: false,
+        message: "Không tìm thấy mục lịch sử thử đồ này.",
+      });
+    }
+
+    return res.json({
+      success: true,
+      message: "Đã xóa khỏi lịch sử thử đồ.",
+    });
+  } catch (error) {
+    next(error);
   }
 }

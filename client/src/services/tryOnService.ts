@@ -3,16 +3,41 @@ import api from "./api";
 import { normalizeVietnamese } from "../utils/text";
 
 export type TryOnCategory = "auto" | "tops" | "bottoms" | "one-pieces";
+export type TryOnGarmentPhotoType = "auto" | "flat-lay" | "model";
 
 export interface TryOnResponse {
   success: boolean;
   imageUrl?: string;
+  savedToHistory?: boolean;
+  jobId?: string | null;
   message?: string;
+}
+
+export interface TryOnResult {
+  imageUrl: string;
+  savedToHistory: boolean;
+  jobId: string | null;
+}
+
+export interface TryOnHistoryItem {
+  ma_job: string;
+  ma_sp: number;
+  url_anh_nguoi: string;
+  url_anh_san_pham: string | null;
+  url_anh_ket_qua: string;
+  trang_thai: string;
+  thoi_gian_tao: string;
+  thoi_gian_hoan_thanh: string | null;
+  ten_sp: string;
+  gia: number | string;
+  gia_khuyen_mai: number | string | null;
+  trang_thai_sp: string;
+  anh_san_pham: string | null;
 }
 
 const MAX_DIMENSION = 1500;
 const ALLOWED_MIME_TYPES = new Set(["image/jpeg", "image/png", "image/webp"]);
-export const MAX_FILE_SIZE_BYTES = 5 * 1024 * 1024; // 5MB
+const MAX_FILE_SIZE_BYTES = 5 * 1024 * 1024; // 5MB
 
 export function validateTryOnFile(file: File): string | null {
   if (!ALLOWED_MIME_TYPES.has(file.type)) {
@@ -27,7 +52,7 @@ export function validateTryOnFile(file: File): string | null {
 /**
  * Tự động nén và thu nhỏ kích thước ảnh phía client nếu chiều rộng hoặc chiều cao > 1500px
  */
-export async function compressImageIfNeeded(file: File): Promise<File> {
+async function compressImageIfNeeded(file: File): Promise<File> {
   return new Promise((resolve) => {
     const objectUrl = URL.createObjectURL(file);
     const img = new Image();
@@ -84,7 +109,7 @@ export async function compressImageIfNeeded(file: File): Promise<File> {
           resolve(compressedFile);
         },
         outputMime,
-        0.88
+        0.94
       );
     };
 
@@ -122,20 +147,27 @@ export async function requestVirtualTryOn(params: {
   userFile: File;
   garmentImageUrl: string;
   category: TryOnCategory;
-}): Promise<string> {
+  garmentPhotoType?: TryOnGarmentPhotoType;
+  productId?: number;
+}): Promise<TryOnResult> {
   const preparedFile = await compressImageIfNeeded(params.userFile);
 
   const formData = new FormData();
   formData.append("userImage", preparedFile);
   formData.append("garmentImageUrl", params.garmentImageUrl);
   formData.append("category", params.category || "auto");
+  formData.append("garmentPhotoType", params.garmentPhotoType || "auto");
+  formData.append("mode", "quality");
+  if (params.productId && params.productId > 0) {
+    formData.append("productId", String(params.productId));
+  }
 
   try {
     const response = await api.post<TryOnResponse>("/try-on", formData, {
       headers: {
         "Content-Type": "multipart/form-data",
       },
-      timeout: 120000,
+      timeout: 140000,
     });
 
     if (!response.data.success || !response.data.imageUrl) {
@@ -144,7 +176,11 @@ export async function requestVirtualTryOn(params: {
       );
     }
 
-    return response.data.imageUrl;
+    return {
+      imageUrl: response.data.imageUrl,
+      savedToHistory: Boolean(response.data.savedToHistory),
+      jobId: response.data.jobId || null,
+    };
   } catch (error) {
     if (axios.isAxiosError(error)) {
       if (error.code === "ECONNABORTED") {
@@ -170,5 +206,33 @@ export async function requestVirtualTryOn(params: {
     throw new Error("Không thể xử lý thử đồ ảo lúc này. Vui lòng thử lại sau.", {
       cause: error,
     });
+  }
+}
+
+export async function getTryOnHistory(): Promise<TryOnHistoryItem[]> {
+  const response = await api.get<{
+    success: boolean;
+    data: TryOnHistoryItem[];
+    message?: string;
+  }>("/try-on/history");
+
+  if (!response.data.success) {
+    throw new Error(
+      response.data.message || "Không thể tải lịch sử thử đồ."
+    );
+  }
+
+  return response.data.data;
+}
+
+export async function deleteTryOnHistory(jobId: string): Promise<void> {
+  const response = await api.delete<{ success: boolean; message?: string }>(
+    `/try-on/history/${encodeURIComponent(jobId)}`
+  );
+
+  if (!response.data.success) {
+    throw new Error(
+      response.data.message || "Không thể xóa mục lịch sử thử đồ."
+    );
   }
 }

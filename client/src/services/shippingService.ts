@@ -18,22 +18,6 @@ export interface ShippingFeeResult {
   ward_code?: string;
 }
 
-export interface GHNTrackingResult {
-  order_code: string;
-  raw_status: string;
-  status_name: string;
-  current_step: number; // 1: Chờ lấy hàng, 2: Đã lấy hàng, 3: Đang giao, 4: Giao thành công
-  leadtime: string | null;
-  order_date: string;
-  to_name: string;
-  to_phone: string;
-  to_address: string;
-  log?: Array<{
-    status: string;
-    updated_date: string;
-  }>;
-}
-
 /**
  * Tính phí vận chuyển và thời gian dự kiến giao hàng từ GHN
  */
@@ -46,23 +30,6 @@ export async function calculateShippingFee(params: CalculateFeeParams) {
 
   if (!response.data.success) {
     throw new Error(response.data.message || "Không thể tính phí vận chuyển GHN.");
-  }
-
-  return response.data.data;
-}
-
-/**
- * Lấy chi tiết trạng thái tracking từ GHN theo mã vận đơn
- */
-export async function getGHNTracking(orderCode: string) {
-  const response = await api.get<{
-    success: boolean;
-    data: GHNTrackingResult;
-    message?: string;
-  }>(`/shipping/tracking/${orderCode}`);
-
-  if (!response.data.success) {
-    throw new Error(response.data.message || "Không thể tải thông tin tracking GHN.");
   }
 
   return response.data.data;

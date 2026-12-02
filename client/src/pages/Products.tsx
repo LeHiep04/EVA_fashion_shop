@@ -10,6 +10,7 @@ import {
   formatPrice,
 } from "../services/productService";
 import { normalizeVietnamese } from "../utils/text";
+import type { Category } from "../types/category";
 import type { Product } from "../types/product";
 
 const PRODUCTS_PER_PAGE = 12;
@@ -26,6 +27,7 @@ const splitWords = (value: string) =>
 
 const Products = () => {
   const [products, setProducts] = useState<Product[]>([]);
+  const [categories, setCategories] = useState<Category[]>([]);
   const [categoryNames, setCategoryNames] = useState<Map<number, string> | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -34,8 +36,13 @@ const Products = () => {
   const { key } = useLocation();
 
   const urlSearch = searchParams.get("search") || "";
-  const categorySlug = searchParams.get("category");
-  const category = shopCategories.find(({ slug }) => slug === categorySlug);
+  const categoryParam = searchParams.get("category");
+  const selectedCategory = categories.find(
+    ({ ma_dm }) => String(ma_dm) === categoryParam
+  );
+  const legacyCategory = !selectedCategory
+    ? shopCategories.find(({ slug }) => slug === categoryParam)
+    : undefined;
 
   const [searchInput, setSearchInput] = useState(urlSearch);
   const [prevUrlSearch, setPrevUrlSearch] = useState(urlSearch);
@@ -100,10 +107,19 @@ const Products = () => {
 
     loadProducts();
     getCategories()
-      .then((categories) => {
-        setCategoryNames(new Map(categories.map(({ ma_dm, ten_dm }) => [ma_dm, ten_dm])));
+      .then((allCategories) => {
+        const sortedCategories = [...allCategories].sort(
+          (a, b) => a.ma_dm - b.ma_dm
+        );
+        setCategories(sortedCategories);
+        setCategoryNames(
+          new Map(allCategories.map(({ ma_dm, ten_dm }) => [ma_dm, ten_dm]))
+        );
       })
-      .catch(() => setCategoryNames(new Map()));
+      .catch(() => {
+        setCategories([]);
+        setCategoryNames(new Map());
+      });
   }, []);
 
   // Lọc và sắp xếp sản phẩm
@@ -164,9 +180,13 @@ const Products = () => {
     }
 
     // Lọc theo danh mục
-    if (category) {
+    if (selectedCategory) {
+      result = result.filter(
+        (product) => Number(product.ma_dm) === selectedCategory.ma_dm
+      );
+    } else if (legacyCategory) {
       const categoryPattern = new RegExp(
-        `\\b${normalizeVietnamese(category.name)}\\b`
+        `\\b${normalizeVietnamese(legacyCategory.name)}\\b`
       );
       result = result.filter((product) => {
         const categoryName =
@@ -177,6 +197,11 @@ const Products = () => {
           normalizeVietnamese(categoryName ?? product.ten_sp)
         );
       });
+    } else if (categoryParam && /^\d+$/.test(categoryParam)) {
+      const targetCategoryId = Number(categoryParam);
+      result = result.filter(
+        (product) => Number(product.ma_dm) === targetCategoryId
+      );
     }
 
     // Sắp xếp
@@ -191,9 +216,19 @@ const Products = () => {
     }
 
     return result;
-  }, [products, searchInput, category, categoryNames, maxPrice, sort]);
+  }, [
+    products,
+    searchInput,
+    selectedCategory,
+    legacyCategory,
+    categoryParam,
+    categoryNames,
+    maxPrice,
+    sort,
+  ]);
 
-  const loadingResults = loading || Boolean(category && !categoryNames && !error);
+  const loadingResults =
+    loading || Boolean(categoryParam && !categoryNames && !error);
 
   // Tính toán phân trang
   const totalPages = Math.ceil(filteredProducts.length / PRODUCTS_PER_PAGE);
@@ -230,7 +265,11 @@ const Products = () => {
         <div className="products-heading">
           <div>
             <span className="section-eyebrow">BỘ SƯU TẬP EVA</span>
-            <h2>{category?.name ?? "Tất cả sản phẩm"}</h2>
+            <h2>
+              {selectedCategory?.ten_dm ??
+                legacyCategory?.name ??
+                "Tất cả sản phẩm"}
+            </h2>
             {!loadingResults && !error && <p>{filteredProducts.length} sản phẩm</p>}
           </div>
         </div>
@@ -272,7 +311,7 @@ const Products = () => {
 
             <select
               aria-label="Danh mục"
-              value={category?.slug ?? "all"}
+              value={selectedCategory ? String(selectedCategory.ma_dm) : "all"}
               onChange={(event) => {
                 const value = event.target.value;
                 setSearchParams((prev) => {
@@ -286,12 +325,13 @@ const Products = () => {
 
                   return params;
                 });
+                setCurrentPage(1);
               }}
             >
               <option value="all">Tất cả danh mục</option>
-              {shopCategories.map(({ slug, name }) => (
-                <option key={slug} value={slug}>
-                  {name}
+              {categories.map((cat) => (
+                <option key={cat.ma_dm} value={String(cat.ma_dm)}>
+                  {cat.ten_dm}
                 </option>
               ))}
             </select>
@@ -334,7 +374,9 @@ const Products = () => {
 
         {!loadingResults && !error && filteredProducts.length === 0 && (
           <div className="products-message">
-            Không tìm thấy sản phẩm phù hợp với "{searchInput}".
+            {searchInput.trim()
+              ? `Không tìm thấy sản phẩm phù hợp với "${searchInput}".`
+              : "Chưa có sản phẩm nào trong danh mục này."}
           </div>
         )}
 

@@ -235,6 +235,36 @@ export const getOrderStats = async (req, res, next) => {
   }
 };
 
+// Hoàn tồn kho & giảm lượt bán khi đơn hàng bị hủy
+const restoreOrderInventory = async (executor, orderId) => {
+  const [items] = await executor.query(
+    `SELECT ct.ma_bien_the, ct.so_luong, bt.ma_sp
+     FROM chi_tiet_don_hang ct
+     INNER JOIN bien_the_san_pham bt ON ct.ma_bien_the = bt.ma_bien_the
+     WHERE ct.ma_dh = ?`,
+    [orderId]
+  );
+
+  for (const item of items) {
+    const qty = Number(item.so_luong) || 0;
+    if (qty <= 0) continue;
+
+    await executor.query(
+      `UPDATE bien_the_san_pham
+       SET so_luong_ton = so_luong_ton + ?
+       WHERE ma_bien_the = ?`,
+      [qty, item.ma_bien_the]
+    );
+
+    await executor.query(
+      `UPDATE san_pham
+       SET luot_ban = GREATEST(0, COALESCE(luot_ban, 0) - ?)
+       WHERE ma_sp = ?`,
+      [qty, item.ma_sp]
+    );
+  }
+};
+
 // Cập nhật trạng thái đơn hàng
 export const updateOrderStatus = async (req, res, next) => {
   try {
@@ -306,6 +336,15 @@ export const updateOrderStatus = async (req, res, next) => {
         success: false,
         message: "Đơn hàng đã được cập nhật bởi thao tác khác. Vui lòng tải lại.",
       });
+    }
+
+    // Nếu Admin chuyển sang Đã hủy -> hoàn lại tồn kho cho các biến thể
+    if (trang_thai === "CANCELLED" && currentStatus !== "CANCELLED") {
+      try {
+        await restoreOrderInventory(db, id);
+      } catch (restoreErr) {
+        console.warn("Không thể hoàn tồn kho khi hủy đơn:", restoreErr.message);
+      }
     }
 
     // Tự động tạo mã vận đơn GHN nếu đơn hàng chưa có
@@ -506,5 +545,111 @@ export const getMyOrderById = async (req, res, next) => {
     });
   } catch (error) {
     next(error);
+  }
+};
+
+// Khách hàng tự hủy đơn hàng của chính mình (chỉ cho phép khi đang Chờ xác nhận hoặc Đã xác nhận)
+export const cancelMyOrder = async (req, res, next) => {
+  let connection;
+  let transactionStarted = false;
+
+  try {
+    await ensureOrderStatusSchema();
+    const id = Number(req.params.id);
+    const ma_tk = req.user.ma_tk;
+    const rawReason = String(req.body?.ly_do || req.body?.reason || "").trim();
+
+    if (!Number.isSafeInteger(id) || id <= 0) {
+      return res.status(400).json({
+        success: false,
+        message: "Mã đơn hàng không hợp lệ.",
+      });
+    }
+
+    connection = await db.getConnection();
+    await connection.beginTransaction();
+    transactionStarted = true;
+
+    const [orders] = await connection.query(
+      `
+        SELECT
+          dh.ma_dh,
+          dh.trang_thai,
+          dh.ghi_chu,
+          tt.trang_thai AS trang_thai_thanh_toan
+        FROM don_hang dh
+        INNER JOIN khach_hang kh
+          ON dh.ma_kh = kh.ma_kh
+        LEFT JOIN thanh_toan tt
+          ON dh.ma_dh = tt.ma_dh
+        WHERE dh.ma_dh = ?
+          AND kh.ma_tk = ?
+        FOR UPDATE
+      `,
+      [id, ma_tk]
+    );
+
+    if (orders.length === 0) {
+      await connection.rollback();
+      return res.status(404).json({
+        success: false,
+        message: "Không tìm thấy đơn hàng của bạn.",
+      });
+    }
+
+    const order = orders[0];
+    const cancellableStatuses = ["PENDING", "CONFIRMED"];
+
+    if (order.trang_thai === "CANCELLED") {
+      await connection.rollback();
+      return res.status(400).json({
+        success: false,
+        message: "Đơn hàng này đã được hủy trước đó.",
+      });
+    }
+
+    if (!cancellableStatuses.includes(order.trang_thai)) {
+      await connection.rollback();
+      return res.status(400).json({
+        success: false,
+        message:
+          "Đơn hàng đã chuyển sang bước đóng gói hoặc đang giao nên không thể tự hủy. Vui lòng liên hệ cửa hàng để được hỗ trợ.",
+      });
+    }
+
+    const reasonText = rawReason || "Khách hàng yêu cầu hủy";
+    const cancelNoteParts = [`[Khách hủy đơn: ${reasonText}]`];
+    if (order.trang_thai_thanh_toan === "PAID") {
+      cancelNoteParts.push("[Cần hoàn tiền thanh toán online]");
+    }
+    const nextNote = [order.ghi_chu?.trim(), cancelNoteParts.join(" ")]
+      .filter(Boolean)
+      .join("\n");
+
+    await connection.query(
+      `UPDATE don_hang
+       SET trang_thai = 'CANCELLED',
+           ghi_chu = ?
+       WHERE ma_dh = ?`,
+      [nextNote, id]
+    );
+
+    await restoreOrderInventory(connection, id);
+    await connection.commit();
+
+    return res.json({
+      success: true,
+      message:
+        order.trang_thai_thanh_toan === "PAID"
+          ? "Đã hủy đơn hàng thành công. Cửa hàng sẽ liên hệ hoàn tiền giao dịch online cho bạn."
+          : "Đã hủy đơn hàng thành công.",
+    });
+  } catch (error) {
+    if (connection && transactionStarted) {
+      await connection.rollback();
+    }
+    next(error);
+  } finally {
+    connection?.release();
   }
 };

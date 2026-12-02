@@ -8,8 +8,7 @@ export {
   createProduct,
   getAdminProductById,
   updateProduct,
-  hideProduct,
-  restoreProduct,
+  deleteProduct,
   quickCreateOption,
   getAdminProducts,
 } from "./product-admin.controller.js";

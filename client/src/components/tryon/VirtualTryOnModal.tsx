@@ -1,7 +1,10 @@
 import { useEffect, useRef, useState } from "react";
+import { Link } from "react-router-dom";
 import {
   AlertCircle,
+  CheckCircle2,
   Download,
+  History,
   RefreshCw,
   ShieldCheck,
   Sparkles,
@@ -13,12 +16,15 @@ import {
   requestVirtualTryOn,
   validateTryOnFile,
   type TryOnCategory,
+  type TryOnGarmentPhotoType,
 } from "../../services/tryOnService";
+import { useAuth } from "../../contexts/useAuth";
 import "./virtual-tryon.css";
 
 interface VirtualTryOnModalProps {
   isOpen: boolean;
   onClose: () => void;
+  productId?: number;
   productName: string;
   garmentImageUrl: string;
 }
@@ -30,21 +36,32 @@ const CATEGORY_OPTIONS: { value: TryOnCategory; label: string }[] = [
   { value: "one-pieces", label: "Váy liền / Đầm / Set đồ (One-pieces)" },
 ];
 
+const PHOTO_TYPE_OPTIONS: { value: TryOnGarmentPhotoType; label: string }[] = [
+  { value: "auto", label: "Tự động nhận diện (Auto)" },
+  { value: "flat-lay", label: "Ảnh áo/quần rời, tách nền (Flat-lay)" },
+  { value: "model", label: "Ảnh có người mẫu mặc (Model)" },
+];
+
 export default function VirtualTryOnModal({
   isOpen,
   onClose,
+  productId,
   productName,
   garmentImageUrl,
 }: VirtualTryOnModalProps) {
+  const { isAuthenticated } = useAuth();
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [userPreviewUrl, setUserPreviewUrl] = useState<string>("");
   const [customCategory, setCustomCategory] = useState<{
     productName: string;
     value: TryOnCategory;
   } | null>(null);
+  const [garmentPhotoType, setGarmentPhotoType] =
+    useState<TryOnGarmentPhotoType>("flat-lay");
   const [loading, setLoading] = useState(false);
   const [elapsedSec, setElapsedSec] = useState(0);
   const [resultImageUrl, setResultImageUrl] = useState<string>("");
+  const [savedToHistory, setSavedToHistory] = useState(false);
   const [error, setError] = useState<string>("");
   const [dragging, setDragging] = useState(false);
   const [compareMode, setCompareMode] = useState<"slider" | "side">("slider");
@@ -127,12 +144,16 @@ export default function VirtualTryOnModal({
       setElapsedSec(0);
       setLoading(true);
       setError("");
-      const outputUrl = await requestVirtualTryOn({
+      setSavedToHistory(false);
+      const output = await requestVirtualTryOn({
         userFile: selectedFile,
         garmentImageUrl,
         category,
+        garmentPhotoType,
+        productId,
       });
-      setResultImageUrl(outputUrl);
+      setResultImageUrl(output.imageUrl);
+      setSavedToHistory(output.savedToHistory);
       setSliderPos(50);
     } catch (err) {
       setError(
@@ -163,7 +184,7 @@ export default function VirtualTryOnModal({
       const blobUrl = URL.createObjectURL(blob);
       const link = document.createElement("a");
       link.href = blobUrl;
-      link.download = `eva-tryon-${Date.now()}.jpg`;
+      link.download = `eva-tryon-${Date.now()}.png`;
       document.body.appendChild(link);
       link.click();
       document.body.removeChild(link);
@@ -235,6 +256,28 @@ export default function VirtualTryOnModal({
                     </option>
                   ))}
                 </select>
+              </div>
+
+              <div className="tryon-category-field">
+                <label htmlFor="tryon-photo-type-select">Kiểu ảnh sản phẩm</label>
+                <select
+                  id="tryon-photo-type-select"
+                  value={garmentPhotoType}
+                  disabled={loading}
+                  onChange={(e) =>
+                    setGarmentPhotoType(e.target.value as TryOnGarmentPhotoType)
+                  }
+                >
+                  {PHOTO_TYPE_OPTIONS.map((opt) => (
+                    <option key={opt.value} value={opt.value}>
+                      {opt.label}
+                    </option>
+                  ))}
+                </select>
+                <small style={{ color: "#6b7280", fontSize: "11px", lineHeight: 1.4 }}>
+                  Chọn <strong>Flat-lay</strong> nếu ảnh là áo/quần rời; chọn{" "}
+                  <strong>Model</strong> nếu ảnh sản phẩm có người mẫu mặc.
+                </small>
               </div>
             </aside>
 
@@ -352,7 +395,41 @@ export default function VirtualTryOnModal({
                       <RefreshCw size={16} />
                       Thử ảnh khác
                     </button>
+
+                    {savedToHistory && (
+                      <Link
+                        to="/try-on-history"
+                        className="tryon-secondary-btn"
+                        onClick={onClose}
+                        style={{ textDecoration: "none" }}
+                      >
+                        <History size={16} />
+                        Xem lịch sử thử đồ
+                      </Link>
+                    )}
                   </div>
+
+                  {savedToHistory ? (
+                    <p
+                      className="tryon-privacy-note"
+                      style={{ color: "#15803d", marginTop: "10px" }}
+                    >
+                      <CheckCircle2 size={14} />
+                      Trang phục này đã được tự động lưu vào mục Lịch sử thử đồ của bạn.
+                    </p>
+                  ) : !isAuthenticated ? (
+                    <p className="tryon-privacy-note" style={{ marginTop: "10px" }}>
+                      <History size={14} />
+                      <Link
+                        to="/login"
+                        onClick={onClose}
+                        style={{ color: "#b55869", fontWeight: 600 }}
+                      >
+                        Đăng nhập
+                      </Link>{" "}
+                      để tự động lưu lại các trang phục bạn đã thử.
+                    </p>
+                  ) : null}
                 </>
               ) : (
                 <>

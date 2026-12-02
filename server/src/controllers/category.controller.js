@@ -22,7 +22,7 @@ export async function getCategories(req, res) {
           dm.ten_dm,
           dm.mo_ta,
           dm.trang_thai
-        ORDER BY dm.ma_dm DESC
+        ORDER BY dm.ma_dm ASC
       `,
       [`%${keyword}%`]
     );
@@ -137,72 +137,100 @@ export async function updateCategory(req, res) {
   }
 }
 
-// Ẩn danh mục
-export async function hideCategory(req, res) {
+// Xóa vĩnh viễn danh mục (chặn nếu vẫn còn sản phẩm đang hiển thị thuộc danh mục đó)
+export async function deleteCategory(req, res) {
+  let connection;
+  let transactionStarted = false;
+
   try {
-    const { id } = req.params;
+    const id = Number(req.params.id);
 
-    const [result] = await db.query(
-      `
-        UPDATE danh_muc
-        SET trang_thai = 0
-        WHERE ma_dm = ? AND trang_thai = 1
-      `,
-      [id]
-    );
-
-    if (!result.affectedRows) {
-      return res.status(404).json({
+    if (!Number.isSafeInteger(id) || id <= 0) {
+      return res.status(400).json({
         success: false,
-        message: "Không tìm thấy danh mục đang hoạt động.",
+        message: "Mã danh mục không hợp lệ.",
       });
     }
 
-    res.json({
-      success: true,
-      message: "Ẩn danh mục thành công.",
-    });
-  } catch (error) {
-    console.error("Hide category error:", error);
+    connection = await db.getConnection();
+    await connection.beginTransaction();
+    transactionStarted = true;
 
-    res.status(500).json({
-      success: false,
-      message: "Không thể ẩn danh mục.",
-    });
-  }
-}
-
-// Khôi phục danh mục
-export async function restoreCategory(req, res) {
-  try {
-    const { id } = req.params;
-
-    const [result] = await db.query(
-      `
-        UPDATE danh_muc
-        SET trang_thai = 1
-        WHERE ma_dm = ? AND trang_thai = 0
-      `,
+    const [existing] = await connection.query(
+      `SELECT ma_dm, ten_dm FROM danh_muc WHERE ma_dm = ?`,
       [id]
     );
 
-    if (!result.affectedRows) {
+    if (!existing.length) {
+      await connection.rollback();
       return res.status(404).json({
         success: false,
-        message: "Không tìm thấy danh mục đã ẩn.",
+        message: "Không tìm thấy danh mục.",
       });
     }
 
-    res.json({
+    const [activeProductRows] = await connection.query(
+      `SELECT COUNT(*) AS total
+       FROM san_pham
+       WHERE ma_dm = ? AND trang_thai <> 'HIDDEN'`,
+      [id]
+    );
+
+    const activeCount = Number(activeProductRows[0]?.total || 0);
+    if (activeCount > 0) {
+      await connection.rollback();
+      return res.status(400).json({
+        success: false,
+        message: `Không thể xóa danh mục "${existing[0].ten_dm}" vì vẫn còn ${activeCount} sản phẩm đang thuộc danh mục này. Vui lòng xóa hoặc chuyển sản phẩm sang danh mục khác trước.`,
+      });
+    }
+
+    // Nếu còn sản phẩm lịch sử (HIDDEN) dính khóa ngoại ma_dm, tự chuyển sang danh mục còn lại trước khi xóa
+    const [hiddenProductRows] = await connection.query(
+      `SELECT COUNT(*) AS total
+       FROM san_pham
+       WHERE ma_dm = ? AND trang_thai = 'HIDDEN'`,
+      [id]
+    );
+
+    if (Number(hiddenProductRows[0]?.total || 0) > 0) {
+      const [fallbackCats] = await connection.query(
+        `SELECT ma_dm FROM danh_muc WHERE ma_dm <> ? ORDER BY ma_dm ASC LIMIT 1`,
+        [id]
+      );
+
+      if (!fallbackCats.length) {
+        await connection.rollback();
+        return res.status(400).json({
+          success: false,
+          message: "Không thể xóa danh mục cuối cùng khi vẫn còn dữ liệu đơn hàng cũ liên kết.",
+        });
+      }
+
+      await connection.query(
+        `UPDATE san_pham SET ma_dm = ? WHERE ma_dm = ? AND trang_thai = 'HIDDEN'`,
+        [fallbackCats[0].ma_dm, id]
+      );
+    }
+
+    await connection.query(`DELETE FROM danh_muc WHERE ma_dm = ?`, [id]);
+    await connection.commit();
+
+    return res.json({
       success: true,
-      message: "Khôi phục danh mục thành công.",
+      message: `Đã xóa vĩnh viễn danh mục "${existing[0].ten_dm}".`,
     });
   } catch (error) {
-    console.error("Restore category error:", error);
+    if (connection && transactionStarted) {
+      await connection.rollback();
+    }
+    console.error("Delete category error:", error);
 
-    res.status(500).json({
+    return res.status(500).json({
       success: false,
-      message: "Không thể khôi phục danh mục.",
+      message: "Không thể xóa danh mục.",
     });
+  } finally {
+    connection?.release();
   }
 }

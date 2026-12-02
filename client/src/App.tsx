@@ -19,6 +19,7 @@ import OrderSuccess from "./pages/OrderSuccess";
 import MyOrders from "./pages/MyOrders";
 import OrderDetail from "./pages/OrderDetail";
 import Profile from "./pages/Profile";
+import TryOnHistory from "./pages/TryOnHistory";
 import AdminLayout from "./admin/layouts/AdminLayout";
 import AdminDashboard from "./admin/pages/AdminDashboard";
 import AdminProducts from "./admin/pages/AdminProducts";
@@ -105,6 +106,7 @@ function App() {
                   <Route path="/my-orders" element={<MyOrders />} />
                   <Route path="/orders" element={<MyOrders />} />
                   <Route path="/orders/:id" element={<OrderDetail />} />
+                  <Route path="/try-on-history" element={<TryOnHistory />} />
                 </Route>
               </Route>
 

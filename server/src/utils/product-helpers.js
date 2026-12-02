@@ -1,3 +1,49 @@
+let sizeGuideTableReady = false;
+
+export async function ensureSizeGuideTable(dbPool) {
+  if (sizeGuideTableReady) return;
+  await dbPool.query(`
+    CREATE TABLE IF NOT EXISTS bang_size_san_pham (
+      ma_bang_size BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+      ma_sp BIGINT UNSIGNED NOT NULL,
+      ma_size INT UNSIGNED NOT NULL,
+      chieu_cao_min DECIMAL(5,2) NULL,
+      chieu_cao_max DECIMAL(5,2) NULL,
+      can_nang_min DECIMAL(5,2) NULL,
+      can_nang_max DECIMAL(5,2) NULL,
+      vong_nguc DECIMAL(5,2) NULL,
+      vong_eo DECIMAL(5,2) NULL,
+      ghi_chu VARCHAR(255) NULL,
+      UNIQUE KEY uq_bssp_sp_size (ma_sp, ma_size),
+      CONSTRAINT fk_bssp_sp FOREIGN KEY (ma_sp)
+        REFERENCES san_pham(ma_sp)
+        ON UPDATE CASCADE ON DELETE CASCADE,
+      CONSTRAINT fk_bssp_size FOREIGN KEY (ma_size)
+        REFERENCES kich_thuoc(ma_size)
+        ON UPDATE CASCADE ON DELETE CASCADE
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+  `);
+
+  const [cols] = await dbPool.query(
+    `SELECT COLUMN_NAME
+     FROM INFORMATION_SCHEMA.COLUMNS
+     WHERE TABLE_SCHEMA = DATABASE()
+       AND TABLE_NAME = 'bang_size_san_pham'
+       AND COLUMN_NAME = 'ma_bang_size'`
+  );
+
+  if (cols.length === 0) {
+    await dbPool.query(`
+      ALTER TABLE bang_size_san_pham
+      ADD UNIQUE KEY uq_bssp_sp_size (ma_sp, ma_size),
+      DROP PRIMARY KEY,
+      ADD COLUMN ma_bang_size BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY FIRST
+    `);
+  }
+
+  sizeGuideTableReady = true;
+}
+
 export function parseSizeGuide(rawSizeGuide) {
   let sizeGuide = [];
 

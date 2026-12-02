@@ -12,13 +12,16 @@ import {
 } from "lucide-react";
 
 import {
+  cancelMyOrder,
   getMyOrderById,
   type OrderDetail as OrderDetailType,
 } from "../services/orderService";
 
 import { formatPrice } from "../services/productService";
+import CancelOrderModal from "../components/order/CancelOrderModal";
 
 import "../styles/order-detail.css";
+import "../styles/order-cancel.css";
 
 const statusLabels: Record<string, string> = {
   PENDING: "Chờ xác nhận",
@@ -70,6 +73,10 @@ function OrderDetail() {
   const [order, setOrder] = useState<OrderDetailType | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const [showCancelModal, setShowCancelModal] = useState(false);
+  const [cancelling, setCancelling] = useState(false);
+  const [cancelError, setCancelError] = useState("");
+  const [cancelSuccessMsg, setCancelSuccessMsg] = useState("");
 
   useEffect(() => {
     let cancelled = false;
@@ -139,6 +146,26 @@ function OrderDetail() {
   );
   const currentStepNum = currentStepIndex >= 0 ? currentStepIndex + 1 : 0;
   const expectedDate = order.ghn_tracking?.leadtime || order.ngay_giao_du_kien;
+  const canCancelOrder =
+    order.trang_thai === "PENDING" || order.trang_thai === "CONFIRMED";
+
+  const handleConfirmCancel = async (reason: string) => {
+    try {
+      setCancelling(true);
+      setCancelError("");
+      const res = await cancelMyOrder(order.ma_dh, reason);
+      const refreshed = await getMyOrderById(order.ma_dh);
+      setOrder(refreshed);
+      setShowCancelModal(false);
+      setCancelSuccessMsg(res.message || "Đã hủy đơn hàng thành công.");
+    } catch (err) {
+      setCancelError(
+        err instanceof Error ? err.message : "Không thể hủy đơn hàng."
+      );
+    } finally {
+      setCancelling(false);
+    }
+  };
 
   return (
     <main className="order-detail-page">
@@ -164,6 +191,10 @@ function OrderDetail() {
           </h1>
           <p>Đặt hàng lúc {formatDate(order.ngay_dat)}</p>
         </header>
+
+        {cancelSuccessMsg && (
+          <div className="order-cancel-success-banner">{cancelSuccessMsg}</div>
+        )}
 
         {/* Thanh tiến trình theo dõi vận chuyển đồng bộ theo Admin */}
         <section className="order-detail-card ghn-tracking-card">
@@ -250,6 +281,25 @@ function OrderDetail() {
               </div>
             )}
           </div>
+
+          {canCancelOrder && (
+            <div className="order-detail-cancel-box">
+              <p className="order-detail-cancel-hint">
+                Bạn có thể tự hủy đơn hàng trước khi cửa hàng bắt đầu đóng gói.
+              </p>
+              <button
+                type="button"
+                className="order-cancel-btn"
+                onClick={() => {
+                  setCancelError("");
+                  setShowCancelModal(true);
+                }}
+              >
+                <XCircle size={15} />
+                Hủy đơn hàng
+              </button>
+            </div>
+          )}
         </section>
 
         <div className="order-detail-grid">
@@ -346,12 +396,23 @@ function OrderDetail() {
             {order.ghi_chu && (
               <section className="order-detail-card">
                 <h2>Ghi chú đơn hàng</h2>
-                <p>{order.ghi_chu}</p>
+                <p style={{ whiteSpace: "pre-line" }}>{order.ghi_chu}</p>
               </section>
             )}
           </aside>
         </div>
       </div>
+
+      {showCancelModal && (
+        <CancelOrderModal
+          orderId={order.ma_dh}
+          isPaidOnline={order.trang_thai_thanh_toan === "PAID"}
+          submitting={cancelling}
+          error={cancelError}
+          onClose={() => setShowCancelModal(false)}
+          onConfirm={(reason) => void handleConfirmCancel(reason)}
+        />
+      )}
     </main>
   );
 }

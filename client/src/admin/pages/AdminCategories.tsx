@@ -6,7 +6,6 @@ import {
   Trash2,
   RefreshCw,
   Tags,
-  RotateCcw,
   Pencil,
 } from "lucide-react";
 
@@ -14,8 +13,7 @@ import {
   getCategories,
   createCategory,
   updateCategory,
-  hideCategory,
-  restoreCategory,
+  deleteCategory,
 } from "../../services/categoryService";
 import "../styles/category.css";
 import type { Category } from "../../types/category";
@@ -25,7 +23,6 @@ function AdminCategories() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [keyword, setKeyword] = useState("");
-  const [status, setStatus] = useState("ALL");
 
   const [showForm, setShowForm] = useState(false);
   const [categoryName, setCategoryName] = useState("");
@@ -80,24 +77,14 @@ function AdminCategories() {
 
   const handleRefresh = async () => {
     setKeyword("");
-    setStatus("ALL");
     await loadCategories();
   };
 
   const filteredCategories = useMemo(() => {
-    return categories.filter((category) => {
-      const matchesKeyword = category.ten_dm
-        .toLowerCase()
-        .includes(keyword.trim().toLowerCase());
-
-      const matchesStatus =
-        status === "ALL" ||
-        (status === "ACTIVE" && category.trang_thai === 1) ||
-        (status === "HIDDEN" && category.trang_thai === 0);
-
-      return matchesKeyword && matchesStatus;
-    });
-  }, [categories, keyword, status]);
+    return categories.filter((category) =>
+      category.ten_dm.toLowerCase().includes(keyword.trim().toLowerCase())
+    );
+  }, [categories, keyword]);
 
   const handleSubmit = async (
     event: React.FormEvent<HTMLFormElement>
@@ -142,35 +129,21 @@ function AdminCategories() {
     }
   };
 
-  const handleHide = async (category: Category) => {
-    if (!window.confirm(`Bạn có chắc muốn ẩn "${category.ten_dm}"?`)) {
+  const handleDelete = async (category: Category) => {
+    if (
+      !window.confirm(
+        `Bạn có chắc muốn xóa vĩnh viễn danh mục "${category.ten_dm}" không?`
+      )
+    ) {
       return;
     }
 
     try {
-      await hideCategory(category.ma_dm);
-      alert("Đã ẩn danh mục thành công.");
+      const result = await deleteCategory(category.ma_dm);
+      alert(result?.message || "Đã xóa danh mục thành công.");
       await loadCategories();
     } catch (err) {
-      alert(err instanceof Error ? err.message : "Không thể ẩn danh mục.");
-    }
-  };
-
-  const handleRestore = async (category: Category) => {
-    if (!window.confirm(`Khôi phục "${category.ten_dm}"?`)) {
-      return;
-    }
-
-    try {
-      await restoreCategory(category.ma_dm);
-      alert("Khôi phục danh mục thành công.");
-      await loadCategories();
-    } catch (err) {
-      alert(
-        err instanceof Error
-          ? err.message
-          : "Không thể khôi phục danh mục."
-      );
+      alert(err instanceof Error ? err.message : "Không thể xóa danh mục.");
     }
   };
   const openCreateForm = () => {
@@ -224,16 +197,6 @@ function AdminCategories() {
             onChange={(event) => setKeyword(event.target.value)}
           />
         </div>
-
-        <select
-          className="admin-product-filter"
-          value={status}
-          onChange={(event) => setStatus(event.target.value)}
-        >
-          <option value="ALL">Tất cả trạng thái</option>
-          <option value="ACTIVE">Đang hoạt động</option>
-          <option value="HIDDEN">Đã ẩn</option>
-        </select>
 
         <button
           type="button"
@@ -298,16 +261,8 @@ function AdminCategories() {
                   <td>{category.so_san_pham ?? 0}</td>
 
                   <td>
-                    <span
-                      className={`admin-category-status ${
-                        category.trang_thai === 1
-                          ? "active"
-                          : "hidden"
-                      }`}
-                    >
-                      {category.trang_thai === 1
-                        ? "Đang hoạt động"
-                        : "Đã ẩn"}
+                    <span className="admin-category-status active">
+                      Đang hoạt động
                     </span>
                   </td>
 
@@ -322,26 +277,15 @@ function AdminCategories() {
                         <Pencil size={16} />
                       </button>
 
-                      {category.trang_thai === 0 ? (
-                        <button
-                          type="button"
-                          title="Khôi phục danh mục"
-                          aria-label="Khôi phục danh mục"
-                          onClick={() => void handleRestore(category)}
-                        >
-                          <RotateCcw size={16} />
-                        </button>
-                      ) : (
-                        <button
-                          type="button"
-                          title="Ẩn danh mục"
-                          aria-label="Ẩn danh mục"
-                          className="delete"
-                          onClick={() => void handleHide(category)}
-                        >
-                          <Trash2 size={16} />
-                        </button>
-                      )}
+                      <button
+                        type="button"
+                        title="Xóa danh mục"
+                        aria-label="Xóa danh mục"
+                        className="delete"
+                        onClick={() => void handleDelete(category)}
+                      >
+                        <Trash2 size={16} />
+                      </button>
                     </div>
                   </td>
                 </tr>

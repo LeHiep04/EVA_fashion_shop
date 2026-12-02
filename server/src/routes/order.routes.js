@@ -8,6 +8,7 @@ import {
   updateOrderStatus,
   getMyOrders,
   getMyOrderById,
+  cancelMyOrder,
 } from "../controllers/order.controller.js";
 
 import {
@@ -30,6 +31,13 @@ router.get(
   authenticateToken,
   authorizeRoles("CUSTOMER", "ADMIN"),
   getMyOrderById
+);
+
+router.patch(
+  "/my/:id/cancel",
+  authenticateToken,
+  authorizeRoles("CUSTOMER", "ADMIN"),
+  cancelMyOrder
 );
 
 // API dành cho quản trị viên

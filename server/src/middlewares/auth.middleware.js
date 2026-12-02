@@ -29,6 +29,25 @@ export const authenticateToken = (req, res, next) => {
   }
 };
 
+export const optionalAuthenticateToken = (req, res, next) => {
+  const authHeader = req.headers.authorization;
+  const token = authHeader?.startsWith("Bearer ")
+    ? authHeader.slice(7)
+    : null;
+
+  if (!token) {
+    return next();
+  }
+
+  try {
+    req.user = jwt.verify(token, process.env.JWT_SECRET);
+  } catch {
+    // Bỏ qua token không hợp lệ để khách vãng lai vẫn dùng được tính năng công khai
+  }
+
+  next();
+};
+
 export const authorizeRoles = (...roles) => {
   return (req, res, next) => {
     if (!req.user || !roles.includes(req.user.vai_tro)) {

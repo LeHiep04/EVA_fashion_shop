@@ -1,11 +1,36 @@
 import express from "express";
 import upload from "../middlewares/upload.middleware.js";
-import { handleVirtualTryOn } from "../controllers/tryon.controller.js";
+import {
+  authenticateToken,
+  authorizeRoles,
+  optionalAuthenticateToken,
+} from "../middlewares/auth.middleware.js";
+import {
+  deleteMyTryOnHistory,
+  getMyTryOnHistory,
+  handleVirtualTryOn,
+} from "../controllers/tryon.controller.js";
 
 const router = express.Router();
 
+// GET /api/try-on/history — Lấy lịch sử thử đồ của tài khoản đang đăng nhập
+router.get(
+  "/history",
+  authenticateToken,
+  authorizeRoles("CUSTOMER", "ADMIN"),
+  getMyTryOnHistory
+);
+
+// DELETE /api/try-on/history/:jobId — Xóa 1 ảnh trong lịch sử thử đồ
+router.delete(
+  "/history/:jobId",
+  authenticateToken,
+  authorizeRoles("CUSTOMER", "ADMIN"),
+  deleteMyTryOnHistory
+);
+
 // POST /api/try-on
-router.post("/", (req, res, next) => {
+router.post("/", optionalAuthenticateToken, (req, res, next) => {
   upload.single("userImage")(req, res, (err) => {
     if (err) {
       const isTooLarge = err.code === "LIMIT_FILE_SIZE";

@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import axios from "axios";
 import {
   X,
@@ -59,62 +59,117 @@ function ProductFormModal({
   const [imageUrlInput, setImageUrlInput] = useState("");
   const [existingImages, setExistingImages] = useState<AdminProductImage[]>([]);
   const [mainImage, setMainImage] = useState<MainImageTarget | null>(null);
-  const [variants, setVariants] = useState<ProductVariant[]>([
-    { ...initialVariant },
-  ]);
+  const [variants, setVariants] = useState<ProductVariant[]>([]);
   const [sizeGuides, setSizeGuides] = useState<AdminProductSizeGuide[]>([]);
 
-  // State cho việc chọn nhiều màu và size để tự sinh biến thể
+  // State cho việc chọn nhanh Màu, Size & Tồn kho (tự động đồng bộ biến thể)
   const [selectedColorsForGen, setSelectedColorsForGen] = useState<number[]>([]);
   const [selectedSizesForGen, setSelectedSizesForGen] = useState<number[]>([]);
   const [genDefaultStock, setGenDefaultStock] = useState<number>(100);
+  const [skuBatchTag] = useState<string>(() => String(Date.now()).slice(-4));
 
-  // Hàm tạo nhanh biến thể từ danh sách màu & size đã chọn
-  const handleGenerateVariants = () => {
+  const buildVariantSku = (colorId: number, sizeId: number) => {
+    const baseSku = (createSlug(tenSp) || "EVA")
+      .replace(/-/g, "")
+      .toUpperCase()
+      .slice(0, 8);
+    const colorObj = options?.colors.find(
+      (c) => Number(c.ma_mau) === Number(colorId)
+    );
+    const colorCode = colorObj
+      ? createSlug(colorObj.ten_mau).replace(/-/g, "").toUpperCase().slice(0, 3)
+      : "CLR";
+    const sizeObj = options?.sizes.find(
+      (s) => Number(s.ma_size) === Number(sizeId)
+    );
+    const sizeCode = sizeObj ? sizeObj.ten_size.toUpperCase() : `S${sizeId}`;
+    return `${baseSku}-${colorCode}${colorId}-${sizeCode}-${skuBatchTag}`;
+  };
+
+  // Luôn tính ra danh sách biến thể đồng bộ 100% với Màu + Size đang chọn
+  const resolvedVariants = useMemo<ProductVariant[]>(() => {
     if (selectedColorsForGen.length === 0 || selectedSizesForGen.length === 0) {
-      alert("Vui lòng chọn ít nhất 1 màu sắc và 1 kích thước.");
-      return;
+      return variants.filter((v) => v.ma_mau && v.ma_size);
     }
 
-    const newVariants: ProductVariant[] = [];
-    const baseSku = (createSlug(tenSp) || "EVA").toUpperCase().slice(0, 8);
+    const existingMap = new Map<string, ProductVariant>();
+    variants.forEach((v) => {
+      if (v.ma_mau && v.ma_size) {
+        existingMap.set(`${Number(v.ma_mau)}-${Number(v.ma_size)}`, v);
+      }
+    });
 
+    const baseSku = (createSlug(tenSp) || "EVA")
+      .replace(/-/g, "")
+      .toUpperCase()
+      .slice(0, 8);
+
+    const list: ProductVariant[] = [];
     for (const colorId of selectedColorsForGen) {
-      const colorObj = options?.colors.find((c) => c.ma_mau === colorId);
-      const colorName = colorObj ? createSlug(colorObj.ten_mau).toUpperCase().slice(0, 3) : "CLR";
+      const colorObj = options?.colors.find(
+        (c) => Number(c.ma_mau) === Number(colorId)
+      );
+      const colorCode = colorObj
+        ? createSlug(colorObj.ten_mau).replace(/-/g, "").toUpperCase().slice(0, 3)
+        : "CLR";
 
       for (const sizeId of selectedSizesForGen) {
-        const sizeObj = options?.sizes.find((s) => s.ma_size === sizeId);
-        const sizeName = sizeObj ? sizeObj.ten_size.toUpperCase() : "SZ";
-
-        // Kiểm tra xem đã có biến thể màu + size này chưa
-        const exists = variants.some(
-          (v) => Number(v.ma_mau) === colorId && Number(v.ma_size) === sizeId
-        );
-
-        if (!exists) {
-          newVariants.push({
+        const key = `${Number(colorId)}-${Number(sizeId)}`;
+        const existing = existingMap.get(key);
+        if (existing) {
+          list.push(existing);
+        } else {
+          const sizeObj = options?.sizes.find(
+            (s) => Number(s.ma_size) === Number(sizeId)
+          );
+          const sizeCode = sizeObj ? sizeObj.ten_size.toUpperCase() : `S${sizeId}`;
+          list.push({
             ma_mau: String(colorId),
             ma_size: String(sizeId),
-            sku: `${baseSku}-${colorName}-${sizeName}-${Math.floor(100 + Math.random() * 900)}`,
-            so_luong_ton: genDefaultStock >= 0 ? genDefaultStock : 100,
+            sku: `${baseSku}-${colorCode}${colorId}-${sizeCode}-${skuBatchTag}`,
+            so_luong_ton: genDefaultStock >= 0 ? genDefaultStock : 0,
             gia_rieng: "",
           });
         }
       }
     }
 
-    if (newVariants.length === 0) {
-      alert("Tất cả các biến thể của những màu và size này đã tồn tại.");
-      return;
-    }
+    return list;
+  }, [
+    variants,
+    selectedColorsForGen,
+    selectedSizesForGen,
+    genDefaultStock,
+    options,
+    tenSp,
+    skuBatchTag,
+  ]);
 
-    // Nếu hiện tại chỉ có 1 biến thể rỗng khởi tạo thì thay thế luôn
-    if (variants.length === 1 && !variants[0].ma_mau && !variants[0].ma_size) {
-      setVariants(newVariants);
-    } else {
-      setVariants([...variants, ...newVariants]);
-    }
+  const handleToggleColorForGen = (colorId: number) => {
+    const idNum = Number(colorId);
+    setSelectedColorsForGen((prev) =>
+      prev.includes(idNum)
+        ? prev.filter((id) => id !== idNum)
+        : [...prev, idNum]
+    );
+    setError("");
+  };
+
+  const handleToggleSizeForGen = (sizeId: number) => {
+    const idNum = Number(sizeId);
+    setSelectedSizesForGen((prev) =>
+      prev.includes(idNum)
+        ? prev.filter((id) => id !== idNum)
+        : [...prev, idNum]
+    );
+    setError("");
+  };
+
+  const handleChangeGenDefaultStock = (stock: number) => {
+    setGenDefaultStock(stock);
+    setVariants((current) =>
+      current.map((v) => ({ ...v, so_luong_ton: stock }))
+    );
   };
 
   // Hàm thêm nhanh danh mục, thương hiệu, chất liệu, phong cách
@@ -203,19 +258,28 @@ function ProductFormModal({
                 : null
             );
 
-            setVariants(
-            product.variants.map((variant) => ({
-                ma_bien_the: variant.ma_bien_the,
-                ma_mau: String(variant.ma_mau),
-                ma_size: String(variant.ma_size),
-                sku: variant.sku,
-                so_luong_ton: variant.so_luong_ton,
-                gia_rieng:
+            const mappedVariants = product.variants.map((variant) => ({
+              ma_bien_the: variant.ma_bien_the,
+              ma_mau: String(variant.ma_mau),
+              ma_size: String(variant.ma_size),
+              sku: variant.sku,
+              so_luong_ton: variant.so_luong_ton,
+              gia_rieng:
                 variant.gia_rieng !== null
-                    ? String(variant.gia_rieng)
-                    : "",
-            }))
+                  ? String(variant.gia_rieng)
+                  : "",
+            }));
+
+            setVariants(mappedVariants);
+            setSelectedColorsForGen(
+              Array.from(new Set(product.variants.map((v) => Number(v.ma_mau))))
             );
+            setSelectedSizesForGen(
+              Array.from(new Set(product.variants.map((v) => Number(v.ma_size))))
+            );
+            if (product.variants.length > 0) {
+              setGenDefaultStock(Number(product.variants[0].so_luong_ton || 0));
+            }
         }
         } catch (err) {
         console.error("Load product form error:", err);
@@ -292,14 +356,25 @@ function ProductFormModal({
 };
 
   const removeImage = (index: number) => {
-    setImages((current) =>
-      current.filter((_, imageIndex) => imageIndex !== index)
-    );
+    const removedFile = images[index];
+    const remaining = images.filter((_, imageIndex) => imageIndex !== index);
+    setImages(remaining);
+    if (mainImage?.type === "file" && mainImage.file === removedFile) {
+      setMainImage(
+        remaining.length > 0 ? { type: "file", file: remaining[0] } : null
+      );
+    }
   };
   const removeExistingImage = (imageId: number) => {
-     setExistingImages((current) =>
-        current.filter((image) => image.ma_anh !== imageId)
-    );
+    const remaining = existingImages.filter((image) => image.ma_anh !== imageId);
+    setExistingImages(remaining);
+    if (mainImage?.type === "existing" && mainImage.id === imageId) {
+      setMainImage(
+        remaining.length > 0
+          ? { type: "existing", id: remaining[0].ma_anh }
+          : null
+      );
+    }
   };
   const addImageUrl = () => {
     const url = imageUrlInput.trim();
@@ -352,9 +427,14 @@ function ProductFormModal({
     };
 
     const removeImageUrl = (index: number) => {
-    setImageUrls((current) =>
-        current.filter((_, imageIndex) => imageIndex !== index)
-    );
+      const removedUrl = imageUrls[index];
+      const remaining = imageUrls.filter((_, imageIndex) => imageIndex !== index);
+      setImageUrls(remaining);
+      if (mainImage?.type === "url" && mainImage.url === removedUrl) {
+        setMainImage(
+          remaining.length > 0 ? { type: "url", url: remaining[0] } : null
+        );
+      }
     };
 
     const selectMainImage = (
@@ -393,10 +473,7 @@ function ProductFormModal({
     };
 
   const addVariant = () => {
-    setVariants((current) => [
-      ...current,
-      { ...initialVariant },
-    ]);
+    setVariants([...resolvedVariants, { ...initialVariant }]);
   };
 
   const updateVariant = (
@@ -404,19 +481,26 @@ function ProductFormModal({
     field: keyof ProductVariant,
     value: string | number
   ) => {
-    setVariants((current) =>
-      current.map((variant, variantIndex) =>
-        variantIndex === index
-          ? { ...variant, [field]: value }
-          : variant
-      )
+    const next = resolvedVariants.map((variant, variantIndex) =>
+      variantIndex === index ? { ...variant, [field]: value } : variant
     );
+    setVariants(next);
   };
 
   const removeVariant = (index: number) => {
-    setVariants((current) =>
-      current.filter((_, variantIndex) => variantIndex !== index)
-    );
+    const target = resolvedVariants[index];
+    const next = resolvedVariants.filter((_, variantIndex) => variantIndex !== index);
+    setVariants(next);
+    if (target) {
+      const remainingColors = Array.from(
+        new Set(next.map((v) => Number(v.ma_mau)).filter(Boolean))
+      );
+      const remainingSizes = Array.from(
+        new Set(next.map((v) => Number(v.ma_size)).filter(Boolean))
+      );
+      setSelectedColorsForGen(remainingColors);
+      setSelectedSizesForGen(remainingSizes);
+    }
   };
   const addSizeGuide = () => {
     setSizeGuides((current) => [
@@ -433,6 +517,58 @@ function ProductFormModal({
         ghi_chu: null,
       },
     ]);
+  };
+
+  const autoFillSizeGuides = () => {
+    if (!options) return;
+    const standardSpecs: Record<
+      string,
+      {
+        chieu_cao_min: number;
+        chieu_cao_max: number;
+        can_nang_min: number;
+        can_nang_max: number;
+        vong_nguc: number;
+        vong_eo: number;
+        ghi_chu: string;
+      }
+    > = {
+      XS: { chieu_cao_min: 148, chieu_cao_max: 156, can_nang_min: 38, can_nang_max: 44, vong_nguc: 80, vong_eo: 62, ghi_chu: "Form gọn tôn dáng" },
+      S: { chieu_cao_min: 152, chieu_cao_max: 160, can_nang_min: 43, can_nang_max: 50, vong_nguc: 84, vong_eo: 66, ghi_chu: "Form chuẩn vừa vặn" },
+      M: { chieu_cao_min: 158, chieu_cao_max: 166, can_nang_min: 49, can_nang_max: 56, vong_nguc: 88, vong_eo: 70, ghi_chu: "Form chuẩn vừa vặn" },
+      L: { chieu_cao_min: 162, chieu_cao_max: 171, can_nang_min: 55, can_nang_max: 63, vong_nguc: 92, vong_eo: 74, ghi_chu: "Form thoải mái" },
+      XL: { chieu_cao_min: 166, chieu_cao_max: 176, can_nang_min: 62, can_nang_max: 72, vong_nguc: 96, vong_eo: 78, ghi_chu: "Form rộng thoải mái" },
+    };
+
+    const targetSizeIds =
+      selectedSizesForGen.length > 0
+        ? selectedSizesForGen
+        : options.sizes.map((s) => Number(s.ma_size));
+
+    const existingIds = new Set(sizeGuides.map((g) => Number(g.ma_size)));
+    const additions: AdminProductSizeGuide[] = [];
+
+    for (const sizeId of targetSizeIds) {
+      if (existingIds.has(sizeId)) continue;
+      const sizeObj = options.sizes.find((s) => Number(s.ma_size) === sizeId);
+      if (!sizeObj) continue;
+      const spec = standardSpecs[sizeObj.ten_size.trim().toUpperCase()];
+      additions.push({
+        ma_size: sizeId,
+        ten_size: sizeObj.ten_size,
+        chieu_cao_min: spec?.chieu_cao_min ?? null,
+        chieu_cao_max: spec?.chieu_cao_max ?? null,
+        can_nang_min: spec?.can_nang_min ?? null,
+        can_nang_max: spec?.can_nang_max ?? null,
+        vong_nguc: spec?.vong_nguc ?? null,
+        vong_eo: spec?.vong_eo ?? null,
+        ghi_chu: spec?.ghi_chu ?? null,
+      });
+    }
+
+    if (additions.length > 0) {
+      setSizeGuides((current) => [...current, ...additions]);
+    }
   };
 
   const updateSizeGuide = (
@@ -466,25 +602,22 @@ function ProductFormModal({
       return;
     }
 
-    if (!variants.length) {
-      setError("Sản phẩm cần có ít nhất một biến thể.");
+    const preparedVariants = resolvedVariants
+      .filter((variant) => variant.ma_mau && variant.ma_size)
+      .map((variant) => ({
+        ...variant,
+        sku:
+          variant.sku.trim() ||
+          buildVariantSku(Number(variant.ma_mau), Number(variant.ma_size)),
+      }));
+
+    if (!preparedVariants.length) {
+      setError("Vui lòng chọn ít nhất 1 màu sắc và 1 kích thước cho sản phẩm.");
       return;
     }
 
-    const invalidVariant = variants.some(
-      (variant) =>
-        !variant.ma_mau ||
-        !variant.ma_size ||
-        !variant.sku.trim()
-    );
-
-    if (invalidVariant) {
-      setError("Vui lòng nhập đầy đủ màu sắc, kích thước và SKU.");
-      return;
-    }
-
-    const duplicatedVariant = variants.some((variant, index) =>
-      variants.some(
+    const duplicatedVariant = preparedVariants.some((variant, index) =>
+      preparedVariants.some(
         (other, otherIndex) =>
           index !== otherIndex &&
           variant.ma_mau === other.ma_mau &&
@@ -578,7 +711,7 @@ function ProductFormModal({
       formData.append("gia", String(originalPrice));
       formData.append("gia_khuyen_mai", salePrice !== null ? String(salePrice) : "");
       formData.append("trang_thai", trangThai);
-      formData.append("variants", JSON.stringify(variants));
+      formData.append("variants", JSON.stringify(preparedVariants));
       formData.append("sizeGuide", JSON.stringify(sizeGuides));
       formData.append(
       "existingImageIds",
@@ -586,20 +719,27 @@ function ProductFormModal({
       );
 
       formData.append("imageUrls", JSON.stringify(imageUrls));
-      const mainImagePayload = mainImage
-        ? {
-            type: mainImage.type,
-            ...(mainImage.type === "existing" && {
-              id: mainImage.id,
-            }),
-            ...(mainImage.type === "url" && {
-              url: mainImage.url,
-            }),
-            ...(mainImage.type === "file" && {
-              fileIndex: images.indexOf(mainImage.file!),
-            }),
-          }
-        : null;
+      let mainImagePayload: {
+        type: "existing" | "url" | "file";
+        id?: number;
+        url?: string;
+        fileIndex?: number;
+      } | null = null;
+
+      if (mainImage?.type === "existing" && mainImage.id !== undefined) {
+        if (existingImages.some((img) => img.ma_anh === mainImage.id)) {
+          mainImagePayload = { type: "existing", id: mainImage.id };
+        }
+      } else if (mainImage?.type === "url" && mainImage.url) {
+        if (imageUrls.includes(mainImage.url)) {
+          mainImagePayload = { type: "url", url: mainImage.url };
+        }
+      } else if (mainImage?.type === "file" && mainImage.file) {
+        const idx = images.indexOf(mainImage.file);
+        if (idx >= 0) {
+          mainImagePayload = { type: "file", fileIndex: idx };
+        }
+      }
 
       formData.append(
         "mainImage",
@@ -607,15 +747,9 @@ function ProductFormModal({
       );
 
       images.forEach((image) => {
-      formData.append("images", image);
+        formData.append("images", image);
       });
-      console.log("Ảnh URL mới:", imageUrls);
-      console.log("Ảnh cũ được giữ:", existingImages);
-      console.log("Ảnh upload:", images);
 
-      console.log("FormData imageUrls:", formData.get("imageUrls"));
-      console.log("FormData existingImageIds:", formData.get("existingImageIds"));
-      console.log("FormData images:", formData.getAll("images"));
       if (productId) {
         await updateProduct(productId, formData);
         } else {
@@ -628,10 +762,12 @@ function ProductFormModal({
           console.error("Status:", error.response?.status);
           console.error("Response:", error.response?.data);
 
+          const backendMsg = error.response?.data?.message;
+          const backendDetail = error.response?.data?.detail;
           setError(
-            error.response?.data?.message ||
-            error.message ||
-            "Có lỗi xảy ra."
+            backendDetail
+              ? `${backendMsg || "Có lỗi xảy ra."} (${backendDetail})`
+              : backendMsg || error.message || "Có lỗi xảy ra."
           );
         } else {
           console.error("Lỗi cập nhật sản phẩm:", error);
@@ -886,7 +1022,6 @@ function ProductFormModal({
                     <option value="NEW">Mới</option>
                     <option value="ON_SALE">Đang kinh doanh</option>
                     <option value="OUT_OF_STOCK">Hết hàng</option>
-                    <option value="HIDDEN">Ẩn sản phẩm</option>
                   </select>
                 </label>
               </div>
@@ -909,26 +1044,13 @@ function ProductFormModal({
 
             <VariantMatrixSection
               options={options}
-              variants={variants}
+              variants={resolvedVariants}
               selectedColorsForGen={selectedColorsForGen}
               selectedSizesForGen={selectedSizesForGen}
               genDefaultStock={genDefaultStock}
-              onToggleColorForGen={(colorId) =>
-                setSelectedColorsForGen((prev) =>
-                  prev.includes(colorId)
-                    ? prev.filter((id) => id !== colorId)
-                    : [...prev, colorId]
-                )
-              }
-              onToggleSizeForGen={(sizeId) =>
-                setSelectedSizesForGen((prev) =>
-                  prev.includes(sizeId)
-                    ? prev.filter((id) => id !== sizeId)
-                    : [...prev, sizeId]
-                )
-              }
-              onChangeGenDefaultStock={setGenDefaultStock}
-              onGenerateVariants={handleGenerateVariants}
+              onToggleColorForGen={handleToggleColorForGen}
+              onToggleSizeForGen={handleToggleSizeForGen}
+              onChangeGenDefaultStock={handleChangeGenDefaultStock}
               onAddVariant={addVariant}
               onUpdateVariant={updateVariant}
               onRemoveVariant={removeVariant}
@@ -938,6 +1060,7 @@ function ProductFormModal({
               options={options}
               sizeGuides={sizeGuides}
               onAddSizeGuide={addSizeGuide}
+              onAutoFillSizeGuides={autoFillSizeGuides}
               onUpdateSizeGuide={updateSizeGuide}
               onRemoveSizeGuide={removeSizeGuide}
             />

@@ -8,9 +8,8 @@ import {
   createProduct,
   getAdminProductById,
   updateProduct,
-  hideProduct,
+  deleteProduct,
   getAdminProducts,
-  restoreProduct,
   quickCreateOption,
 } from "../controllers/product.controller.js";
 
@@ -69,14 +68,7 @@ router.delete(
   "/:id",
   authenticateToken,
   authorizeRoles("ADMIN"),
-  hideProduct
-);
-
-router.patch(
-  "/:id/restore",
-  authenticateToken,
-  authorizeRoles("ADMIN"),
-  restoreProduct
+  deleteProduct
 );
 
 router.get("/:id", getProductById);

@@ -4,6 +4,7 @@ import {
   cleanupUploadedImages,
 } from "../services/cloudinary-upload.service.js";
 import {
+  ensureSizeGuideTable,
   parseSizeGuide,
   saveProductSizeGuide,
 } from "../utils/product-helpers.js";
@@ -97,10 +98,7 @@ export async function createProduct(req, res) {
     const files = req.files || [];
 
     if (mainImage?.type === "url" && !imageUrls.includes(mainImage.url)) {
-      return res.status(400).json({
-        success: false,
-        message: "Không tìm thấy URL ảnh đại diện đã chọn.",
-      });
+      mainImage = null;
     }
 
     if (
@@ -111,10 +109,7 @@ export async function createProduct(req, res) {
         mainImage.fileIndex >= files.length
       )
     ) {
-      return res.status(400).json({
-        success: false,
-        message: "Không tìm thấy ảnh upload được chọn làm ảnh đại diện.",
-      });
+      mainImage = null;
     }
 
     
@@ -373,10 +368,18 @@ export async function createProduct(req, res) {
 
     console.error("Create product error:", error);
 
+    if (error.code === "ER_DUP_ENTRY") {
+      return res.status(400).json({
+        success: false,
+        message: "Mã SKU hoặc đường dẫn sản phẩm bị trùng. Vui lòng thử lưu lại.",
+        detail: error.sqlMessage || error.message,
+      });
+    }
+
     res.status(500).json({
       success: false,
       message: "Không thể thêm sản phẩm.",
-      detail: error.message,
+      detail: error.sqlMessage || error.message,
     });
   } finally {
     if (connection) {
@@ -387,6 +390,7 @@ export async function createProduct(req, res) {
 
 export async function getAdminProductById(req, res) {
   try {
+    await ensureSizeGuideTable(db);
     const { id } = req.params;
 
     const [products] = await db.query(
@@ -675,6 +679,8 @@ export async function updateProduct(req, res) {
         });
       }
     }
+    await ensureSizeGuideTable(db);
+
     connection = await db.getConnection();
     await connection.beginTransaction();
     transactionStarted = true;
@@ -1105,12 +1111,83 @@ export async function updateProduct(req, res) {
     connection?.release();
   }
 }
-// Xóa mềm sản phẩm
-export const hideProduct = async (req, res, next) => {
+// Xóa sản phẩm (xóa vĩnh viễn nếu chưa từng phát sinh đơn hàng; nếu đã có đơn hàng thì gỡ khỏi danh sách để bảo toàn lịch sử đơn)
+export const deleteProduct = async (req, res, next) => {
+  let connection;
+  let transactionStarted = false;
+
   try {
     const { id } = req.params;
 
-    const [result] = await db.query(
+    connection = await db.getConnection();
+    await connection.beginTransaction();
+    transactionStarted = true;
+
+    const [existing] = await connection.query(
+      `SELECT ma_sp FROM san_pham WHERE ma_sp = ?`,
+      [id]
+    );
+
+    if (!existing.length) {
+      await connection.rollback();
+      return res.status(404).json({
+        success: false,
+        message: "Không tìm thấy sản phẩm.",
+      });
+    }
+
+    // Xóa các biến thể của sản phẩm khỏi giỏ hàng của khách (FK ON DELETE RESTRICT)
+    await connection.query(
+      `DELETE ctgh
+       FROM chi_tiet_gio_hang ctgh
+       INNER JOIN bien_the_san_pham bt ON ctgh.ma_bien_the = bt.ma_bien_the
+       WHERE bt.ma_sp = ?`,
+      [id]
+    );
+
+    // Gỡ liên kết ở clothing_rack nếu bảng tồn tại
+    try {
+      await connection.query(
+        `UPDATE clothing_rack SET ma_sp = NULL WHERE ma_sp = ?`,
+        [id]
+      );
+    } catch (rackErr) {
+      if (rackErr?.code !== "ER_NO_SUCH_TABLE") {
+        throw rackErr;
+      }
+    }
+
+    // Kiểm tra sản phẩm đã từng nằm trong đơn hàng nào chưa (chi_tiet_don_hang ON DELETE RESTRICT)
+    const [orderRows] = await connection.query(
+      `SELECT COUNT(*) AS total
+       FROM chi_tiet_don_hang ct
+       INNER JOIN bien_the_san_pham bt ON ct.ma_bien_the = bt.ma_bien_the
+       WHERE bt.ma_sp = ?`,
+      [id]
+    );
+
+    const hasOrders = Number(orderRows[0]?.total || 0) > 0;
+
+    if (!hasOrders) {
+      await connection.query(`DELETE FROM san_pham WHERE ma_sp = ?`, [id]);
+      await connection.commit();
+
+      return res.json({
+        success: true,
+        deleted: true,
+        message: "Đã xóa sản phẩm thành công.",
+      });
+    }
+
+    // Đã có trong lịch sử đơn hàng -> khóa biến thể và gỡ hoàn toàn khỏi danh sách bán/quản trị
+    await connection.query(
+      `UPDATE bien_the_san_pham
+       SET trang_thai = 0, so_luong_ton = 0
+       WHERE ma_sp = ?`,
+      [id]
+    );
+
+    await connection.query(
       `UPDATE san_pham
        SET trang_thai = 'HIDDEN',
            ngay_cap_nhat = NOW()
@@ -1118,47 +1195,21 @@ export const hideProduct = async (req, res, next) => {
       [id]
     );
 
-    if (result.affectedRows === 0) {
-      return res.status(404).json({
-        success: false,
-        message: "Không tìm thấy sản phẩm.",
-      });
-    }
+    await connection.commit();
 
     return res.json({
       success: true,
-      message: "Đã ẩn sản phẩm thành công.",
+      deleted: false,
+      message:
+        "Đã xóa sản phẩm khỏi danh sách cửa hàng (giữ ẩn dữ liệu để không lỗi lịch sử đơn hàng đã đặt).",
     });
   } catch (error) {
-    next(error);
-  }
-};
-export const restoreProduct = async (req, res, next) => {
-  try {
-    const { id } = req.params;
-
-    const [result] = await db.query(
-      `UPDATE san_pham
-       SET trang_thai = 'ON_SALE',
-           ngay_cap_nhat = NOW()
-       WHERE ma_sp = ?
-       AND trang_thai = 'HIDDEN'`,
-      [id]
-    );
-
-    if (result.affectedRows === 0) {
-      return res.status(404).json({
-        success: false,
-        message: "Không tìm thấy sản phẩm đã ẩn.",
-      });
+    if (connection && transactionStarted) {
+      await connection.rollback();
     }
-
-    return res.json({
-      success: true,
-      message: "Khôi phục sản phẩm thành công.",
-    });
-  } catch (error) {
     next(error);
+  } finally {
+    connection?.release();
   }
 };
 
@@ -1238,7 +1289,7 @@ export const quickCreateOption = async (req, res, next) => {
     next(error);
   }
 };
-// Lấy toàn bộ sản phẩm cho trang quản trị
+// Lấy toàn bộ sản phẩm đang quản lý cho trang quản trị (không hiện sản phẩm đã xóa/ẩn)
 export const getAdminProducts = async (req, res, next) => {
   try {
     const [products] = await db.query(`
@@ -1249,6 +1300,7 @@ export const getAdminProducts = async (req, res, next) => {
       LEFT JOIN hinh_anh_san_pham ha
         ON ha.ma_sp = sp.ma_sp
         AND ha.la_anh_chinh = 1
+      WHERE sp.trang_thai <> 'HIDDEN'
       ORDER BY sp.ngay_tao DESC
     `);
 

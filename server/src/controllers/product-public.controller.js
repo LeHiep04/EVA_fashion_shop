@@ -1,4 +1,5 @@
 import db from "../config/database.js";
+import { ensureSizeGuideTable } from "../utils/product-helpers.js";
 import {
   getActiveSaleCampaigns,
   applyActiveSaleToProduct,
@@ -82,38 +83,83 @@ export async function getProductById(req, res) {
     const activeCampaigns = await getActiveSaleCampaigns();
     const product = applyActiveSaleToProduct(products[0], activeCampaigns);
 
-    // Lấy các biến thể của sản phẩm
-    const [variants] = await db.query(
-      `
-        SELECT
-          b.ma_bien_the,
-          b.ma_sp,
-          b.ma_mau,
-          m.ten_mau,
-          m.ma_hex,
-          b.ma_size,
-          k.ten_size,
-          b.sku,
-          b.so_luong_ton,
-          b.gia_rieng,
-          b.trang_thai
-        FROM bien_the_san_pham b
-        INNER JOIN mau_sac m
-          ON b.ma_mau = m.ma_mau
-        INNER JOIN kich_thuoc k
-          ON b.ma_size = k.ma_size
-        WHERE b.ma_sp = ?
-          AND b.trang_thai = 1
-        ORDER BY b.ma_size, b.ma_mau
-      `,
-      [id]
-    );
+    await ensureSizeGuideTable(db);
+
+    // Lấy các biến thể, toàn bộ hình ảnh và bảng size tư vấn của sản phẩm
+    const [[variants], [images], [sizeGuides]] = await Promise.all([
+      db.query(
+        `
+          SELECT
+            b.ma_bien_the,
+            b.ma_sp,
+            b.ma_mau,
+            m.ten_mau,
+            m.ma_hex,
+            b.ma_size,
+            k.ten_size,
+            b.sku,
+            b.so_luong_ton,
+            b.gia_rieng,
+            b.trang_thai
+          FROM bien_the_san_pham b
+          INNER JOIN mau_sac m
+            ON b.ma_mau = m.ma_mau
+          INNER JOIN kich_thuoc k
+            ON b.ma_size = k.ma_size
+          WHERE b.ma_sp = ?
+            AND b.trang_thai = 1
+          ORDER BY b.ma_size, b.ma_mau
+        `,
+        [id]
+      ),
+      db.query(
+        `
+          SELECT
+            ma_anh,
+            ma_sp,
+            url_anh,
+            la_anh_chinh,
+            thu_tu
+          FROM hinh_anh_san_pham
+          WHERE ma_sp = ?
+          ORDER BY
+            la_anh_chinh DESC,
+            thu_tu ASC,
+            ma_anh ASC
+        `,
+        [id]
+      ),
+      db.query(
+        `
+          SELECT
+            b.ma_bang_size,
+            b.ma_sp,
+            b.ma_size,
+            k.ten_size,
+            b.chieu_cao_min,
+            b.chieu_cao_max,
+            b.can_nang_min,
+            b.can_nang_max,
+            b.vong_nguc,
+            b.vong_eo,
+            b.ghi_chu
+          FROM bang_size_san_pham b
+          INNER JOIN kich_thuoc k
+            ON b.ma_size = k.ma_size
+          WHERE b.ma_sp = ?
+          ORDER BY b.ma_size ASC
+        `,
+        [id]
+      ),
+    ]);
 
     return res.json({
       success: true,
       data: {
         ...product,
         variants,
+        images,
+        sizeGuides,
       },
     });
   } catch (error) {
@@ -141,8 +187,7 @@ export async function getProductOptions(req, res) {
       db.query(`
         SELECT ma_dm, ten_dm
         FROM danh_muc
-        WHERE trang_thai = 1
-        ORDER BY ten_dm
+        ORDER BY ma_dm ASC
       `),
 
       db.query(`

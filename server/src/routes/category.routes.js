@@ -5,8 +5,7 @@ import {
   getCategories,
   createCategory,
   updateCategory,
-  hideCategory,
-  restoreCategory,
+  deleteCategory,
 } from "../controllers/category.controller.js";
 
 import {
@@ -34,18 +33,11 @@ router.put(
   updateCategory
 );
 
-router.patch(
-  "/:id/hide",
+router.delete(
+  "/:id",
   authenticateToken,
   authorizeRoles("ADMIN"),
-  hideCategory
-);
-
-router.patch(
-  "/:id/restore",
-  authenticateToken,
-  authorizeRoles("ADMIN"),
-  restoreCategory
+  deleteCategory
 );
 
 export default router;

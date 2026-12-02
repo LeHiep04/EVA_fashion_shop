@@ -11,12 +11,14 @@ import {
   ChevronDown,
   MapPin,
   LayoutDashboard,
+  Sparkles,
 } from "lucide-react";
 
 import { useCart } from "../../contexts/useCart";
 import { useAuth } from "../../contexts/useAuth";
 import { useStoreSettings } from "../../contexts/store-settings-context";
-import { shopCategories } from "../../data/shopCategories";
+import { getActiveCategories } from "../../services/categoryService";
+import type { Category } from "../../types/category";
 
 const Header = () => {
   const { totalItems } = useCart();
@@ -28,15 +30,36 @@ const Header = () => {
   const [searchKeyword, setSearchKeyword] = useState("");
   const [accountMenuOpen, setAccountMenuOpen] = useState(false);
   const [failedLogoUrl, setFailedLogoUrl] = useState<string | null>(null);
+  const [categories, setCategories] = useState<Category[]>([]);
 
   const categoryMenuRef = useRef<HTMLDetailsElement>(null);
   const categoryTriggerRef = useRef<HTMLElement>(null);
   const navigate = useNavigate();
   const { pathname, search } = useLocation();
-  const categorySlug = pathname === "/products"
+  const categoryParam = pathname === "/products"
     ? new URLSearchParams(search).get("category")
     : null;
-  const activeCategory = shopCategories.find(({ slug }) => slug === categorySlug);
+  const activeCategory = categories.find(
+    ({ ma_dm }) => String(ma_dm) === categoryParam
+  );
+
+  useEffect(() => {
+    let mounted = true;
+
+    getActiveCategories()
+      .then((data) => {
+        if (mounted) {
+          setCategories(data);
+        }
+      })
+      .catch((err) => {
+        console.error("Load header categories error:", err);
+      });
+
+    return () => {
+      mounted = false;
+    };
+  }, []);
 
   useEffect(() => {
     const menu = categoryMenuRef.current;
@@ -170,17 +193,27 @@ const Header = () => {
               Danh mục <ChevronDown size={15} aria-hidden="true" />
             </summary>
             <ul className="category-dropdown">
-              {shopCategories.map(({ slug, name }) => (
-                <li key={slug}>
-                  <Link
-                    to={`/products?category=${slug}`}
-                    aria-current={activeCategory?.slug === slug ? "page" : undefined}
-                    onClick={closeMenu}
-                  >
-                    {name}
+              {categories.length > 0 ? (
+                categories.map((cat) => (
+                  <li key={cat.ma_dm}>
+                    <Link
+                      to={`/products?category=${cat.ma_dm}`}
+                      aria-current={
+                        activeCategory?.ma_dm === cat.ma_dm ? "page" : undefined
+                      }
+                      onClick={closeMenu}
+                    >
+                      {cat.ten_dm}
+                    </Link>
+                  </li>
+                ))
+              ) : (
+                <li>
+                  <Link to="/products" onClick={closeMenu}>
+                    Tất cả sản phẩm
                   </Link>
                 </li>
-              ))}
+              )}
             </ul>
           </details>
 
@@ -283,6 +316,18 @@ const Header = () => {
                   >
                     <ShoppingBag size={16} />
                     Đơn hàng của tôi
+                  </Link>
+
+                  <Link
+                    to="/try-on-history"
+                    className="account-dropdown-link"
+                    onClick={() => {
+                      setAccountMenuOpen(false);
+                      closeMenu();
+                    }}
+                  >
+                    <Sparkles size={16} />
+                    Lịch sử thử đồ
                   </Link>
                   
 

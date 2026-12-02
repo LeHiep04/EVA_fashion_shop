@@ -45,6 +45,21 @@ export function formatPrice(price: number | string): string {
   return Number(price).toLocaleString("vi-VN") + "đ";
 }
 
+export function resolveProductImageUrl(image: string): string {
+  if (image.startsWith("http")) {
+    return image;
+  }
+
+  if (image.startsWith("/assets/")) {
+    return image;
+  }
+
+  const apiBaseUrl =
+    import.meta.env.VITE_API_URL || "http://localhost:3000/api";
+  const backendOrigin = apiBaseUrl.replace(/\/api\/?$/, "");
+  return `${backendOrigin}${image.startsWith("/") ? "" : "/"}${image}`;
+}
+
 export function getProductImage(product: Product): string {
   const image =
     product.hinh_anh ||
@@ -52,18 +67,7 @@ export function getProductImage(product: Product): string {
     product.image_url;
 
   if (image) {
-    if (image.startsWith("http")) {
-      return image;
-    }
-
-    if (image.startsWith("/assets/")) {
-      return image;
-    }
-
-    const apiBaseUrl =
-      import.meta.env.VITE_API_URL || "http://localhost:3000/api";
-    const backendOrigin = apiBaseUrl.replace(/\/api\/?$/, "");
-    return `${backendOrigin}${image.startsWith("/") ? "" : "/"}${image}`;
+    return resolveProductImageUrl(image);
   }
 
   
@@ -220,23 +224,12 @@ export async function updateProduct(
 
   return response.data;
 }
-export async function hideProduct(id: number) {
+export async function deleteProduct(id: number) {
   const response = await api.delete(`/products/${id}`);
 
   if (!response.data.success) {
     throw new Error(
-      response.data.message || "Không thể ẩn sản phẩm."
-    );
-  }
-
-  return response.data;
-}
-export async function restoreProduct(id: number) {
-  const response = await api.patch(`/products/${id}/restore`);
-
-  if (!response.data.success) {
-    throw new Error(
-      response.data.message || "Không thể khôi phục sản phẩm."
+      response.data.message || "Không thể xóa sản phẩm."
     );
   }
 

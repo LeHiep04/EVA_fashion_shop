@@ -1,5 +1,6 @@
 
 import db from "../config/database.js";
+import { ensureSizeGuideTable } from "../utils/product-helpers.js";
 
 // Lấy danh sách sản phẩm từ MySQL
 export async function getFeaturedProducts() {
@@ -44,6 +45,8 @@ export async function getProductSizeContext(products) {
   if (!products.length) {
     return "Chua co thong tin bang size.";
   }
+
+  await ensureSizeGuideTable(db);
 
   const productIds = products.map((product) => product.ma_sp);
   const placeholders = productIds.map(() => "?").join(",");

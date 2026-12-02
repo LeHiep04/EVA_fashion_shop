@@ -1,12 +1,18 @@
 
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
-import { Eye, ShoppingBag } from "lucide-react";
+import { Eye, ShoppingBag, XCircle } from "lucide-react";
 
-import { getMyOrders, type MyOrder } from "../services/orderService";
+import {
+  cancelMyOrder,
+  getMyOrders,
+  type MyOrder,
+} from "../services/orderService";
 import { formatPrice } from "../services/productService";
+import CancelOrderModal from "../components/order/CancelOrderModal";
 
 import "../styles/my-orders.css";
+import "../styles/order-cancel.css";
 
 const statusLabels: Record<string, string> = {
   PENDING: "Chờ xác nhận",
@@ -29,6 +35,10 @@ function MyOrders() {
   const [orders, setOrders] = useState<MyOrder[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const [cancelTarget, setCancelTarget] = useState<MyOrder | null>(null);
+  const [cancelling, setCancelling] = useState(false);
+  const [cancelError, setCancelError] = useState("");
+  const [successNotice, setSuccessNotice] = useState("");
 
   useEffect(() => {
     let cancelled = false;
@@ -73,6 +83,26 @@ function MyOrders() {
     });
   };
 
+  const handleConfirmCancel = async (reason: string) => {
+    if (!cancelTarget) return;
+
+    try {
+      setCancelling(true);
+      setCancelError("");
+      const res = await cancelMyOrder(cancelTarget.ma_dh, reason);
+      const updatedOrders = await getMyOrders();
+      setOrders(updatedOrders);
+      setCancelTarget(null);
+      setSuccessNotice(res.message || "Đã hủy đơn hàng thành công.");
+    } catch (err) {
+      setCancelError(
+        err instanceof Error ? err.message : "Không thể hủy đơn hàng."
+      );
+    } finally {
+      setCancelling(false);
+    }
+  };
+
   return (
     <main className="my-orders-page">
       <div className="my-orders-container">
@@ -87,6 +117,10 @@ function MyOrders() {
           <h1>Đơn hàng của tôi<span>.</span></h1>
           <p>Theo dõi và quản lý các đơn hàng tại EVA.</p>
         </header>
+
+        {successNotice && (
+          <div className="order-cancel-success-banner">{successNotice}</div>
+        )}
 
         {loading ? (
           <div className="my-orders-message">Đang tải đơn hàng...</div>
@@ -161,16 +195,44 @@ function MyOrders() {
                     <strong>{formatPrice(Number(order.tong_tien))}</strong>
                   </div>
 
-                  <Link to={`/orders/${order.ma_dh}`}>
-                    <Eye size={16} />
-                    Xem chi tiết
-                  </Link>
+                  <div className="my-order-bottom-actions">
+                    {(order.trang_thai === "PENDING" ||
+                      order.trang_thai === "CONFIRMED") && (
+                      <button
+                        type="button"
+                        className="order-cancel-btn"
+                        onClick={() => {
+                          setCancelError("");
+                          setCancelTarget(order);
+                        }}
+                      >
+                        <XCircle size={15} />
+                        Hủy đơn
+                      </button>
+                    )}
+
+                    <Link to={`/orders/${order.ma_dh}`}>
+                      <Eye size={16} />
+                      Xem chi tiết
+                    </Link>
+                  </div>
                 </div>
               </article>
             ))}
           </div>
         )}
       </div>
+
+      {cancelTarget && (
+        <CancelOrderModal
+          orderId={cancelTarget.ma_dh}
+          isPaidOnline={cancelTarget.trang_thai_thanh_toan === "PAID"}
+          submitting={cancelling}
+          error={cancelError}
+          onClose={() => setCancelTarget(null)}
+          onConfirm={(reason) => void handleConfirmCancel(reason)}
+        />
+      )}
     </main>
   );
 }

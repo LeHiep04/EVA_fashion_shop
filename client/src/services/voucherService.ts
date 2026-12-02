@@ -56,15 +56,7 @@ export interface CreateVoucherData {
   ma_dm_ap_dung?: number | null;
 }
 
-// 1. Lấy danh sách voucher đang active cho khách
-export async function getActiveVouchers(): Promise<Voucher[]> {
-  const response = await api.get<{ success: boolean; data: Voucher[] }>(
-    "/vouchers/active"
-  );
-  return response.data.data;
-}
-
-// 2. Lấy chiến dịch Flash Sale tiêu biểu (kèm đếm ngược)
+// 1. Lấy chiến dịch Flash Sale tiêu biểu (kèm đếm ngược)
 export async function getFeaturedFlashSale(): Promise<FlashSaleCampaign | null> {
   const response = await api.get<{
     success: boolean;

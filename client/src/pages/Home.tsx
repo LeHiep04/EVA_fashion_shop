@@ -6,7 +6,9 @@ import {
   getProductPrice,
   formatPrice,
 } from "../services/productService";
+import { getActiveCategories } from "../services/categoryService";
 
+import type { Category } from "../types/category";
 import type { Product } from "../types/product";
 import { Link, useLocation } from "react-router-dom";
 import {
@@ -24,8 +26,24 @@ import StyleSection from "../components/home/StyleSection";
 import "../styles/flash-sale.css";
 import { shopCategories } from "../data/shopCategories";
 
+const getFallbackCategoryImage = (name: string) => {
+  const lower = name.toLowerCase();
+  if (lower.includes("quần") || lower.includes("jean")) {
+    return shopCategories[1].image;
+  }
+  if (lower.includes("váy") || lower.includes("đầm")) {
+    return shopCategories[2].image;
+  }
+  if (lower.includes("phụ kiện") || lower.includes("giày")) {
+    return shopCategories[3].image;
+  }
+  return shopCategories[0].image;
+};
+
 const Home = () => {
   const [products, setProducts] = useState<Product[]>([]);
+  const [allActiveProducts, setAllActiveProducts] = useState<Product[]>([]);
+  const [categories, setCategories] = useState<Category[]>([]);
   const [loadingProducts, setLoadingProducts] = useState(true);
   const { hash, key } = useLocation();
 
@@ -40,23 +58,25 @@ const Home = () => {
   useEffect(() => {
     let mounted = true;
 
-    const loadProducts = async () => {
+    const loadHomeData = async () => {
       try {
-        const data = await getProducts();
+        const [productData, categoryData] = await Promise.all([
+          getProducts(),
+          getActiveCategories().catch(() => [] as Category[]),
+        ]);
 
         if (mounted) {
-          setProducts(
-            data
-              .filter(
-                (product) =>
-                  product.trang_thai !== "HIDDEN" &&
-                  product.trang_thai !== "OUT_OF_STOCK"
-              )
-              .slice(0, 8)
+          const activeProducts = productData.filter(
+            (product) =>
+              product.trang_thai !== "HIDDEN" &&
+              product.trang_thai !== "OUT_OF_STOCK"
           );
+          setAllActiveProducts(activeProducts);
+          setProducts(activeProducts.slice(0, 8));
+          setCategories(categoryData);
         }
       } catch (error) {
-        console.error("Lỗi tải sản phẩm nổi bật:", error);
+        console.error("Lỗi tải dữ liệu trang chủ:", error);
       } finally {
         if (mounted) {
           setLoadingProducts(false);
@@ -64,7 +84,7 @@ const Home = () => {
       }
     };
 
-    loadProducts();
+    loadHomeData();
 
     return () => {
       mounted = false;
@@ -113,22 +133,53 @@ const Home = () => {
         </div>
 
         <div className="category-grid">
-          {shopCategories.map((category) => (
-            <Link
-              to={`/products?category=${category.slug}`}
-              className="category-card"
-              key={category.slug}
-            >
-              <img src={category.image} alt="" loading="lazy" />
-              <div className="category-info">
-                <span>{category.subtitle}</span>
-                <h3>{category.name}</h3>
-                <span className="category-arrow">
-                  <ArrowUpRight size={20} />
-                </span>
-              </div>
-            </Link>
-          ))}
+          {categories.length > 0
+            ? categories.map((category) => {
+                const representativeProduct = allActiveProducts.find(
+                  (p) => Number(p.ma_dm) === category.ma_dm
+                );
+                const cardImage = representativeProduct
+                  ? getProductImage(representativeProduct)
+                  : getFallbackCategoryImage(category.ten_dm);
+                const subtitle =
+                  category.mo_ta?.trim() ||
+                  (Number(category.so_san_pham) > 0
+                    ? `${category.so_san_pham} thiết kế nổi bật`
+                    : "Bộ sưu tập EVA");
+
+                return (
+                  <Link
+                    to={`/products?category=${category.ma_dm}`}
+                    className="category-card"
+                    key={category.ma_dm}
+                  >
+                    <img src={cardImage} alt={category.ten_dm} loading="lazy" />
+                    <div className="category-info">
+                      <span>{subtitle}</span>
+                      <h3>{category.ten_dm}</h3>
+                      <span className="category-arrow">
+                        <ArrowUpRight size={20} />
+                      </span>
+                    </div>
+                  </Link>
+                );
+              })
+            : shopCategories.map((category) => (
+                <Link
+                  to={`/products?category=${category.slug}`}
+                  className="category-card"
+                  key={category.slug}
+                >
+                  <img src={category.image} alt={category.name} loading="lazy" />
+                  <div className="category-info">
+                    <span>{category.subtitle}</span>
+                    <h3>{category.name}</h3>
+                    <span className="category-arrow">
+                      <ArrowUpRight size={20} />
+                    </span>
+                  </div>
+                </Link>
+              ))}
         </div>
       </section>
 

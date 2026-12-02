@@ -1,4 +1,5 @@
-import { Plus, Trash2 } from "lucide-react";
+import { useState } from "react";
+import { ChevronDown, ChevronUp, Plus, Trash2, CheckCircle2 } from "lucide-react";
 import type { ProductOptions } from "../../../services/productService";
 import type { ProductVariant } from "./types";
 
@@ -11,7 +12,6 @@ interface VariantMatrixSectionProps {
   onToggleColorForGen: (colorId: number) => void;
   onToggleSizeForGen: (sizeId: number) => void;
   onChangeGenDefaultStock: (stock: number) => void;
-  onGenerateVariants: () => void;
   onAddVariant: () => void;
   onUpdateVariant: (
     index: number,
@@ -30,229 +30,239 @@ export default function VariantMatrixSection({
   onToggleColorForGen,
   onToggleSizeForGen,
   onChangeGenDefaultStock,
-  onGenerateVariants,
   onAddVariant,
   onUpdateVariant,
   onRemoveVariant,
 }: VariantMatrixSectionProps) {
-  const matrixCount = selectedColorsForGen.length * selectedSizesForGen.length;
+  const [showAdvanced, setShowAdvanced] = useState(false);
+
+  const validVariants = variants.filter((v) => v.ma_mau && v.ma_size);
+  const totalStock = validVariants.reduce(
+    (sum, v) => sum + Number(v.so_luong_ton || 0),
+    0
+  );
 
   return (
     <section className="product-form-section">
       <div className="product-variant-heading">
         <div>
-          <h3>Biến thể sản phẩm</h3>
+          <h3>Màu sắc, kích thước & tồn kho</h3>
           <p className="product-form-hint">
-            Mỗi biến thể tương ứng với một màu sắc và kích thước.
+            Chỉ cần bấm chọn màu, chọn size và nhập tồn kho — hệ thống tự động tạo biến thể & mã SKU khi lưu.
           </p>
         </div>
-
-        <button
-          type="button"
-          className="product-add-variant"
-          onClick={onAddVariant}
-        >
-          <Plus size={16} />
-          Thêm 1 biến thể
-        </button>
       </div>
 
       <div className="variant-matrix-generator">
-        <div className="variant-matrix-title">
-          <h4>⚡ Chọn nhiều Màu & nhiều Size để tạo hàng loạt:</h4>
-          <span style={{ fontSize: "12px", color: "#6b7280" }}>
-            (Tự động kết hợp các màu và size được chọn)
-          </span>
-        </div>
-
-        <div style={{ marginBottom: "10px" }}>
-          <strong
-            style={{
-              fontSize: "12px",
-              color: "#374151",
-              display: "block",
-              marginBottom: "6px",
-            }}
-          >
-            1. Chọn các màu sắc:
+        <div style={{ marginBottom: "14px" }}>
+          <strong className="variant-quick-label">
+            1. Chọn màu sắc *
           </strong>
           <div className="variant-matrix-chips">
             {options.colors.map((c) => {
-              const isSelected = selectedColorsForGen.includes(c.ma_mau);
+              const colorId = Number(c.ma_mau);
+              const isSelected = selectedColorsForGen.includes(colorId);
               return (
-                <span
+                <button
+                  type="button"
                   key={c.ma_mau}
                   className={`variant-chip ${isSelected ? "active" : ""}`}
-                  onClick={() => onToggleColorForGen(c.ma_mau)}
+                  onClick={() => onToggleColorForGen(colorId)}
                 >
                   <span
                     className="variant-chip-color-dot"
                     style={{ background: c.ma_hex || "#888" }}
                   />
                   {c.ten_mau}
-                </span>
+                </button>
               );
             })}
           </div>
         </div>
 
-        <div style={{ marginBottom: "14px" }}>
-          <strong
-            style={{
-              fontSize: "12px",
-              color: "#374151",
-              display: "block",
-              marginBottom: "6px",
-            }}
-          >
-            2. Chọn các kích thước (Size):
+        <div style={{ marginBottom: "16px" }}>
+          <strong className="variant-quick-label">
+            2. Chọn kích thước (Size) *
           </strong>
           <div className="variant-matrix-chips">
             {options.sizes.map((s) => {
-              const isSelected = selectedSizesForGen.includes(s.ma_size);
+              const sizeId = Number(s.ma_size);
+              const isSelected = selectedSizesForGen.includes(sizeId);
               return (
-                <span
+                <button
+                  type="button"
                   key={s.ma_size}
                   className={`variant-chip ${isSelected ? "active" : ""}`}
-                  onClick={() => onToggleSizeForGen(s.ma_size)}
+                  onClick={() => onToggleSizeForGen(sizeId)}
                 >
                   {s.ten_size}
-                </span>
+                </button>
               );
             })}
           </div>
         </div>
 
         <div className="variant-matrix-actions">
-          <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
-            <span style={{ fontSize: "13px", color: "#4b5563" }}>
-              Tồn kho mặc định:
-            </span>
+          <div className="variant-quick-stock">
+            <strong className="variant-quick-label" style={{ marginBottom: 0 }}>
+              3. Tồn kho mỗi loại:
+            </strong>
             <input
               type="text"
               inputMode="numeric"
-              value={genDefaultStock}
+              value={genDefaultStock === 0 ? "" : genDefaultStock}
+              placeholder="0"
               onChange={(e) => {
                 const val = e.target.value.replace(/\D/g, "");
                 onChangeGenDefaultStock(val ? Number(val) : 0);
               }}
-              style={{
-                width: "80px",
-                padding: "4px 8px",
-                border: "1px solid #d1d5db",
-                borderRadius: "4px",
-                textAlign: "center",
-              }}
+              className="variant-stock-input"
             />
           </div>
 
-          <button
-            type="button"
-            className="variant-matrix-btn"
-            onClick={onGenerateVariants}
-          >
-            + Tạo {matrixCount > 0 ? matrixCount : ""} biến thể ngay
-          </button>
+          {validVariants.length > 0 ? (
+            <div className="variant-ready-badge">
+              <CheckCircle2 size={16} />
+              <span>
+                Đã tự động tạo{" "}
+                <strong>
+                  {validVariants.length} phân loại
+                </strong>{" "}
+                ({selectedColorsForGen.length} màu × {selectedSizesForGen.length}{" "}
+                size · Tổng kho: <strong>{totalStock}</strong>)
+              </span>
+            </div>
+          ) : (
+            <span className="variant-pending-hint">
+              Chọn ít nhất 1 màu và 1 size ở trên để lưu sản phẩm.
+            </span>
+          )}
         </div>
       </div>
 
-      <div className="product-variant-list">
-        {variants.map((variant, index) => (
-          <div className="product-variant-row" key={index}>
-            <div className="product-variant-number">{index + 1}</div>
+      {/* Thu gọn phần tùy chỉnh chi tiết từng biến thể */}
+      <div className="variant-advanced-bar">
+        <button
+          type="button"
+          className="variant-advanced-toggle"
+          onClick={() => setShowAdvanced((prev) => !prev)}
+        >
+          {showAdvanced ? <ChevronUp size={16} /> : <ChevronDown size={16} />}
+          <span>
+            {showAdvanced
+              ? "Ẩn danh sách tùy chỉnh chi tiết"
+              : `Tùy chỉnh riêng từng màu/size — SKU, giá riêng, tồn kho (${validVariants.length})`}
+          </span>
+        </button>
 
-            <label className="product-form-field">
-              <span>Màu sắc *</span>
-              <select
-                value={variant.ma_mau}
-                onChange={(event) =>
-                  onUpdateVariant(index, "ma_mau", event.target.value)
-                }
-                required
-              >
-                <option value="">Chọn màu</option>
-                {options.colors.map((item) => (
-                  <option key={item.ma_mau} value={item.ma_mau}>
-                    {item.ten_mau}
-                  </option>
-                ))}
-              </select>
-            </label>
-
-            <label className="product-form-field">
-              <span>Kích thước *</span>
-              <select
-                value={variant.ma_size}
-                onChange={(event) =>
-                  onUpdateVariant(index, "ma_size", event.target.value)
-                }
-                required
-              >
-                <option value="">Chọn size</option>
-                {options.sizes.map((item) => (
-                  <option key={item.ma_size} value={item.ma_size}>
-                    {item.ten_size}
-                  </option>
-                ))}
-              </select>
-            </label>
-
-            <label className="product-form-field">
-              <span>SKU *</span>
-              <input
-                value={variant.sku}
-                onChange={(event) =>
-                  onUpdateVariant(index, "sku", event.target.value)
-                }
-                placeholder="VD: EVA-001-S"
-                required
-              />
-            </label>
-
-            <label className="product-form-field">
-              <span>Tồn kho</span>
-              <input
-                type="text"
-                inputMode="numeric"
-                value={variant.so_luong_ton === 0 ? "" : variant.so_luong_ton}
-                placeholder="0"
-                onChange={(event) => {
-                  const val = event.target.value.replace(/\D/g, "");
-                  onUpdateVariant(index, "so_luong_ton", val ? Number(val) : 0);
-                }}
-              />
-            </label>
-
-            <label className="product-form-field">
-              <span>Giá riêng</span>
-              <input
-                type="text"
-                inputMode="numeric"
-                value={variant.gia_rieng}
-                onChange={(event) => {
-                  const val = event.target.value.replace(/\D/g, "");
-                  onUpdateVariant(
-                    index,
-                    "gia_rieng",
-                    val ? String(Number(val)) : ""
-                  );
-                }}
-                placeholder="Không bắt buộc"
-              />
-            </label>
-
-            <button
-              type="button"
-              className="product-remove-variant"
-              onClick={() => onRemoveVariant(index)}
-              disabled={variants.length === 1}
-              title="Xóa biến thể"
-            >
-              <Trash2 size={17} />
-            </button>
-          </div>
-        ))}
+        {showAdvanced && (
+          <button
+            type="button"
+            className="product-add-variant"
+            onClick={onAddVariant}
+          >
+            <Plus size={15} />
+            Thêm dòng thủ công
+          </button>
+        )}
       </div>
+
+      {showAdvanced && (
+        <div className="product-variant-list">
+          {variants.map((variant, index) => (
+            <div className="product-variant-row" key={index}>
+              <div className="product-variant-number">{index + 1}</div>
+
+              <label className="product-form-field">
+                <span>Màu sắc *</span>
+                <select
+                  value={variant.ma_mau}
+                  onChange={(event) =>
+                    onUpdateVariant(index, "ma_mau", event.target.value)
+                  }
+                >
+                  <option value="">Chọn màu</option>
+                  {options.colors.map((item) => (
+                    <option key={item.ma_mau} value={item.ma_mau}>
+                      {item.ten_mau}
+                    </option>
+                  ))}
+                </select>
+              </label>
+
+              <label className="product-form-field">
+                <span>Kích thước *</span>
+                <select
+                  value={variant.ma_size}
+                  onChange={(event) =>
+                    onUpdateVariant(index, "ma_size", event.target.value)
+                  }
+                >
+                  <option value="">Chọn size</option>
+                  {options.sizes.map((item) => (
+                    <option key={item.ma_size} value={item.ma_size}>
+                      {item.ten_size}
+                    </option>
+                  ))}
+                </select>
+              </label>
+
+              <label className="product-form-field">
+                <span>SKU *</span>
+                <input
+                  value={variant.sku}
+                  onChange={(event) =>
+                    onUpdateVariant(index, "sku", event.target.value)
+                  }
+                  placeholder="Tự sinh nếu để trống"
+                />
+              </label>
+
+              <label className="product-form-field">
+                <span>Tồn kho</span>
+                <input
+                  type="text"
+                  inputMode="numeric"
+                  value={variant.so_luong_ton === 0 ? "" : variant.so_luong_ton}
+                  placeholder="0"
+                  onChange={(event) => {
+                    const val = event.target.value.replace(/\D/g, "");
+                    onUpdateVariant(index, "so_luong_ton", val ? Number(val) : 0);
+                  }}
+                />
+              </label>
+
+              <label className="product-form-field">
+                <span>Giá riêng</span>
+                <input
+                  type="text"
+                  inputMode="numeric"
+                  value={variant.gia_rieng}
+                  onChange={(event) => {
+                    const val = event.target.value.replace(/\D/g, "");
+                    onUpdateVariant(
+                      index,
+                      "gia_rieng",
+                      val ? String(Number(val)) : ""
+                    );
+                  }}
+                  placeholder="Không bắt buộc"
+                />
+              </label>
+
+              <button
+                type="button"
+                className="product-remove-variant"
+                onClick={() => onRemoveVariant(index)}
+                disabled={variants.length === 1}
+                title="Xóa biến thể"
+              >
+                <Trash2 size={17} />
+              </button>
+            </div>
+          ))}
+        </div>
+      )}
     </section>
   );
 }

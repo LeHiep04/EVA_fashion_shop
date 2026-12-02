@@ -1,20 +1,117 @@
 import { useEffect, useState } from "react";
 import { Link, useParams } from "react-router-dom";
-import { ArrowLeft, ShoppingBag, Sparkles } from "lucide-react";
+import {
+  ArrowLeft,
+  ChevronDown,
+  ChevronLeft,
+  ChevronRight,
+  Ruler,
+  ShieldCheck,
+  ShoppingBag,
+  Sparkles,
+} from "lucide-react";
 
 import {
   getProductById,
   getProductImage,
+  resolveProductImageUrl,
   formatPrice,
 } from "../services/productService";
 
 import type {
   Product,
+  ProductSizeGuide,
   ProductVariant,
 } from "../types/product";
 
 import { useCart } from "../contexts/useCart";
 import VirtualTryOnModal from "../components/tryon/VirtualTryOnModal";
+
+const DEFAULT_CARE_INSTRUCTIONS =
+  "• Giặt tay nhẹ nhàng với nước lạnh dưới 30°C hoặc giặt máy chế độ nhẹ trong túi giặt.\n• Không sử dụng chất tẩy mạnh để bảo vệ màu sắc và chất liệu vải.\n• Phơi nơi thoáng mát, tránh ánh nắng trực tiếp và ủi ở nhiệt độ thấp.";
+
+const STANDARD_SIZE_PRESETS: Record<
+  string,
+  Omit<ProductSizeGuide, "ma_size" | "ten_size">
+> = {
+  XS: {
+    chieu_cao_min: 148,
+    chieu_cao_max: 155,
+    can_nang_min: 38,
+    can_nang_max: 44,
+    vong_nguc: 80,
+    vong_eo: 62,
+    ghi_chu: "Phom nhỏ gọn",
+  },
+  S: {
+    chieu_cao_min: 152,
+    chieu_cao_max: 160,
+    can_nang_min: 44,
+    can_nang_max: 50,
+    vong_nguc: 84,
+    vong_eo: 66,
+    ghi_chu: "Phom chuẩn",
+  },
+  M: {
+    chieu_cao_min: 156,
+    chieu_cao_max: 165,
+    can_nang_min: 50,
+    can_nang_max: 56,
+    vong_nguc: 88,
+    vong_eo: 70,
+    ghi_chu: "Phom chuẩn",
+  },
+  L: {
+    chieu_cao_min: 160,
+    chieu_cao_max: 168,
+    can_nang_min: 56,
+    can_nang_max: 62,
+    vong_nguc: 92,
+    vong_eo: 74,
+    ghi_chu: "Thoải mái",
+  },
+  XL: {
+    chieu_cao_min: 163,
+    chieu_cao_max: 172,
+    can_nang_min: 62,
+    can_nang_max: 68,
+    vong_nguc: 96,
+    vong_eo: 78,
+    ghi_chu: "Phom rộng thoải mái",
+  },
+};
+
+const formatRange = (
+  min: number | string | null | undefined,
+  max: number | string | null | undefined
+) => {
+  const hasMin = min !== null && min !== undefined && String(min).trim() !== "";
+  const hasMax = max !== null && max !== undefined && String(max).trim() !== "";
+  if (hasMin && hasMax) return `${min} - ${max}`;
+  if (hasMin) return `Từ ${min}`;
+  if (hasMax) return `Đến ${max}`;
+  return "—";
+};
+
+const formatMeasure = (value: number | string | null | undefined) => {
+  if (value === null || value === undefined || String(value).trim() === "") {
+    return "—";
+  }
+  return String(value);
+};
+
+const ZOOM_FACTOR = 2.6;
+const ZOOM_PREVIEW_WIDTH = 440;
+const ZOOM_PREVIEW_HEIGHT = 500;
+
+interface ZoomState {
+  imgWidth: number;
+  imgHeight: number;
+  lensWidth: number;
+  lensHeight: number;
+  lensLeft: number;
+  lensTop: number;
+}
 
 const ProductDetail = () => {
   const { id } = useParams();
@@ -30,6 +127,11 @@ const ProductDetail = () => {
   }>({ productId: null, sizeId: null, colorId: null });
   const [message, setMessage] = useState("");
   const [tryOnOpen, setTryOnOpen] = useState(false);
+  const [imageSelection, setImageSelection] = useState<{
+    productId: number | null;
+    index: number;
+  }>({ productId: null, index: 0 });
+  const [zoomState, setZoomState] = useState<ZoomState | null>(null);
 
   const productId = Number(id);
   const selectedSizeId =
@@ -194,6 +296,87 @@ const ProductDetail = () => {
     setMessage("Đã thêm sản phẩm vào giỏ hàng.");
   };
 
+  const galleryImages = Array.from(
+    new Set(
+      (product.images && product.images.length > 0
+        ? product.images.map((item) => resolveProductImageUrl(item.url_anh))
+        : [getProductImage(product)]
+      ).filter(Boolean)
+    )
+  );
+
+  const activeImageIndex =
+    imageSelection.productId === productId &&
+    imageSelection.index >= 0 &&
+    imageSelection.index < galleryImages.length
+      ? imageSelection.index
+      : 0;
+  const activeImageUrl =
+    galleryImages[activeImageIndex] || getProductImage(product);
+
+  const handleSelectImage = (index: number) => {
+    setImageSelection({ productId, index });
+  };
+
+  const handlePrevImage = () => {
+    const prevIndex =
+      (activeImageIndex - 1 + galleryImages.length) % galleryImages.length;
+    setImageSelection({ productId, index: prevIndex });
+    setZoomState(null);
+  };
+
+  const handleNextImage = () => {
+    const nextIndex = (activeImageIndex + 1) % galleryImages.length;
+    setImageSelection({ productId, index: nextIndex });
+    setZoomState(null);
+  };
+
+  const handleImageMouseMove = (event: React.MouseEvent<HTMLDivElement>) => {
+    if (
+      typeof window === "undefined" ||
+      window.innerWidth < 1024 ||
+      !window.matchMedia("(hover: hover) and (pointer: fine)").matches
+    ) {
+      return;
+    }
+
+    const rect = event.currentTarget.getBoundingClientRect();
+    const imgWidth = rect.width;
+    const imgHeight = rect.height;
+    if (imgWidth <= 0 || imgHeight <= 0) return;
+
+    const lensWidth = Math.min(ZOOM_PREVIEW_WIDTH / ZOOM_FACTOR, imgWidth * 0.65);
+    const lensHeight = Math.min(
+      ZOOM_PREVIEW_HEIGHT / ZOOM_FACTOR,
+      imgHeight * 0.65
+    );
+
+    const cursorX = event.clientX - rect.left;
+    const cursorY = event.clientY - rect.top;
+
+    const lensLeft = Math.max(
+      0,
+      Math.min(cursorX - lensWidth / 2, imgWidth - lensWidth)
+    );
+    const lensTop = Math.max(
+      0,
+      Math.min(cursorY - lensHeight / 2, imgHeight - lensHeight)
+    );
+
+    setZoomState({
+      imgWidth,
+      imgHeight,
+      lensWidth,
+      lensHeight,
+      lensLeft,
+      lensTop,
+    });
+  };
+
+  const handleImageMouseLeave = () => {
+    setZoomState(null);
+  };
+
   return (
     <div className="product-detail-page container">
       <Link to="/products" className="back-link">
@@ -202,11 +385,108 @@ const ProductDetail = () => {
       </Link>
 
       <div className="product-detail">
-        <div className="detail-image">
-          <img
-            src={getProductImage(product)}
-            alt={product.ten_sp}
-          />
+        <div
+          className={`detail-gallery ${
+            galleryImages.length > 1 ? "has-thumbs" : ""
+          }`}
+        >
+          <div
+            className={`detail-image ${zoomState ? "is-zooming" : ""}`}
+            onMouseMove={handleImageMouseMove}
+            onMouseLeave={handleImageMouseLeave}
+          >
+            <img src={activeImageUrl} alt={product.ten_sp} draggable={false} />
+
+            {zoomState && (
+              <div
+                className="detail-zoom-lens"
+                aria-hidden="true"
+                style={{
+                  width: `${zoomState.lensWidth}px`,
+                  height: `${zoomState.lensHeight}px`,
+                  left: `${zoomState.lensLeft}px`,
+                  top: `${zoomState.lensTop}px`,
+                }}
+              />
+            )}
+
+            {galleryImages.length > 1 && (
+              <>
+                <button
+                  type="button"
+                  className="detail-gallery-nav prev"
+                  onMouseEnter={handleImageMouseLeave}
+                  onMouseMove={(event) => event.stopPropagation()}
+                  onClick={handlePrevImage}
+                  aria-label="Ảnh trước"
+                >
+                  <ChevronLeft size={20} />
+                </button>
+
+                <button
+                  type="button"
+                  className="detail-gallery-nav next"
+                  onMouseEnter={handleImageMouseLeave}
+                  onMouseMove={(event) => event.stopPropagation()}
+                  onClick={handleNextImage}
+                  aria-label="Ảnh tiếp theo"
+                >
+                  <ChevronRight size={20} />
+                </button>
+
+                <span className="detail-gallery-counter">
+                  {activeImageIndex + 1} / {galleryImages.length}
+                </span>
+              </>
+            )}
+          </div>
+
+          {zoomState && (
+            <div
+              className="detail-zoom-preview"
+              aria-hidden="true"
+              style={{
+                width: `${ZOOM_PREVIEW_WIDTH}px`,
+                height: `${ZOOM_PREVIEW_HEIGHT}px`,
+              }}
+            >
+              <img
+                src={activeImageUrl}
+                alt=""
+                draggable={false}
+                style={{
+                  width: `${zoomState.imgWidth * ZOOM_FACTOR}px`,
+                  height: `${zoomState.imgHeight * ZOOM_FACTOR}px`,
+                  transform: `translate(${-zoomState.lensLeft * ZOOM_FACTOR}px, ${-zoomState.lensTop * ZOOM_FACTOR}px)`,
+                }}
+              />
+            </div>
+          )}
+
+          {galleryImages.length > 1 && (
+            <div
+              className="detail-thumbnails"
+              aria-label="Danh sách hình ảnh sản phẩm"
+            >
+              {galleryImages.map((imgUrl, index) => (
+                <button
+                  type="button"
+                  key={imgUrl}
+                  className={`detail-thumb-btn ${
+                    index === activeImageIndex ? "active" : ""
+                  }`}
+                  onClick={() => handleSelectImage(index)}
+                  aria-label={`Xem ảnh ${index + 1}`}
+                  aria-pressed={index === activeImageIndex}
+                >
+                  <img
+                    src={imgUrl}
+                    alt={`${product.ten_sp} - ảnh ${index + 1}`}
+                  />
+                </button>
+              ))}
+            </div>
+          )}
         </div>
 
         <div className="detail-content">
@@ -303,23 +583,119 @@ const ProductDetail = () => {
                   </p>
                 )}
               </div>
-
-              <div className="variant-stock">
-                <span>Tình trạng kho</span>
-                <strong>
-                  {selectedVariant
-                    ? selectedVariant.so_luong_ton > 0
-                      ? `Còn ${selectedVariant.so_luong_ton} sản phẩm`
-                      : "Hết hàng"
-                    : "Hết hàng"}
-                </strong>
-              </div>
             </>
           ) : (
             <p className="variant-warning">
               Sản phẩm chưa có thông tin kích thước và màu sắc.
             </p>
           )}
+
+          {(() => {
+            const dbSizeGuides = product.sizeGuides ?? [];
+            const fallbackSizeGuides: ProductSizeGuide[] =
+              dbSizeGuides.length > 0
+                ? dbSizeGuides
+                : sizes
+                    .map((s) => {
+                      const preset =
+                        STANDARD_SIZE_PRESETS[s.ten_size.trim().toUpperCase()];
+                      if (!preset) return null;
+                      return {
+                        ma_size: s.ma_size,
+                        ten_size: s.ten_size,
+                        ...preset,
+                      };
+                    })
+                    .filter((item): item is ProductSizeGuide => item !== null);
+            const isFallbackSizeGuide = dbSizeGuides.length === 0;
+            const careText =
+              product.huong_dan_bao_quan?.trim() || DEFAULT_CARE_INSTRUCTIONS;
+
+            return (
+              <div className="detail-accordions">
+                <details className="detail-accordion" open>
+                  <summary className="detail-accordion-trigger">
+                    <span className="detail-accordion-title">
+                      <ShieldCheck size={16} />
+                      Hướng dẫn bảo quản
+                    </span>
+                    <ChevronDown size={16} className="detail-accordion-chevron" />
+                  </summary>
+                  <div className="detail-accordion-body">
+                    <p className="detail-care-text">{careText}</p>
+                  </div>
+                </details>
+
+                <details className="detail-accordion" open>
+                  <summary className="detail-accordion-trigger">
+                    <span className="detail-accordion-title">
+                      <Ruler size={16} />
+                      Chi tiết bảng size
+                    </span>
+                    <ChevronDown size={16} className="detail-accordion-chevron" />
+                  </summary>
+                  <div className="detail-accordion-body">
+                    {fallbackSizeGuides.length > 0 ? (
+                      <>
+                        <div className="detail-size-table-wrap">
+                          <table className="detail-size-table">
+                            <thead>
+                              <tr>
+                                <th>Size</th>
+                                <th>Chiều cao (cm)</th>
+                                <th>Cân nặng (kg)</th>
+                                <th>Ngực (cm)</th>
+                                <th>Eo (cm)</th>
+                              </tr>
+                            </thead>
+                            <tbody>
+                              {fallbackSizeGuides.map((row) => {
+                                const isActiveRow =
+                                  selectedVariant?.ma_size === row.ma_size;
+                                return (
+                                  <tr
+                                    key={`${row.ma_size}-${row.ten_size}`}
+                                    className={isActiveRow ? "active-size-row" : ""}
+                                  >
+                                    <td>
+                                      <strong>{row.ten_size}</strong>
+                                    </td>
+                                    <td>
+                                      {formatRange(
+                                        row.chieu_cao_min,
+                                        row.chieu_cao_max
+                                      )}
+                                    </td>
+                                    <td>
+                                      {formatRange(
+                                        row.can_nang_min,
+                                        row.can_nang_max
+                                      )}
+                                    </td>
+                                    <td>{formatMeasure(row.vong_nguc)}</td>
+                                    <td>{formatMeasure(row.vong_eo)}</td>
+                                  </tr>
+                                );
+                              })}
+                            </tbody>
+                          </table>
+                        </div>
+                        <p className="detail-size-note">
+                          {isFallbackSizeGuide
+                            ? "Thông số tham khảo chuẩn EVA (sai số ±1–2cm tùy chất liệu vải)."
+                            : "Thông số đo thực tế theo thiết kế sản phẩm (sai số ±1–2cm)."}
+                        </p>
+                      </>
+                    ) : (
+                      <p className="detail-care-text">
+                        Sản phẩm Freesize hoặc bảng thông số size đang được cập nhật.
+                      </p>
+                    )}
+                  </div>
+                </details>
+              </div>
+            );
+          })()}
 
           <div className="detail-information">
             <p>
@@ -377,8 +753,9 @@ const ProductDetail = () => {
       <VirtualTryOnModal
         isOpen={tryOnOpen}
         onClose={() => setTryOnOpen(false)}
+        productId={product.ma_sp}
         productName={product.ten_sp}
-        garmentImageUrl={getProductImage(product)}
+        garmentImageUrl={activeImageUrl}
       />
     </div>
   );

@@ -12,11 +12,34 @@ export interface ProductVariant {
   trang_thai: number;
 }
 
+export interface ProductImage {
+  ma_anh: number;
+  ma_sp: number;
+  url_anh: string;
+  la_anh_chinh: number;
+  thu_tu: number;
+}
+
+export interface ProductSizeGuide {
+  ma_bang_size?: number;
+  ma_sp?: number;
+  ma_size: number;
+  ten_size: string;
+  chieu_cao_min: number | string | null;
+  chieu_cao_max: number | string | null;
+  can_nang_min: number | string | null;
+  can_nang_max: number | string | null;
+  vong_nguc: number | string | null;
+  vong_eo: number | string | null;
+  ghi_chu: string | null;
+}
+
 export interface Product {
   ma_sp: number;
   ma_dm?: number;
   ten_sp: string;
   mo_ta: string | null;
+  huong_dan_bao_quan?: string | null;
   gia: number | string;
   gia_khuyen_mai: number | string | null;
   trang_thai: "NEW" | "ON_SALE" | "OUT_OF_STOCK" | "HIDDEN";
@@ -25,8 +48,10 @@ export interface Product {
   anh?: string | null;
   image_url?: string | null;
 
-  // Danh sách biến thể của sản phẩm
+  // Danh sách biến thể, hình ảnh & bảng size của sản phẩm
   variants?: ProductVariant[];
+  images?: ProductImage[];
+  sizeGuides?: ProductSizeGuide[];
 }
 
 export interface ProductListResponse {

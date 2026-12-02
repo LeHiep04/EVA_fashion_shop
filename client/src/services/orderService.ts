@@ -87,6 +87,19 @@ export const getMyOrderById = async (id: number) => {
 
   return response.data.data;
 };
+
+export const cancelMyOrder = async (id: number, ly_do?: string) => {
+  const response = await api.patch<{ success: boolean; message?: string }>(
+    `/orders/my/${id}/cancel`,
+    { ly_do }
+  );
+
+  if (!response.data.success) {
+    throw new Error(response.data.message || "Không thể hủy đơn hàng.");
+  }
+
+  return response.data;
+};
 // ADMIN: Lấy danh sách đơn hàng
 export const getOrders = async (params?: {
   keyword?: string;

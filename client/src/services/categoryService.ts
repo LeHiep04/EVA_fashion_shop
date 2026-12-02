@@ -1,4 +1,5 @@
 
+import axios from "axios";
 import api from "./api";
 import type { Category, CategoryPayload } from "../types/category";
 
@@ -26,6 +27,11 @@ export async function getCategories(
   }
 
   return response.data.data;
+}
+
+export async function getActiveCategories(): Promise<Category[]> {
+  const categories = await getCategories();
+  return [...categories].sort((a, b) => a.ma_dm - b.ma_dm);
 }
 
 export async function createCategory(
@@ -60,26 +66,24 @@ export async function updateCategory(
   return response.data;
 }
 
-export async function hideCategory(id: number) {
-  const response = await api.patch(`/categories/${id}/hide`);
+export async function deleteCategory(id: number) {
+  try {
+    const response = await api.delete(`/categories/${id}`);
 
-  if (!response.data.success) {
-    throw new Error(
-      response.data.message || "Không thể ẩn danh mục."
-    );
+    if (!response.data.success) {
+      throw new Error(
+        response.data.message || "Không thể xóa danh mục."
+      );
+    }
+
+    return response.data;
+  } catch (error) {
+    if (axios.isAxiosError(error)) {
+      const serverMsg = (error.response?.data as { message?: string } | undefined)?.message;
+      if (serverMsg) {
+        throw new Error(serverMsg, { cause: error });
+      }
+    }
+    throw error;
   }
-
-  return response.data;
-}
-
-export async function restoreCategory(id: number) {
-  const response = await api.patch(`/categories/${id}/restore`);
-
-  if (!response.data.success) {
-    throw new Error(
-      response.data.message || "Không thể khôi phục danh mục."
-    );
-  }
-
-  return response.data;
 }

@@ -38,51 +38,6 @@
   font-weight: 500;
 }
 
-.order-timeline {
-  display: grid;
-  grid-template-columns: repeat(5, 1fr);
-  gap: 8px;
-}
-
-.order-timeline-step {
-  position: relative;
-  display: grid;
-  justify-items: center;
-  gap: 10px;
-  color: #aaa;
-  font-size: 11px;
-  text-align: center;
-}
-
-.order-timeline-dot {
-  width: 13px;
-  height: 13px;
-  border: 2px solid #ddd;
-  border-radius: 50%;
-  background: white;
-}
-
-.order-timeline-step.active {
-  color: #8b7056;
-}
-
-.order-timeline-step.active .order-timeline-dot {
-  border-color: #a58b70;
-  background: #a58b70;
-}
-
-.order-current-status {
-  margin: 24px 0 0;
-  padding-top: 16px;
-  border-top: 1px solid #eee9e3;
-  color: #777;
-  font-size: 13px;
-}
-
-.order-current-status strong {
-  color: #8b7056;
-}
-
 .order-cancelled {
   padding: 15px;
   background: #fbeeee;
