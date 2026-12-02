@@ -3,15 +3,73 @@ import axios from "axios";
 import api from "./api";
 import type { CartPricing } from "./voucherService";
 
-export interface ShippingAddress {
-  ma_dia_chi: number;
+export type AddressVersion = 1 | 2;
+
+export interface MapCoordinates {
+  latitude: number;
+  longitude: number;
+}
+
+interface AddressContact {
   nguoi_nhan: string;
   so_dien_thoai: string;
   dia_chi_chi_tiet: string;
+}
+
+interface AddressLocation {
   phuong_xa: string;
-  quan_huyen: string;
+  quan_huyen: string | null;
   tinh_thanh: string;
+}
+
+interface GhnAddressCodes {
+  ghn_address_version: AddressVersion | null;
+  ghn_province_id: number | null;
+  ghn_district_id: number | null;
+  ghn_ward_code: string | null;
+  ghn_ward_id_v2: number | null;
+}
+
+export interface ShippingAddress extends AddressContact, AddressLocation, GhnAddressCodes {
+  ma_dia_chi: number;
   mac_dinh: number;
+  latitude: number | null;
+  longitude: number | null;
+  is_standardized: boolean;
+}
+
+export interface AddressCapabilities {
+  schema_ready: boolean;
+  catalog_configured: boolean;
+  require_standardized: boolean;
+}
+
+export interface AddressBook {
+  data: ShippingAddress[];
+  capabilities: AddressCapabilities;
+}
+
+export const legacyAddressCapabilities: AddressCapabilities = {
+  schema_ready: false,
+  catalog_configured: false,
+  require_standardized: false,
+};
+
+export function formatShippingAddress(address: Record<keyof AddressLocation | "dia_chi_chi_tiet", string | null>) {
+  return [address.dia_chi_chi_tiet, address.phuong_xa, address.quan_huyen, address.tinh_thanh]
+    .filter(Boolean).join(", ");
+}
+
+export function getAddressError(error: unknown, fallback: string) {
+  if (axios.isAxiosError<{ message?: string }>(error)) {
+    return error.response?.data?.message || fallback;
+  }
+  return error instanceof Error ? error.message : fallback;
+}
+
+export function addressUpdateRequired(error: unknown) {
+  return axios.isAxiosError<{ code?: string }>(error)
+    && error.response?.data?.code === "ADDRESS_UPDATE_REQUIRED";
 }
 
 export interface CheckoutItem {
@@ -34,18 +92,22 @@ export interface CreatedOrder {
   trang_thai: string;
 }
 
-export async function getMyAddresses() {
+export async function getMyAddresses(signal?: AbortSignal): Promise<AddressBook> {
   const response = await api.get<{
     success: boolean;
     data: ShippingAddress[];
+    capabilities?: AddressCapabilities;
     message?: string;
-  }>("/checkout/addresses");
+  }>("/checkout/addresses", { signal });
 
   if (!response.data.success) {
     throw new Error(response.data.message || "Không thể lấy địa chỉ giao hàng.");
   }
 
-  return response.data.data;
+  return {
+    data: response.data.data,
+    capabilities: response.data.capabilities ?? legacyAddressCapabilities,
+  };
 }
 
 export async function createCheckoutOrder(data: CreateOrderData) {
@@ -69,12 +131,20 @@ export function getUpdatedCheckoutPricing(error: unknown) {
   }
 }
 
-export type AddressFormData = Omit<ShippingAddress, "ma_dia_chi" | "mac_dinh"> & {
-  mac_dinh: boolean;
+export type AddressFormData = AddressContact & Partial<AddressLocation & GhnAddressCodes> & {
+  mac_dinh?: boolean;
+  latitude?: number | null;
+  longitude?: number | null;
 };
 
+interface AddressSaveResponse {
+  success: boolean;
+  message?: string;
+  data: { ma_dia_chi: number };
+}
+
 export async function addAddress(data: AddressFormData) {
-  const response = await api.post("/checkout/addresses", data);
+  const response = await api.post<AddressSaveResponse>("/checkout/addresses", data);
 
   if (!response.data.success) {
     throw new Error(response.data.message || "Thêm địa chỉ thất bại.");
@@ -87,7 +157,7 @@ export async function updateAddress(
   id: number,
   data: AddressFormData
 ) {
-  const response = await api.put(`/checkout/addresses/${id}`, data);
+  const response = await api.put<AddressSaveResponse>(`/checkout/addresses/${id}`, data);
 
   if (!response.data.success) {
     throw new Error(response.data.message || "Cập nhật địa chỉ thất bại.");

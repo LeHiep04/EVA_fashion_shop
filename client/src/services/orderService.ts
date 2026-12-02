@@ -35,7 +35,7 @@ export interface OrderDetail extends MyOrder {
   sdt_nguoi_nhan: string;
   dia_chi_chi_tiet: string;
   phuong_xa: string;
-  quan_huyen: string;
+  quan_huyen: string | null;
   tinh_thanh: string;
   ghi_chu: string | null;
   ma_giao_dich: string | null;

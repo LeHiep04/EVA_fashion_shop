@@ -15,7 +15,7 @@ export interface CustomerAddress {
   so_dien_thoai: string;
   dia_chi_chi_tiet: string;
   phuong_xa: string;
-  quan_huyen: string;
+  quan_huyen: string | null;
   tinh_thanh: string;
   mac_dinh: number | boolean;
 }

@@ -13,6 +13,7 @@ import {
 } from "lucide-react";
 
 import customerService from "../../services/customerService";
+import { formatShippingAddress } from "../../services/checkoutService";
 import { getOrderStatusLabel } from "../../utils/orderStatus";
 import type {
   Customer,
@@ -291,8 +292,7 @@ const AdminCustomers = () => {
                       </p>
 
                       <p>
-                        {address.dia_chi_chi_tiet}, {address.phuong_xa},{" "}
-                        {address.quan_huyen}, {address.tinh_thanh}
+                        {formatShippingAddress(address)}
                       </p>
                     </div>
                   ))

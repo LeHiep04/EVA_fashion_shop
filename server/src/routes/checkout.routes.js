@@ -9,6 +9,7 @@ import {
   removeMyAddress,
   chooseDefaultAddress,
 } from "../controllers/checkout.controller.js";
+import { listDistricts, listProvinces, listWards } from "../controllers/shipping.controller.js";
 
 import {
   authenticateToken,
@@ -18,6 +19,10 @@ import {
 const router = express.Router();
 
 router.use(authenticateToken, authorizeRoles("CUSTOMER"));
+
+router.get("/address-catalog/provinces", listProvinces);
+router.get("/address-catalog/provinces/:provinceId/districts", listDistricts);
+router.get("/address-catalog/provinces/:provinceId/wards", listWards);
 
 // Quản lý địa chỉ
 router.get("/addresses", getMyAddresses);

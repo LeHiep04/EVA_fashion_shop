@@ -130,7 +130,8 @@
   grid-column: 1 / -1;
 }
 
-.address-form-grid input {
+.address-form-grid input,
+.address-form-grid select {
   width: 100%;
   min-height: 44px;
   padding: 0 13px;
@@ -143,12 +144,66 @@
   box-sizing: border-box;
 }
 
-.address-form-grid input:focus {
+.address-form-grid input:focus,
+.address-form-grid select:focus-visible {
   border-color: #9a795c;
 }
 
 .address-form-grid input::placeholder {
   color: #aaa39c;
+}
+
+.address-form-fields {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.address-catalog-field { min-width: 0; }
+
+.address-catalog-error,
+.address-form-note {
+  margin: 0;
+  color: #76563b;
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.address-catalog-error { margin-top: 6px; }
+.address-catalog-error .address-text-button { margin-left: 8px; }
+
+.address-map-section {
+  display: grid;
+  gap: 8px;
+  margin-top: 16px;
+}
+
+.address-text-button {
+  display: inline-flex;
+  align-items: center;
+  justify-self: start;
+  gap: 5px;
+  padding: 4px 0;
+  border: 0;
+  background: transparent;
+  color: #76563b;
+  font: inherit;
+  font-size: 13px;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+
+.address-update-badge,
+.checkout-address-name .address-update-badge {
+  display: inline-block;
+  padding: 3px 8px;
+  color: #8d4616;
+  background: #faedd9;
+  border-radius: 5px;
+  font-size: 11px;
+  font-weight: 600;
 }
 
 .address-default-checkbox {

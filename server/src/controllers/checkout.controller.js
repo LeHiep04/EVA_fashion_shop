@@ -17,7 +17,7 @@ export const getMyAddresses = async (req, res, next) => {
 
     return res.json({
       success: true,
-      data: addresses,
+      ...addresses,
     });
   } catch (error) {
     next(error);

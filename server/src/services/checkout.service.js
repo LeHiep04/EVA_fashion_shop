@@ -7,6 +7,13 @@ import {
   readCartInteger,
 } from "./cart-pricing.service.js";
 import { groupFlashSaleQuantities } from "./product-sale.service.js";
+import {
+  canRequireStandardizedAddress,
+  hasShippingAddressSchema,
+  isStandardizedAddress,
+  lockCustomerForAddressWrites,
+} from "./address.service.js";
+import { ShippingAddressError } from "../utils/shipping-address-error.js";
 
 const createError = (message, status = 400) => {
   const error = new Error(message);
@@ -33,6 +40,8 @@ export const createCheckoutOrder = async (ma_tk, data) => {
 
   const normalizedItems = normalizeCartItems(items);
 
+  const requireStandardized = canRequireStandardizedAddress() && await hasShippingAddressSchema();
+  const addressProjection = requireStandardized ? "ma_dia_chi, ghn_address_version" : "ma_dia_chi";
   const connection = await db.getConnection();
 
   try {
@@ -49,9 +58,10 @@ export const createCheckoutOrder = async (ma_tk, data) => {
     }
 
     const ma_kh = customers[0].ma_kh;
+    await lockCustomerForAddressWrites(connection, ma_kh);
 
     const [addresses] = await connection.query(
-      `SELECT ma_dia_chi
+      `SELECT ${addressProjection}
        FROM dia_chi
        WHERE ma_dia_chi = ? AND ma_kh = ?
        FOR UPDATE`,
@@ -60,6 +70,11 @@ export const createCheckoutOrder = async (ma_tk, data) => {
 
     if (!addresses.length) {
       throw createError("Địa chỉ nhận hàng không hợp lệ.", 400);
+    }
+    if (requireStandardized && !isStandardizedAddress(addresses[0])) {
+      throw new ShippingAddressError(
+        422, "ADDRESS_UPDATE_REQUIRED", "Vui lòng cập nhật địa chỉ nhận hàng trước khi đặt hàng.",
+      );
     }
 
     const pricing = await calculateOrderPricing(normalizedItems, {

@@ -1,138 +1,44 @@
 
-import { useEffect, useState } from "react";
+import { useState } from "react";
+import { MapPin, Plus, Pencil, Trash2, Star, X } from "lucide-react";
+import ShippingAddressForm from "../components/common/ShippingAddressForm";
+import { useProductQuery } from "../hooks/useProductQuery";
 import {
-  MapPin,
-  Plus,
-  Pencil,
-  Trash2,
-  Star,
-  X,
-  Save,
-} from "lucide-react";
-
-import {
-  getMyAddresses,
-  addAddress,
-  updateAddress,
-  deleteAddress,
-  setDefaultAddress,
-  type ShippingAddress,
-  type AddressFormData,
+  getMyAddresses, addAddress, updateAddress, deleteAddress, setDefaultAddress,
+  formatShippingAddress, getAddressError, type ShippingAddress, type AddressFormData,
 } from "../services/checkoutService";
 
-import "../styles/addresses.css";
-
-const initialForm: AddressFormData = {
-  nguoi_nhan: "",
-  so_dien_thoai: "",
-  dia_chi_chi_tiet: "",
-  phuong_xa: "",
-  quan_huyen: "",
-  tinh_thanh: "",
-  mac_dinh: false,
-};
-
 const Addresses = () => {
-  const [addresses, setAddresses] = useState<ShippingAddress[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [saving, setSaving] = useState(false);
-  const [showForm, setShowForm] = useState(false);
-  const [editingId, setEditingId] = useState<number | null>(null);
-  const [form, setForm] = useState<AddressFormData>(initialForm);
+  const { data: book, loading, error: loadError, retry: reloadAddresses } =
+    useProductQuery(getMyAddresses, "Không thể tải danh sách địa chỉ.");
+  const addresses = book?.data ?? [];
+  const useCatalog = book?.capabilities.schema_ready && book.capabilities.catalog_configured;
+  const hasSingleDefault = addresses.filter((address) => Number(address.mac_dinh) === 1).length === 1;
+  const [form, setForm] = useState<{ address?: ShippingAddress }>();
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
 
-  const fetchAddresses = async () => {
-    try {
-        const data = await getMyAddresses();
-
-        setAddresses(data);
-        setError("");
-    } catch (err) {
-        setError(
-        err instanceof Error
-            ? err.message
-            : "Không thể tải danh sách địa chỉ."
-        );
-    } finally {
-        setLoading(false);
-    }
-    };
-
-    useEffect(() => {
-    void Promise.resolve().then(() => fetchAddresses());
-    }, []);
-
-  const openAddForm = () => {
-    setEditingId(null);
-    setForm({
-      ...initialForm,
-      mac_dinh: addresses.length === 0,
-    });
+  const openForm = (address?: ShippingAddress) => {
     setError("");
     setSuccess("");
-    setShowForm(true);
+    setForm({ address });
   };
 
-  const openEditForm = (address: ShippingAddress) => {
-    setEditingId(address.ma_dia_chi);
-    setForm({
-      nguoi_nhan: address.nguoi_nhan,
-      so_dien_thoai: address.so_dien_thoai,
-      dia_chi_chi_tiet: address.dia_chi_chi_tiet,
-      phuong_xa: address.phuong_xa,
-      quan_huyen: address.quan_huyen,
-      tinh_thanh: address.tinh_thanh,
-      mac_dinh: Boolean(address.mac_dinh),
-    });
-    setError("");
-    setSuccess("");
-    setShowForm(true);
-  };
-
-  const handleChange = (
-    event: React.ChangeEvent<HTMLInputElement>
-  ) => {
-    const { name, value, type, checked } = event.target;
-
-    setForm((prev) => ({
-      ...prev,
-      [name]: type === "checkbox" ? checked : value,
-    }));
-  };
-
-  const handleSubmit = async (event: React.FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
-
-    try {
-      setSaving(true);
-      setError("");
-      setSuccess("");
-
-      if (editingId !== null) {
-        await updateAddress(editingId, form);
-        setSuccess("Cập nhật địa chỉ thành công.");
-      } else {
-        await addAddress(form);
-        setSuccess("Thêm địa chỉ thành công.");
-      }
-
-      setShowForm(false);
-      setEditingId(null);
-      setForm(initialForm);
-      await fetchAddresses();
-    } catch (err) {
-      setError(
-        err instanceof Error ? err.message : "Có lỗi xảy ra."
-      );
-    } finally {
-      setSaving(false);
+  const saveAddress = async (data: AddressFormData) => {
+    if (form?.address) {
+      await updateAddress(form.address.ma_dia_chi, data);
+      setSuccess("Cập nhật địa chỉ thành công.");
+    } else {
+      await addAddress(data);
+      setSuccess("Thêm địa chỉ thành công.");
     }
+    setForm(undefined);
+    reloadAddresses();
   };
 
   const handleDelete = async (id: number) => {
     const confirmed = window.confirm(
-      "Mày có chắc muốn xóa địa chỉ này không?"
+      "Bạn có chắc muốn xóa địa chỉ này không?"
     );
 
     if (!confirmed) return;
@@ -143,10 +49,10 @@ const Addresses = () => {
 
       await deleteAddress(id);
       setSuccess("Đã xóa địa chỉ.");
-      await fetchAddresses();
+      reloadAddresses();
     } catch (err) {
       setError(
-        err instanceof Error ? err.message : "Không thể xóa địa chỉ."
+        getAddressError(err, "Không thể xóa địa chỉ.")
       );
     }
   };
@@ -158,12 +64,10 @@ const Addresses = () => {
 
       await setDefaultAddress(id);
       setSuccess("Đã đặt địa chỉ mặc định.");
-      await fetchAddresses();
+      reloadAddresses();
     } catch (err) {
       setError(
-        err instanceof Error
-          ? err.message
-          : "Không thể đặt địa chỉ mặc định."
+        getAddressError(err, "Không thể đặt địa chỉ mặc định.")
       );
     }
   };
@@ -175,13 +79,14 @@ const Addresses = () => {
           <div>
             <span className="addresses-eyebrow">TÀI KHOẢN CỦA TÔI</span>
             <h1>Sổ địa chỉ</h1>
-            <p>Quản lý địa chỉ nhận hàng của mày tại đây.</p>
+            <p>Quản lý địa chỉ nhận hàng của bạn tại đây.</p>
           </div>
 
           <button
             type="button"
             className="address-add-button"
-            onClick={openAddForm}
+            disabled={!book}
+            onClick={() => openForm()}
           >
             <Plus size={18} />
             Thêm địa chỉ
@@ -200,124 +105,24 @@ const Addresses = () => {
           </div>
         )}
 
-        {showForm && (
+        {book?.capabilities.schema_ready && !book.capabilities.catalog_configured && (
+          <p className="address-form-note" role="status">Danh mục địa chỉ GHN chưa được cấu hình.</p>
+        )}
+
+        {form && book && (
           <section className="address-form-card">
             <div className="address-form-heading">
-              <div>
-                <h2>
-                  {editingId !== null ? "Chỉnh sửa địa chỉ" : "Thêm địa chỉ mới"}
-                </h2>
-                <p>Nhập đầy đủ thông tin giao hàng.</p>
-              </div>
-
-              <button
-                type="button"
-                className="address-close-button"
-                onClick={() => setShowForm(false)}
-                aria-label="Đóng biểu mẫu"
-              >
+              <h2>{form.address ? "Chỉnh sửa địa chỉ" : "Thêm địa chỉ mới"}</h2>
+              <button type="button" className="address-close-button" onClick={() => setForm(undefined)}
+                aria-label="Đóng biểu mẫu">
                 <X size={20} />
               </button>
             </div>
 
-            <form onSubmit={handleSubmit}>
-              <div className="address-form-grid">
-                <label>
-                  Người nhận
-                  <input
-                    name="nguoi_nhan"
-                    value={form.nguoi_nhan}
-                    onChange={handleChange}
-                    placeholder="Họ và tên người nhận"
-                    required
-                  />
-                </label>
-
-                <label>
-                  Số điện thoại
-                  <input
-                    name="so_dien_thoai"
-                    value={form.so_dien_thoai}
-                    onChange={handleChange}
-                    placeholder="Số điện thoại"
-                    required
-                  />
-                </label>
-
-                <label className="address-field-full">
-                  Địa chỉ chi tiết
-                  <input
-                    name="dia_chi_chi_tiet"
-                    value={form.dia_chi_chi_tiet}
-                    onChange={handleChange}
-                    placeholder="Số nhà, tên đường..."
-                    required
-                  />
-                </label>
-
-                <label>
-                  Phường / Xã
-                  <input
-                    name="phuong_xa"
-                    value={form.phuong_xa}
-                    onChange={handleChange}
-                    placeholder="Phường / Xã"
-                    required
-                  />
-                </label>
-
-                <label>
-                  Quận / Huyện
-                  <input
-                    name="quan_huyen"
-                    value={form.quan_huyen}
-                    onChange={handleChange}
-                    placeholder="Quận / Huyện"
-                    required
-                  />
-                </label>
-
-                <label className="address-field-full">
-                  Tỉnh / Thành phố
-                  <input
-                    name="tinh_thanh"
-                    value={form.tinh_thanh}
-                    onChange={handleChange}
-                    placeholder="Tỉnh / Thành phố"
-                    required
-                  />
-                </label>
-              </div>
-
-              <label className="address-default-checkbox">
-                <input
-                  type="checkbox"
-                  name="mac_dinh"
-                  checked={form.mac_dinh}
-                  onChange={handleChange}
-                />
-                Đặt làm địa chỉ mặc định
-              </label>
-
-              <div className="address-form-actions">
-                <button
-                  type="button"
-                  className="address-cancel-button"
-                  onClick={() => setShowForm(false)}
-                >
-                  Hủy
-                </button>
-
-                <button
-                  type="submit"
-                  className="address-save-button"
-                  disabled={saving}
-                >
-                  <Save size={17} />
-                  {saving ? "Đang lưu..." : "Lưu địa chỉ"}
-                </button>
-              </div>
-            </form>
+            <ShippingAddressForm key={form.address?.ma_dia_chi ?? "new"}
+              address={form.address} capabilities={book.capabilities} defaultAddress={addresses.length === 0}
+              hasSingleDefault={hasSingleDefault}
+              onSave={saveAddress} onCancel={() => setForm(undefined)} />
           </section>
         )}
 
@@ -331,12 +136,17 @@ const Addresses = () => {
             <div className="address-empty">
               Đang tải danh sách địa chỉ...
             </div>
+          ) : loadError ? (
+            <div className="address-empty" role="alert">
+              <p>{loadError}</p>
+              <button type="button" onClick={reloadAddresses}>Thử lại</button>
+            </div>
           ) : addresses.length === 0 ? (
             <div className="address-empty">
               <MapPin size={38} />
               <h3>Chưa có địa chỉ giao hàng</h3>
               <p>Thêm địa chỉ để thuận tiện hơn khi đặt hàng.</p>
-              <button type="button" onClick={openAddForm}>
+              <button type="button" onClick={() => openForm()}>
                 <Plus size={17} />
                 Thêm địa chỉ đầu tiên
               </button>
@@ -358,7 +168,7 @@ const Addresses = () => {
                         <strong>{address.nguoi_nhan}</strong>
                         <span>{address.so_dien_thoai}</span>
 
-                        {Boolean(address.mac_dinh) && (
+                        {Number(address.mac_dinh) === 1 && (
                           <span className="address-default-badge">
                             <Star size={13} />
                             Mặc định
@@ -366,15 +176,15 @@ const Addresses = () => {
                         )}
                       </div>
 
-                      <p>
-                        {address.dia_chi_chi_tiet}, {address.phuong_xa},{" "}
-                        {address.quan_huyen}, {address.tinh_thanh}
-                      </p>
+                      <p>{formatShippingAddress(address)}</p>
+                      {useCatalog && !address.is_standardized && (
+                        <small className="address-update-badge">Cần cập nhật địa chỉ</small>
+                      )}
                     </div>
                   </div>
 
                   <div className="address-card-actions">
-                    {!address.mac_dinh && (
+                    {Number(address.mac_dinh) !== 1 && (
                       <button
                         type="button"
                         onClick={() => handleSetDefault(address.ma_dia_chi)}
@@ -386,7 +196,7 @@ const Addresses = () => {
 
                     <button
                       type="button"
-                      onClick={() => openEditForm(address)}
+                      onClick={() => openForm(address)}
                     >
                       <Pencil size={15} />
                       Sửa

@@ -101,12 +101,9 @@
 }
 
 .checkout-address-card {
-  display: flex;
-  gap: 13px;
   padding: 17px;
   border: 1px solid #e9e5df;
   border-radius: 6px;
-  cursor: pointer;
   transition: border-color 0.2s, background 0.2s;
 }
 
@@ -115,9 +112,21 @@
   background: #fcfaf7;
 }
 
-.checkout-address-card input {
-  width: 16px;
+.checkout-address-choice {
+  display: flex;
+  align-items: flex-start;
+  gap: 13px;
+  cursor: pointer;
+}
+
+.checkout-address-choice input {
+  flex: 0 0 16px;
+  margin-top: 3px;
   accent-color: #a17b54;
+}
+
+.checkout-update-address {
+  margin: 6px 0 0 29px;
 }
 
 .checkout-address-info {
@@ -134,7 +143,7 @@
 }
 
 .checkout-address-name span,
-.checkout-address-info p {
+.checkout-address-text {
   color: #777;
   font-size: 13px;
 }
@@ -146,7 +155,8 @@
   font-size: 10px;
 }
 
-.checkout-address-info p {
+.checkout-address-text {
+  display: block;
   margin: 9px 0 0;
   line-height: 1.6;
 }
@@ -541,68 +551,7 @@
   font-size: 16px;
 }
 
-.checkout-address-form-grid {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 12px;
-}
-
-.checkout-address-form-grid input {
-  width: 100%;
-  min-width: 0;
-  padding: 12px;
-  border: 1px solid #ddd5cc;
-  background: white;
-  outline: none;
-  font: inherit;
-  font-size: 13px;
-}
-
-.checkout-address-form-grid input:focus {
-  border-color: #a58b70;
-}
-
-.checkout-address-form-grid input:nth-child(3) {
-  grid-column: 1 / -1;
-}
-
-.checkout-default-address {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin: 16px 0;
-  font-size: 13px;
-  cursor: pointer;
-}
-
-.checkout-save-address-btn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 8px;
-  padding: 12px 20px;
-  border: none;
-  background: #8b7056;
-  color: white;
-  cursor: pointer;
-  font-size: 12px;
-  letter-spacing: 0.5px;
-}
-
-.checkout-save-address-btn:disabled {
-  opacity: 0.6;
-  cursor: not-allowed;
-}
-
 @media (max-width: 600px) {
-  .checkout-address-form-grid {
-    grid-template-columns: 1fr;
-  }
-
-  .checkout-address-form-grid input:nth-child(3) {
-    grid-column: auto;
-  }
-
   .checkout-address-actions {
     align-items: flex-start;
     flex-direction: column;

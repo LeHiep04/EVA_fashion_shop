@@ -1,7 +1,8 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import { ArrowLeft, MapPin, ShoppingBag, Truck, Plus, Save } from "lucide-react";
+import { ArrowLeft, MapPin, ShoppingBag, Truck, Plus } from "lucide-react";
+import ShippingAddressForm from "../components/common/ShippingAddressForm";
 import { useCart } from "../contexts/useCart";
 import { formatPrice, getProductPrice } from "../services/productService";
 import { notifyFlashSaleChanged, useFlashSale } from "../hooks/useFlashSale";
@@ -10,8 +11,11 @@ import {
   createCheckoutOrder,
   getMyAddresses,
   addAddress,
+  updateAddress,
+  addressUpdateRequired,
+  formatShippingAddress,
+  getAddressError,
   getUpdatedCheckoutPricing,
-  type ShippingAddress,
   type AddressFormData,
 } from "../services/checkoutService";
 import {
@@ -104,98 +108,47 @@ function CheckoutContent() {
   const priceNotice = pendingReview?.message ?? preview?.priceChangeMessage
     ?? (cartPriceChanged ? changedPriceMessage : undefined);
 
-  const [addresses, setAddresses] = useState<ShippingAddress[]>([]);
-  const [selectedAddress, setSelectedAddress] = useState<number | null>(null);
+  const { data: book, loading, error: addressLoadError, retry: reloadAddresses } =
+    useProductQuery(getMyAddresses, "Không thể tải địa chỉ giao hàng.");
+  const addresses = book?.data ?? [];
+  const useCatalog = book?.capabilities.schema_ready && book.capabilities.catalog_configured;
+  const hasSingleDefault = addresses.filter((address) => Number(address.mac_dinh) === 1).length === 1;
+  const [preferredAddressId, setPreferredAddressId] = useState<number>();
+  const chosenAddress = addresses.find((address) => address.ma_dia_chi === preferredAddressId)
+    ?? addresses.find((address) => Number(address.mac_dinh) === 1) ?? addresses[0];
+  const selectedAddress = chosenAddress?.ma_dia_chi;
+  const requiresAddressUpdate = book?.capabilities.require_standardized && !chosenAddress?.is_standardized;
   const [note, setNote] = useState("");
-  const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState("");
-  const [showAddressForm, setShowAddressForm] = useState(false);
-  const [savingAddress, setSavingAddress] = useState(false);
+  const [addressForm, setAddressForm] = useState<number | "new">();
+  const addressFormRef = useRef<HTMLDivElement>(null);
+  const editingAddress = addresses.find((address) => address.ma_dia_chi === addressForm);
 
-  const [newAddress, setNewAddress] = useState<AddressFormData>({
-    nguoi_nhan: "",
-    so_dien_thoai: "",
-    dia_chi_chi_tiet: "",
-    phuong_xa: "",
-    quan_huyen: "",
-    tinh_thanh: "",
-    mac_dinh: false,
-  });
   useEffect(() => {
-  const fetchAddresses = async () => {
-    try {
-      const data = await getMyAddresses();
+    if (addressForm !== undefined && book) addressFormRef.current?.scrollIntoView({ block: "nearest" });
+  }, [addressForm, book]);
 
-      setAddresses(data);
-
-      const defaultAddress = data.find(
-        (address) => Number(address.mac_dinh) === 1
-      );
-
-      setSelectedAddress(
-        defaultAddress?.ma_dia_chi ?? data[0]?.ma_dia_chi ?? null
-      );
-    } catch (err) {
-      setError(
-        err instanceof Error
-          ? err.message
-          : "Không thể tải địa chỉ giao hàng."
-      );
-    } finally {
-      setLoading(false);
-    }
+  const openAddressForm = (form: number | "new") => {
+    setError("");
+    setAddressForm(form);
   };
 
-  fetchAddresses();
-}, []);
- 
-  const handleAddAddress = async (event: React.FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
-
-    try {
-      setSavingAddress(true);
-      setError("");
-
-      await addAddress(newAddress);
-
-      const data = await getMyAddresses();
-      setAddresses(data);
-
-      
-      const addedAddress = data.find(
-        (address) =>
-          address.nguoi_nhan === newAddress.nguoi_nhan &&
-          address.so_dien_thoai === newAddress.so_dien_thoai &&
-          address.dia_chi_chi_tiet === newAddress.dia_chi_chi_tiet
-      );
-
-      if (addedAddress) {
-        setSelectedAddress(addedAddress.ma_dia_chi);
-      }
-
-      setNewAddress({
-        nguoi_nhan: "",
-        so_dien_thoai: "",
-        dia_chi_chi_tiet: "",
-        phuong_xa: "",
-        quan_huyen: "",
-        tinh_thanh: "",
-        mac_dinh: false,
-      });
-
-      setShowAddressForm(false);
-    } catch (err) {
-      setError(
-        err instanceof Error ? err.message : "Không thể thêm địa chỉ mới."
-      );
-    } finally {
-      setSavingAddress(false);
-    }
+  const saveAddress = async (data: AddressFormData) => {
+    const saved = editingAddress ? await updateAddress(editingAddress.ma_dia_chi, data) : await addAddress(data);
+    setPreferredAddressId(saved.ma_dia_chi);
+    setAddressForm(undefined);
+    reloadAddresses();
   };
+
   const handleSubmit = async () => {
     if (!selectedAddress) {
       setError("Vui lòng chọn địa chỉ giao hàng.");
+      return;
+    }
+
+    if (requiresAddressUpdate) {
+      openAddressForm(selectedAddress);
       return;
     }
 
@@ -241,6 +194,10 @@ function CheckoutContent() {
       const updated = getUpdatedCheckoutPricing(err);
       if (updated) {
         setReview({ source: preview, pricing: updated.pricing, message: updated.message ?? changedPriceMessage });
+      } else if (addressUpdateRequired(err)) {
+        setAddressForm(selectedAddress);
+        setError(getAddressError(err, "Vui lòng cập nhật địa chỉ nhận hàng trước khi đặt hàng."));
+        reloadAddresses();
       } else {
         setError(getVoucherError(err, "Đặt hàng thất bại. Vui lòng thử lại."));
         retryPricing();
@@ -271,6 +228,10 @@ function CheckoutContent() {
 
         {loading ? (
           <div className="checkout-loading">Đang tải thông tin thanh toán...</div>
+        ) : addressLoadError ? (
+          <div className="checkout-error" role="alert">
+            {addressLoadError} <button type="button" className="address-text-button" onClick={reloadAddresses}>Thử lại</button>
+          </div>
         ) : (
           <div className="checkout-layout">
             <div className="checkout-main">
@@ -284,10 +245,10 @@ function CheckoutContent() {
                   <button
                     type="button"
                     className="checkout-add-address-btn"
-                    onClick={() => setShowAddressForm(!showAddressForm)}
+                    onClick={() => openAddressForm("new")}
                   >
                     <Plus size={16} />
-                    {showAddressForm ? "Đóng biểu mẫu" : "Thêm địa chỉ mới"}
+                    Thêm địa chỉ mới
                   </button>
 
                   <Link to="/addresses" className="checkout-manage-address-link">
@@ -295,98 +256,17 @@ function CheckoutContent() {
                   </Link>
                 </div>
 
-                {showAddressForm && (
-                  <form className="checkout-new-address-form" onSubmit={handleAddAddress}>
-                    <h3>Thông tin địa chỉ mới</h3>
+                {book?.capabilities.schema_ready && !book.capabilities.catalog_configured && (
+                  <p className="address-form-note" role="status">Danh mục địa chỉ GHN chưa được cấu hình.</p>
+                )}
 
-                    <div className="checkout-address-form-grid">
-                      <input
-                        type="text"
-                        placeholder="Tên người nhận"
-                        value={newAddress.nguoi_nhan}
-                        onChange={(event) =>
-                          setNewAddress({ ...newAddress, nguoi_nhan: event.target.value })
-                        }
-                        required
-                      />
-
-                      <input
-                        type="tel"
-                        placeholder="Số điện thoại"
-                        value={newAddress.so_dien_thoai}
-                        onChange={(event) =>
-                          setNewAddress({
-                            ...newAddress,
-                            so_dien_thoai: event.target.value,
-                          })
-                        }
-                        required
-                      />
-
-                      <input
-                        type="text"
-                        placeholder="Địa chỉ chi tiết (số nhà, tên đường...)"
-                        value={newAddress.dia_chi_chi_tiet}
-                        onChange={(event) =>
-                          setNewAddress({
-                            ...newAddress,
-                            dia_chi_chi_tiet: event.target.value,
-                          })
-                        }
-                        required
-                      />
-
-                      <input
-                        type="text"
-                        placeholder="Phường / Xã"
-                        value={newAddress.phuong_xa}
-                        onChange={(event) =>
-                          setNewAddress({ ...newAddress, phuong_xa: event.target.value })
-                        }
-                        required
-                      />
-
-                      <input
-                        type="text"
-                        placeholder="Quận / Huyện"
-                        value={newAddress.quan_huyen}
-                        onChange={(event) =>
-                          setNewAddress({ ...newAddress, quan_huyen: event.target.value })
-                        }
-                        required
-                      />
-
-                      <input
-                        type="text"
-                        placeholder="Tỉnh / Thành phố"
-                        value={newAddress.tinh_thanh}
-                        onChange={(event) =>
-                          setNewAddress({ ...newAddress, tinh_thanh: event.target.value })
-                        }
-                        required
-                      />
-                    </div>
-
-                    <label className="checkout-default-address">
-                      <input
-                        type="checkbox"
-                        checked={newAddress.mac_dinh}
-                        onChange={(event) =>
-                          setNewAddress({ ...newAddress, mac_dinh: event.target.checked })
-                        }
-                      />
-                      Đặt làm địa chỉ mặc định
-                    </label>
-
-                    <button
-                      type="submit"
-                      className="checkout-save-address-btn"
-                      disabled={savingAddress}
-                    >
-                      <Save size={16} />
-                      {savingAddress ? "ĐANG LƯU..." : "LƯU ĐỊA CHỈ"}
-                    </button>
-                  </form>
+                {book && (addressForm === "new" || editingAddress) && (
+                  <div className="checkout-new-address-form" ref={addressFormRef}>
+                    <h3>{editingAddress ? "Cập nhật địa chỉ giao hàng" : "Thông tin địa chỉ mới"}</h3>
+                    <ShippingAddressForm key={addressForm} address={editingAddress} capabilities={book.capabilities}
+                      defaultAddress={addresses.length === 0} hasSingleDefault={hasSingleDefault}
+                      onSave={saveAddress} onCancel={() => setAddressForm(undefined)} />
+                  </div>
                 )}
 
                 {addresses.length === 0 ? (
@@ -397,32 +277,29 @@ function CheckoutContent() {
                 ) : (
                   <div className="checkout-address-list">
                     {addresses.map((address) => (
-                      <label
-                        key={address.ma_dia_chi}
-                        className={`checkout-address-card ${
-                          selectedAddress === address.ma_dia_chi ? "selected" : ""
-                        }`}
-                      >
-                        <input
-                          type="radio"
-                          name="shipping-address"
-                          checked={selectedAddress === address.ma_dia_chi}
-                          onChange={() => setSelectedAddress(address.ma_dia_chi)}
-                        />
-
-                        <div className="checkout-address-info">
-                          <div className="checkout-address-name">
-                            <strong>{address.nguoi_nhan}</strong>
-                            <span>{address.so_dien_thoai}</span>
-                            {Number(address.mac_dinh) === 1 && <small>Mặc định</small>}
-                          </div>
-
-                          <p>
-                            {address.dia_chi_chi_tiet}, {address.phuong_xa},{" "}
-                            {address.quan_huyen}, {address.tinh_thanh}
-                          </p>
-                        </div>
-                      </label>
+                      <div key={address.ma_dia_chi}
+                        className={"checkout-address-card" + (selectedAddress === address.ma_dia_chi ? " selected" : "")}>
+                        <label className="checkout-address-choice">
+                          <input type="radio" name="shipping-address"
+                            checked={selectedAddress === address.ma_dia_chi}
+                            onChange={() => { setPreferredAddressId(address.ma_dia_chi); setError(""); }} />
+                          <span className="checkout-address-info">
+                            <span className="checkout-address-name">
+                              <strong>{address.nguoi_nhan}</strong>
+                              <span>{address.so_dien_thoai}</span>
+                              {Number(address.mac_dinh) === 1 && <small>Mặc định</small>}
+                              {useCatalog && !address.is_standardized && (
+                                <small className="address-update-badge">Cần cập nhật địa chỉ</small>
+                              )}
+                            </span>
+                            <span className="checkout-address-text">{formatShippingAddress(address)}</span>
+                          </span>
+                        </label>
+                        <button type="button" className="address-text-button checkout-update-address"
+                          onClick={() => openAddressForm(address.ma_dia_chi)}>
+                          {useCatalog && !address.is_standardized ? "Cập nhật địa chỉ" : "Sửa địa chỉ"}
+                        </button>
+                      </div>
                     ))}
                   </div>
                 )}
@@ -564,7 +441,8 @@ function CheckoutContent() {
                   checkingPrice ||
                   !pricing ||
                   addresses.length === 0 ||
-                  !selectedAddress
+                  !selectedAddress ||
+                  requiresAddressUpdate
                 }
               >
                 {submitting ? "ĐANG XỬ LÝ..." : "XÁC NHẬN ĐẶT HÀNG"}

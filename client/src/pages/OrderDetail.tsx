@@ -4,6 +4,7 @@ import { Link, useParams } from "react-router-dom";
 import { ArrowLeft, MapPin, Package, CreditCard, RefreshCw } from "lucide-react";
 
 import { getMyOrderById } from "../services/orderService";
+import { formatShippingAddress } from "../services/checkoutService";
 import { formatPrice } from "../services/productService";
 import { useOrderQuery } from "../hooks/useOrderQuery";
 import { getOrderPaymentStatusLabel, getOrderStatusLabel, orderProgress } from "../utils/orderStatus";
@@ -139,8 +140,7 @@ function OrderDetail() {
                 <strong>{order.nguoi_nhan}</strong>
                 <span>{order.sdt_nguoi_nhan}</span>
                 <p>
-                  {order.dia_chi_chi_tiet}, {order.phuong_xa},{" "}
-                  {order.quan_huyen}, {order.tinh_thanh}
+                  {formatShippingAddress(order)}
                 </p>
               </div>
             </section>
