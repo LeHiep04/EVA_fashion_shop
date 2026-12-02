@@ -21,7 +21,7 @@ import type {
   AdminProductImage,
   AdminProductSizeGuide,
 } from "../../services/productService";
-
+import VariantMatrixSection from "./product-form/VariantMatrixSection";
 import "../styles/product-form.css";
 
 interface ProductFormModalProps {
@@ -95,6 +95,9 @@ function ProductFormModal({
     { ...initialVariant },
   ]);
   const [sizeGuides, setSizeGuides] = useState<AdminProductSizeGuide[]>([]);
+  const [selectedColorsForGen, setSelectedColorsForGen] = useState<number[]>([]);
+  const [selectedSizesForGen, setSelectedSizesForGen] = useState<number[]>([]);
+  const [genDefaultStock, setGenDefaultStock] = useState<number>(0);
   // Lấy dữ liệu danh mục từ API
   useEffect(() => {
     let isMounted = true;
@@ -349,7 +352,109 @@ function ProductFormModal({
       { ...initialVariant },
     ]);
   };
+  const handleGenerateVariants = () => {
+    if (!options) return;
 
+    if (
+      selectedColorsForGen.length === 0 ||
+      selectedSizesForGen.length === 0
+    ) {
+      setError("Vui lòng chọn ít nhất một màu sắc và một kích thước.");
+      return;
+    }
+
+    if (
+      !Number.isSafeInteger(genDefaultStock) ||
+      genDefaultStock < 0 ||
+      genDefaultStock > 2147483647
+    ) {
+      setError("Tồn kho mặc định không hợp lệ.");
+      return;
+    }
+
+    const newVariants: ProductVariant[] = [];
+
+    const baseSku = (createSlug(tenSp) || "EVA")
+      .toUpperCase()
+      .slice(0, 8);
+
+    const usedSkus = new Set(
+      variants.map((variant) => variant.sku.trim().toUpperCase())
+    );
+
+    for (const colorId of selectedColorsForGen) {
+      const colorObj = options.colors.find(
+        (color) => Number(color.ma_mau) === colorId
+      );
+
+      if (!colorObj) continue;
+
+      const colorName =
+        createSlug(colorObj.ten_mau).toUpperCase().slice(0, 3) || "CLR";
+
+      for (const sizeId of selectedSizesForGen) {
+        const sizeObj = options.sizes.find(
+          (size) => Number(size.ma_size) === sizeId
+        );
+
+        if (!sizeObj) continue;
+
+        const exists = variants.some(
+          (variant) =>
+            Number(variant.ma_mau) === colorId &&
+            Number(variant.ma_size) === sizeId
+        );
+
+        if (exists) continue;
+
+        const sizeName =
+          createSlug(sizeObj.ten_size).toUpperCase().slice(0, 6) || "SZ";
+
+        let sku: string;
+
+        do {
+          const suffix = crypto.randomUUID()
+            .replace(/-/g, "")
+            .slice(0, 12)
+            .toUpperCase();
+
+          sku = `${baseSku}-${colorName}-${sizeName}-${suffix}`;
+        } while (usedSkus.has(sku));
+
+        usedSkus.add(sku);
+
+        newVariants.push({
+          ma_mau: String(colorId),
+          ma_size: String(sizeId),
+          sku,
+          so_luong_ton: genDefaultStock,
+          gia_rieng: "",
+        });
+      }
+    }
+
+    if (newVariants.length === 0) {
+      setError("Các biến thể được chọn đã tồn tại hoặc không hợp lệ.");
+      return;
+    }
+
+    const isEmptyVariant =
+      variants.length === 1 &&
+      !variants[0].ma_bien_the &&
+      !variants[0].ma_mau &&
+      !variants[0].ma_size &&
+      !variants[0].sku &&
+      variants[0].so_luong_ton === 0 &&
+      !variants[0].gia_rieng;
+
+    if (isEmptyVariant) {
+      setVariants(newVariants);
+    } else {
+      setVariants([...variants, ...newVariants]);
+    }
+
+    setError("");
+  };
   const updateVariant = (
     index: number,
     field: keyof ProductVariant,
@@ -1002,126 +1107,32 @@ function ProductFormModal({
                 )}
                 </section>
 
-            <section className="product-form-section">
-              <div className="product-variant-heading">
-                <div>
-                  <h3>Biến thể sản phẩm</h3>
-                  <p className="product-form-hint">
-                    Mỗi biến thể tương ứng với một màu sắc và kích thước.
-                  </p>
-                </div>
-
-                <button
-                  type="button"
-                  className="product-add-variant"
-                  onClick={addVariant}
-                >
-                  <Plus size={16} />
-                  Thêm biến thể
-                </button>
-              </div>
-
-              <div className="product-variant-list">
-                {variants.map((variant, index) => (
-                  <div className="product-variant-row" key={index}>
-                    <div className="product-variant-number">
-                      {index + 1}
-                    </div>
-
-                    <label className="product-form-field">
-                      <span>Màu sắc *</span>
-                      <select
-                        value={variant.ma_mau}
-                        onChange={(event) =>
-                          updateVariant(index, "ma_mau", event.target.value)
-                        }
-                        required
-                      >
-                        <option value="">Chọn màu</option>
-                        {options.colors.map((item) => (
-                          <option key={item.ma_mau} value={item.ma_mau}>
-                            {item.ten_mau}
-                          </option>
-                        ))}
-                      </select>
-                    </label>
-
-                    <label className="product-form-field">
-                      <span>Kích thước *</span>
-                      <select
-                        value={variant.ma_size}
-                        onChange={(event) =>
-                          updateVariant(index, "ma_size", event.target.value)
-                        }
-                        required
-                      >
-                        <option value="">Chọn size</option>
-                        {options.sizes.map((item) => (
-                          <option key={item.ma_size} value={item.ma_size}>
-                            {item.ten_size}
-                          </option>
-                        ))}
-                      </select>
-                    </label>
-
-                    <label className="product-form-field">
-                      <span>SKU *</span>
-                      <input
-                        value={variant.sku}
-                        onChange={(event) =>
-                          updateVariant(index, "sku", event.target.value)
-                        }
-                        placeholder="VD: EVA-001-S"
-                        required
-                      />
-                    </label>
-
-                    <label className="product-form-field">
-                      <span>Tồn kho</span>
-                      <input
-                        type="number"
-                        min="0"
-                        value={variant.so_luong_ton}
-                        onChange={(event) =>
-                          updateVariant(
-                            index,
-                            "so_luong_ton",
-                            Number(event.target.value)
-                          )
-                        }
-                      />
-                    </label>
-
-                    <label className="product-form-field">
-                      <span>Giá riêng</span>
-                      <input
-                        type="number"
-                        min="0"
-                        value={variant.gia_rieng}
-                        onChange={(event) =>
-                          updateVariant(
-                            index,
-                            "gia_rieng",
-                            event.target.value
-                          )
-                        }
-                        placeholder="Không bắt buộc"
-                      />
-                    </label>
-
-                    <button
-                      type="button"
-                      className="product-remove-variant"
-                      onClick={() => removeVariant(index)}
-                      disabled={variants.length === 1}
-                      title="Xóa biến thể"
-                    >
-                      <Trash2 size={17} />
-                    </button>
-                  </div>
-                ))}
-              </div>
-            </section>
+     <VariantMatrixSection
+        options={options}
+        variants={variants}
+        selectedColorsForGen={selectedColorsForGen}
+        selectedSizesForGen={selectedSizesForGen}
+        genDefaultStock={genDefaultStock}
+        onToggleColorForGen={(colorId) =>
+          setSelectedColorsForGen((prev) =>
+            prev.includes(colorId)
+              ? prev.filter((id) => id !== colorId)
+              : [...prev, colorId]
+          )
+        }
+        onToggleSizeForGen={(sizeId) =>
+          setSelectedSizesForGen((prev) =>
+            prev.includes(sizeId)
+              ? prev.filter((id) => id !== sizeId)
+              : [...prev, sizeId]
+          )
+        }
+        onChangeGenDefaultStock={setGenDefaultStock}
+        onGenerateVariants={handleGenerateVariants}
+        onAddVariant={addVariant}
+        onUpdateVariant={updateVariant}
+        onRemoveVariant={removeVariant}
+      />
             
             <section className="product-form-section">
               <div className="product-variant-heading">
