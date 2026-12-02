@@ -3,6 +3,7 @@ import { Link } from "react-router-dom";
 import { Minus, Plus, Trash2 } from "lucide-react";
 
 import type { CartItem as CartItemData } from "../../contexts/cart-context";
+import type { PricedItem } from "../../services/voucherService";
 import {
   formatPrice,
   getProductImage,
@@ -10,22 +11,18 @@ import {
 
 interface CartItemProps {
   item: CartItemData;
+  pricedItem?: PricedItem;
   onUpdateQuantity: (variantId: number, quantity: number) => void;
   onRemove: (variantId: number) => void;
 }
 
 function CartItem({
   item,
+  pricedItem,
   onUpdateQuantity,
   onRemove,
 }: CartItemProps) {
   const { product, variant, quantity } = item;
-
-  const price = Number(
-    variant.gia_rieng ??
-    product.gia_khuyen_mai ??
-    product.gia
-  );
 
   return (
     <article className="cart-item">
@@ -56,7 +53,8 @@ function CartItem({
         </div>
 
         <p className="cart-item-price">
-          {formatPrice(price)}
+          {pricedItem ? formatPrice(pricedItem.don_gia) : "—"}
+          {pricedItem?.sale_campaign && <small> · Flash Sale</small>}
         </p>
 
         <div className="cart-quantity">
@@ -94,7 +92,7 @@ function CartItem({
 
       <div className="cart-item-actions">
         <strong>
-          {formatPrice(price * quantity)}
+          {pricedItem ? formatPrice(pricedItem.thanh_tien) : "—"}
         </strong>
 
         <button

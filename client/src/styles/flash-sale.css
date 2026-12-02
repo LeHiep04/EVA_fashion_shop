@@ -1,0 +1,67 @@
+.eva-flash-sale {
+  margin-block: 28px;
+}
+
+.eva-flash-sale-card {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 26px;
+  padding: clamp(20px, 5vw, 44px);
+  border-radius: var(--eva-radius);
+  background: var(--eva-navy);
+  color: var(--eva-white);
+}
+
+.eva-flash-sale-content h2 {
+  color: inherit;
+  margin: 8px 0;
+  font: 500 clamp(26px, 4vw, 40px) var(--eva-heading-font);
+  overflow-wrap: anywhere;
+}
+
+.eva-flash-sale-content p,
+.eva-flash-sale-timer p {
+  margin: 0 0 12px;
+}
+
+.eva-flash-sale-label,
+.eva-flash-sale-content a,
+.eva-flash-sale-timer p {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.eva-flash-sale-label,
+.eva-flash-sale-content a {
+  color: var(--eva-pink);
+  font-weight: 700;
+}
+
+.eva-flash-sale-content a {
+  width: fit-content;
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+
+.eva-flash-sale-countdown {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(46px, 1fr));
+  gap: 6px;
+}
+
+.eva-flash-sale-countdown div {
+  display: grid;
+  justify-items: center;
+  padding: 7px 5px;
+  border: 1px solid rgb(255 255 255 / 28%);
+  border-radius: var(--eva-radius);
+  font-size: 11px;
+}
+
+.eva-flash-sale-countdown strong {
+  font-size: 21px;
+  font-variant-numeric: tabular-nums;
+}

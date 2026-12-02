@@ -1,5 +1,7 @@
 
+import axios from "axios";
 import api from "./api";
+import type { CartPricing } from "./voucherService";
 
 export interface ShippingAddress {
   ma_dia_chi: number;
@@ -21,6 +23,9 @@ export interface CreateOrderData {
   ma_dia_chi: number;
   ghi_chu?: string;
   items: CheckoutItem[];
+  ma_voucher?: number | null;
+  expected_pricing: Pick<CartPricing, "tam_tinh" | "tien_giam" | "phi_van_chuyen" | "tong_tien">
+    & { chi_tiet: Array<CheckoutItem & { don_gia: number; ma_flash_sale: number | null }> };
 }
 
 export interface CreatedOrder {
@@ -55,6 +60,13 @@ export async function createCheckoutOrder(data: CreateOrderData) {
   }
 
   return response.data.data;
+}
+
+export function getUpdatedCheckoutPricing(error: unknown) {
+  if (axios.isAxiosError<{ pricing?: CartPricing; message?: string }>(error) && error.response?.status === 409) {
+    const { pricing, message } = error.response.data;
+    if (pricing) return { pricing, message };
+  }
 }
 
 export type AddressFormData = Omit<ShippingAddress, "ma_dia_chi" | "mac_dinh"> & {

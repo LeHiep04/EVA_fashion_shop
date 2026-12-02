@@ -19,6 +19,14 @@ export interface ProductImage {
   thu_tu: number;
 }
 
+export interface SaleCampaign {
+  ma_voucher: number;
+  ma_code: string;
+  ten_voucher: string;
+  loai_giam: "PERCENT" | "FIXED";
+  gia_tri_giam: number;
+}
+
 export interface Product {
   ma_sp: number;
   ma_dm?: number;
@@ -27,6 +35,7 @@ export interface Product {
   mo_ta: string | null;
   gia: number | string;
   gia_khuyen_mai: number | string | null;
+  sale_campaign?: SaleCampaign | null;
   trang_thai: "NEW" | "ON_SALE" | "OUT_OF_STOCK" | "HIDDEN";
   luot_ban: number;
   hinh_anh?: string | null;

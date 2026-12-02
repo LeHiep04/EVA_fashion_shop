@@ -30,7 +30,8 @@ import type {
   OrderStatus,
   OrderStatusChange,
 } from "../../types/order";
-import { getOrderStatusLabel, orderPaymentStatusLabels, orderStatusLabels } from "../../utils/orderStatus";
+import { getOrderPaymentStatusLabel, getOrderStatusLabel, orderStatusLabels } from "../../utils/orderStatus";
+import { notifyFlashSaleChanged } from "../../hooks/useFlashSale";
 
 import "../styles/orders.css";
 
@@ -209,7 +210,14 @@ function AdminOrders() {
         [next]: Number(statsBeforeSave[next]) + 1,
       });
     }
-    setMessage("Cập nhật trạng thái đơn hàng thành công.");
+    if (saved.trang_thai === "CANCELLED") {
+      setMessage(saved.trang_thai_truoc === "CANCELLED"
+        ? "Đơn hàng đã được hủy."
+        : "Đã hủy đơn hàng và hoàn tồn kho cùng lượt khuyến mãi đã dùng.");
+      notifyFlashSaleChanged();
+    } else {
+      setMessage("Cập nhật trạng thái đơn hàng thành công.");
+    }
 
     void loadDetail(saved.ma_dh);
     void loadData();
@@ -563,11 +571,7 @@ function AdminOrders() {
                 </p>
                 <p>
                   <strong>Trạng thái:</strong>{" "}
-                  {selectedOrder.trang_thai_thanh_toan
-                    ? orderPaymentStatusLabels[
-                        selectedOrder.trang_thai_thanh_toan
-                      ]
-                    : "Chưa có thông tin"}
+                  {getOrderPaymentStatusLabel(selectedOrder) ?? "Chưa có thông tin"}
                 </p>
                 {selectedOrder.ma_giao_dich && (
                   <p>

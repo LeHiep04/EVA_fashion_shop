@@ -21,3 +21,16 @@ export const orderPaymentStatusLabels: Record<NonNullable<Order["trang_thai_than
 export function getOrderStatusLabel(status: string) {
   return Object.hasOwn(orderStatusLabels, status) ? orderStatusLabels[status as OrderStatus] : "Trạng thái không xác định";
 }
+
+export function getOrderPaymentStatusLabel(order: {
+  trang_thai: OrderStatus;
+  phuong_thuc: string | null;
+  trang_thai_thanh_toan: Order["trang_thai_thanh_toan"];
+}) {
+  const status = order.trang_thai_thanh_toan;
+  if (order.trang_thai === "CANCELLED" && order.phuong_thuc === "COD"
+    && (status === "PENDING" || status === "FAILED")) {
+    return "Đã hủy thu COD";
+  }
+  return status ? orderPaymentStatusLabels[status] : undefined;
+}

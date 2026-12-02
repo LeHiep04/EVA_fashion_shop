@@ -4,11 +4,13 @@ import { ArrowUpRight, ChevronLeft, ChevronRight } from "lucide-react";
 import type { ClothingRackItem } from "../../types/clothingRack";
 import { getClothingRack } from "../../services/clothingRackService";
 import { formatPrice, getProductPrice } from "../../services/productService";
+import { useFlashSale } from "../../hooks/useFlashSale";
 import "../../styles/clothing-rack.css";
 
 type RackLoad = { status: "loading" | "error" } | { status: "ready"; items: ClothingRackItem[] };
 
 export default function ClothingRack() {
+  const { priceVersion } = useFlashSale();
   const [rack, setRack] = useState<RackLoad>({ status: "loading" });
   const [attempt, setAttempt] = useState(0);
 
@@ -20,7 +22,7 @@ export default function ClothingRack() {
       if (!controller.signal.aborted) setRack({ status: "error" });
     });
     return () => controller.abort();
-  }, [attempt]);
+  }, [attempt, priceVersion]);
 
   return (
     <section className="eva-rack-editorial" aria-label="Bộ sưu tập EVA tương tác">
@@ -57,7 +59,7 @@ function ClothingRackScene({ items }: { items: ClothingRackItem[] }) {
   const [selectedIndex, setSelectedIndex] = useState(Math.min(2, Math.floor(count / 2)));
   const [hoveredIndex, setHoveredIndex] = useState<number | null>(null);
   const garments = useRef<HTMLDivElement>(null);
-  const current = items[selectedIndex];
+  const current = items[selectedIndex] ?? items[0];
   const currentPath = detailPath(current);
 
   const moveSelection = (direction: number) => {

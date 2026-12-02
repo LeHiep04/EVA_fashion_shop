@@ -1,14 +1,7 @@
 
 import db from "../config/database.js";
+import { allowedTransitions, cancelOrder } from "../services/order.service.js";
 
-const allowedTransitions = {
-  PENDING: ["CONFIRMED", "CANCELLED"],
-  CONFIRMED: ["PACKING", "CANCELLED"],
-  PACKING: ["SHIPPING", "CANCELLED"],
-  SHIPPING: ["COMPLETED"],
-  COMPLETED: [],
-  CANCELLED: [],
-};
 const ORDER_STATUSES = Object.keys(allowedTransitions);
 const statusLabels = {
   PENDING: "Chờ xác nhận",
@@ -225,6 +218,20 @@ export const updateOrderStatus = async (req, res, next) => {
       return res.status(400).json({
         success: false,
         message: "Trạng thái hiện tại gửi lên không hợp lệ.",
+      });
+    }
+
+    if (trang_thai === "CANCELLED") {
+      const data = await cancelOrder(id, {
+        role: req.user.vai_tro,
+        expectedStatus: trang_thai_hien_tai,
+      });
+      return res.json({
+        success: true,
+        message: data.trang_thai_truoc === "CANCELLED"
+          ? "Đơn hàng đã được hủy."
+          : "Đã hủy đơn hàng và hoàn tồn kho cùng lượt khuyến mãi đã dùng.",
+        data,
       });
     }
 

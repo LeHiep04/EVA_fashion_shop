@@ -17,18 +17,21 @@ import {
   ShieldCheck,
 } from "lucide-react";
 import HeroSlider from "../components/home/HeroSlider";
+import FlashSaleBanner from "../components/home/FlashSaleBanner";
 import ClothingRack from "../components/home/ClothingRack";
 import StyleSection from "../components/home/StyleSection";
 import { shopCategories } from "../data/shopCategories";
 import { useProductQuery } from "../hooks/useProductQuery";
+import { useFlashSale } from "../hooks/useFlashSale";
 import { ProductGridSkeleton } from "../components/product/ProductCardSkeleton";
 import ProductLoadError from "../components/product/ProductLoadError";
 
 const FEATURED_PRODUCT_COUNT = 8;
 
 const Home = () => {
+  const { priceVersion } = useFlashSale();
   const { data: products, loading, error, retry } = useProductQuery(
-    getProducts, "Không thể tải sản phẩm nổi bật.",
+    getProducts, "Không thể tải sản phẩm nổi bật.", priceVersion,
   );
   const { hash, key } = useLocation();
 
@@ -47,6 +50,7 @@ const Home = () => {
   return (
     <div className="home-page">
       <HeroSlider />
+      <FlashSaleBanner />
        <section className="benefits container" aria-label="Dịch vụ mua sắm tại EVA">
         <div>
           <Truck />
@@ -147,7 +151,7 @@ const Home = () => {
                     />
 
                     <span className="product-label">
-                      {product.trang_thai === "ON_SALE"
+                      {product.sale_campaign ? "FLASH SALE" : product.trang_thai === "ON_SALE"
                         ? "GIẢM GIÁ"
                         : "MỚI"}
                     </span>

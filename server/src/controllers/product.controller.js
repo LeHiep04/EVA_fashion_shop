@@ -4,6 +4,11 @@ import {
   uploadProductImages,
   cleanupUploadedImages,
 } from "../services/cloudinary-upload.service.js";
+import {
+  getActiveSaleCampaigns,
+  applyActiveSaleToProduct,
+  applyActiveSaleToProducts,
+} from "../services/product-sale.service.js";
 
 // Lấy danh sách sản phẩm
 export async function getProducts(req, res) {
@@ -26,10 +31,17 @@ export async function getProducts(req, res) {
       ORDER BY sp.ngay_tao DESC
     `);
 
-    res.json({
+    const activeCampaigns = await getActiveSaleCampaigns();
+
+    const pricedProducts = applyActiveSaleToProducts(
+      products,
+      activeCampaigns
+    );
+
+    return res.set("Cache-Control", "no-store").json({
       success: true,
-      total: products.length,
-      data: products,
+      total: pricedProducts.length,
+      data: pricedProducts,
     });
   } catch (error) {
     console.error("Get products error:", error);
@@ -65,7 +77,12 @@ export async function getProductById(req, res) {
       });
     }
 
-    const product = products[0];
+    const activeCampaigns = await getActiveSaleCampaigns();
+
+    const product = applyActiveSaleToProduct(
+      products[0],
+      activeCampaigns
+    );
 
     const [variantResult, imageResult] = await Promise.all([
       db.query(

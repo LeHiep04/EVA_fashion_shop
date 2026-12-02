@@ -1,5 +1,12 @@
-
 import db from "../config/database.js";
+import {
+  normalizeCartItems,
+  calculateOrderPricing,
+  createFlashSaleConflict,
+  matchesOrderPricing,
+  readCartInteger,
+} from "./cart-pricing.service.js";
+import { groupFlashSaleQuantities } from "./product-sale.service.js";
 
 const createError = (message, status = 400) => {
   const error = new Error(message);
@@ -8,17 +15,11 @@ const createError = (message, status = 400) => {
 };
 
 export const createCheckoutOrder = async (ma_tk, data) => {
-  const { ma_dia_chi, ghi_chu, items } = data;
+  const { ma_dia_chi, ghi_chu, items, ma_voucher, expected_pricing } = data ?? {};
+  const addressId = readCartInteger(ma_dia_chi);
+  const voucherId = ma_voucher == null ? null : readCartInteger(ma_voucher);
 
-  if (!Array.isArray(items) || items.length === 0) {
-    throw createError("Giỏ hàng đang trống.");
-  }
-
-  if (items.length > 50) {
-    throw createError("Giỏ hàng có quá nhiều sản phẩm.");
-  }
-
-  if (!Number.isSafeInteger(Number(ma_dia_chi)) || Number(ma_dia_chi) <= 0) {
+  if (!Number.isSafeInteger(addressId) || addressId <= 0) {
     throw createError("Vui lòng chọn địa chỉ nhận hàng.");
   }
 
@@ -26,36 +27,16 @@ export const createCheckoutOrder = async (ma_tk, data) => {
     throw createError("Ghi chú không hợp lệ.");
   }
 
-  const normalizedItems = new Map();
-
-  for (const item of items) {
-    const variantId = Number(item.ma_bien_the);
-    const quantity = Number(item.so_luong);
-
-    if (
-      !Number.isSafeInteger(variantId) ||
-      variantId <= 0 ||
-      !Number.isSafeInteger(quantity) ||
-      quantity <= 0
-    ) {
-      throw createError("Thông tin sản phẩm trong giỏ hàng không hợp lệ.");
-    }
-
-    normalizedItems.set(
-      variantId,
-      (normalizedItems.get(variantId) || 0) + quantity
-    );
+  if (voucherId != null && (!Number.isSafeInteger(voucherId) || voucherId <= 0)) {
+    throw createError("Mã voucher không hợp lệ.");
   }
 
-  for (const quantity of normalizedItems.values()) {
-    if (!Number.isSafeInteger(quantity) || quantity > 999) {
-      throw createError("Số lượng sản phẩm không hợp lệ.");
-    }
-  }
+  const normalizedItems = normalizeCartItems(items);
 
   const connection = await db.getConnection();
 
   try {
+    await connection.query("SET TRANSACTION ISOLATION LEVEL READ COMMITTED");
     await connection.beginTransaction();
 
     const [customers] = await connection.query(
@@ -74,85 +55,75 @@ export const createCheckoutOrder = async (ma_tk, data) => {
        FROM dia_chi
        WHERE ma_dia_chi = ? AND ma_kh = ?
        FOR UPDATE`,
-      [ma_dia_chi, ma_kh]
+      [addressId, ma_kh]
     );
 
     if (!addresses.length) {
       throw createError("Địa chỉ nhận hàng không hợp lệ.", 400);
     }
 
-    const orderItems = [];
-    let tam_tinh = 0;
+    const pricing = await calculateOrderPricing(normalizedItems, {
+      connection,
+      lockRows: true,
+      voucherId,
+    });
+    const { ma_voucher: appliedVoucherId, tam_tinh, tien_giam, phi_van_chuyen, tong_tien, chi_tiet } = pricing;
 
-    for (const [variantId, quantity] of normalizedItems) {
-      const [variants] = await connection.query(
-        `SELECT
-           bt.ma_bien_the,
-           bt.sku,
-           bt.so_luong_ton,
-           bt.gia_rieng,
-           sp.ten_sp,
-           sp.gia,
-           sp.gia_khuyen_mai,
-           sp.trang_thai
-         FROM bien_the_san_pham bt
-         INNER JOIN san_pham sp ON bt.ma_sp = sp.ma_sp
-         WHERE bt.ma_bien_the = ?
-           AND bt.trang_thai = 1
-         FOR UPDATE`,
-        [variantId]
-      );
-
-      if (!variants.length || variants[0].trang_thai === "HIDDEN") {
-        throw createError(`Sản phẩm có mã biến thể ${variantId} không còn kinh doanh.`);
+    if (!matchesOrderPricing(expected_pricing, pricing)) {
+      const currentByVariant = new Map(chi_tiet.map((item) => [item.ma_bien_the, item]));
+      if (pricing.flash_sale_shortages.length || (Array.isArray(expected_pricing?.chi_tiet) &&
+        expected_pricing.chi_tiet.some((item) => item?.ma_flash_sale != null &&
+          currentByVariant.get(item.ma_bien_the)?.ma_flash_sale !== item.ma_flash_sale))) {
+        throw createFlashSaleConflict(pricing);
       }
-
-      const variant = variants[0];
-
-      if (variant.so_luong_ton < quantity) {
-        throw createError(
-          `Sản phẩm ${variant.ten_sp} không đủ tồn kho. Hiện còn ${variant.so_luong_ton} sản phẩm.`
-        );
-      }
-
-      const price = Number(
-        variant.gia_rieng ??
-        variant.gia_khuyen_mai ??
-        variant.gia
-      );
-
-      if (!Number.isFinite(price) || price < 0) {
-        throw createError("Giá sản phẩm không hợp lệ.");
-      }
-
-      const thanh_tien = Math.round(price * quantity * 100) / 100;
-
-      tam_tinh += thanh_tien;
-
-      orderItems.push({
-        ma_bien_the: variant.ma_bien_the,
-        ten_san_pham: variant.ten_sp,
-        sku: variant.sku,
-        don_gia: price,
-        so_luong: quantity,
-        thanh_tien,
-      });
+      const error = createError("Giá đơn hàng đã thay đổi. Vui lòng kiểm tra và xác nhận lại.", 409);
+      error.pricing = pricing;
+      throw error;
     }
 
-    tam_tinh = Math.round(tam_tinh * 100) / 100;
+    for (const [campaignId, quantity] of groupFlashSaleQuantities(chi_tiet)) {
+      const [result] = await connection.query(
+        `UPDATE voucher
+         SET da_su_dung = da_su_dung + ?
+         WHERE ma_voucher = ? AND is_flash_sale = 1 AND trang_thai = 1
+           AND da_su_dung + ? <= so_luong
+           AND ngay_bat_dau <= NOW() AND ngay_ket_thuc > NOW()`,
+        [quantity, campaignId, quantity]
+      );
+      if (result.affectedRows !== 1) throw createFlashSaleConflict();
+    }
 
-    const phi_van_chuyen = 0;
-    const tien_giam = 0;
-    const tong_tien = tam_tinh + phi_van_chuyen - tien_giam;
+    if (appliedVoucherId != null) {
+      const [voucherResult] = await connection.query(
+        `UPDATE voucher
+        SET da_su_dung = da_su_dung + 1
+        WHERE ma_voucher = ?
+          AND trang_thai = 1
+          AND is_flash_sale = 0
+          AND da_su_dung < so_luong
+          AND ngay_bat_dau <= NOW()
+          AND ngay_ket_thuc > NOW()`,
+        [appliedVoucherId]
+      );
+
+      if (voucherResult.affectedRows !== 1) {
+        throw createError(
+          "Voucher không còn khả dụng. Vui lòng thử lại.",
+          409
+        );
+      }
+    }
 
     const [orderResult] = await connection.query(
       `INSERT INTO don_hang
-       (ma_kh, ma_dia_chi, tam_tinh, tien_giam,
-        phi_van_chuyen, tong_tien, trang_thai, ghi_chu)
-       VALUES (?, ?, ?, ?, ?, ?, 'PENDING', ?)`,
+      (ma_kh, ma_dia_chi, ma_voucher, tam_tinh,
+        tien_giam, phi_van_chuyen, tong_tien,
+        trang_thai, ghi_chu, da_ghi_nhan_kho_va_luot)
+      VALUES (?, ?, ?, ?, ?, ?, ?, 'PENDING', ?, 1)`,
       [
         ma_kh,
-        ma_dia_chi,
+        addressId,
+        appliedVoucherId,
         tam_tinh,
         tien_giam,
         phi_van_chuyen,
@@ -163,12 +134,12 @@ export const createCheckoutOrder = async (ma_tk, data) => {
 
     const ma_dh = orderResult.insertId;
 
-    for (const item of orderItems) {
+    for (const item of chi_tiet) {
       await connection.query(
         `INSERT INTO chi_tiet_don_hang
          (ma_dh, ma_bien_the, ten_san_pham, sku,
-          don_gia, so_luong, thanh_tien)
-         VALUES (?, ?, ?, ?, ?, ?, ?)`,
+          don_gia, so_luong, thanh_tien, ma_flash_sale)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
         [
           ma_dh,
           item.ma_bien_the,
@@ -177,6 +148,7 @@ export const createCheckoutOrder = async (ma_tk, data) => {
           item.don_gia,
           item.so_luong,
           item.thanh_tien,
+          item.ma_flash_sale,
         ]
       );
 
@@ -205,16 +177,23 @@ export const createCheckoutOrder = async (ma_tk, data) => {
 
     return {
       ma_dh,
-      tam_tinh,
-      tien_giam,
-      phi_van_chuyen,
-      tong_tien,
+      ...pricing,
       trang_thai: "PENDING",
       phuong_thuc: "COD",
-      chi_tiet: orderItems,
     };
   } catch (error) {
     await connection.rollback();
+    if (error.refreshPricing) {
+      try {
+        error.pricing = await calculateOrderPricing(normalizedItems, { connection, voucherId });
+      } catch (quoteError) {
+        if (quoteError.status == null || quoteError.status >= 500) throw quoteError;
+        // Nếu giỏ hoặc voucher cũng đã đổi, giao diện tải lại và hiển thị lỗi tương ứng.
+      }
+    }
+    if (["ER_LOCK_DEADLOCK", "ER_LOCK_WAIT_TIMEOUT"].includes(error.code)) {
+      throw createError("Giá hoặc tồn kho đang được cập nhật. Vui lòng thử đặt hàng lại.", 409);
+    }
     throw error;
   } finally {
     connection.release();

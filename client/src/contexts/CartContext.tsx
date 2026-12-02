@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import type { Product, ProductVariant } from "../types/product";
 import { CartContext, type AddToCartResult, type CartItem } from "./cart-context";
+import { getProductPrice } from "../services/productService";
 
 interface CartProviderProps {
   children: ReactNode;
@@ -137,15 +138,8 @@ export function CartProvider({ children }: CartProviderProps) {
     0
   );
 
-  const totalPrice = items.reduce((total, item) => {
-    const price = Number(
-      item.variant.gia_rieng ??
-      item.product.gia_khuyen_mai ??
-      item.product.gia
-    );
-
-    return total + price * item.quantity;
-  }, 0);
+  const totalPrice = items.reduce((total, item) =>
+    total + getProductPrice(item.product, item.variant) * item.quantity, 0);
 
   return (
     <CartContext.Provider

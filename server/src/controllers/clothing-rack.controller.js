@@ -1,4 +1,5 @@
 import db from "../config/database.js";
+import { applyActiveSaleToProduct, getActiveSaleCampaigns } from "../services/product-sale.service.js";
 import {
   cleanupUploadedImages,
   uploadImageToCloudinary,
@@ -69,7 +70,7 @@ function isSupportedImage({ buffer, mimetype }) {
 
 async function listRack(publicOnly) {
   const [rows] = await db.query(`
-    SELECT rack.*, p.ma_sp AS product_id, p.ten_sp, p.gia,
+    SELECT rack.*, p.ma_sp AS product_id, p.ten_sp, p.gia, p.ma_dm,
       p.gia_khuyen_mai, p.trang_thai AS product_status
     FROM clothing_rack_items AS rack
     LEFT JOIN san_pham AS p ON p.ma_sp = rack.ma_sp
@@ -78,12 +79,16 @@ async function listRack(publicOnly) {
     ORDER BY rack.thu_tu, rack.id
   `);
 
-  return rows.map(({ product_id, ten_sp, gia, gia_khuyen_mai, product_status, ...rack }) => ({
-    ...rack,
-    product: product_id === null ? null : {
+  const campaigns = publicOnly ? await getActiveSaleCampaigns() : [];
+  return rows.map(({ product_id, ma_dm, ten_sp, gia, gia_khuyen_mai, product_status, ...rack }) => {
+    const product = product_id === null ? null : {
       ma_sp: product_id, ten_sp, gia, gia_khuyen_mai, trang_thai: product_status,
-    },
-  }));
+    };
+    return {
+      ...rack,
+      product: publicOnly && product ? applyActiveSaleToProduct({ ...product, ma_dm }, campaigns) : product,
+    };
+  });
 }
 
 export async function getPublicClothingRack(req, res, next) {

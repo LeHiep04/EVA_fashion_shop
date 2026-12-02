@@ -1,22 +1,108 @@
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { ArrowLeft, MapPin, ShoppingBag, Truck, Plus, Save } from "lucide-react";
 import { useCart } from "../contexts/useCart";
-import { formatPrice } from "../services/productService";
+import { formatPrice, getProductPrice } from "../services/productService";
+import { notifyFlashSaleChanged, useFlashSale } from "../hooks/useFlashSale";
+import { useProductQuery } from "../hooks/useProductQuery";
 import {
   createCheckoutOrder,
   getMyAddresses,
   addAddress,
+  getUpdatedCheckoutPricing,
   type ShippingAddress,
   type AddressFormData,
 } from "../services/checkoutService";
+import {
+  applyVoucher,
+  flashSaleShortageMessage,
+  getCartPricingError,
+  getVoucherError,
+  quoteCart,
+  toCheckoutItems,
+  type CartPricing,
+} from "../services/voucherService";
 
 import "../styles/checkout.css";
 
+const changedPriceMessage = "Giá đơn hàng đã thay đổi. Vui lòng kiểm tra và xác nhận lại.";
+const changedFlashSaleMessage = "Flash Sale đã thay đổi, hết hạn hoặc không còn đủ lượt. Vui lòng kiểm tra và xác nhận lại báo giá.";
+
+function quoteChangeMessage(current: CartPricing, latest: CartPricing) {
+  const updatedByVariant = new Map(latest.chi_tiet.map((item) => [item.ma_bien_the, item]));
+  const flashSaleLost = current.chi_tiet.some((item) => item.ma_flash_sale != null
+    && updatedByVariant.get(item.ma_bien_the)?.ma_flash_sale !== item.ma_flash_sale);
+  return flashSaleLost ? changedFlashSaleMessage : changedPriceMessage;
+}
+
+function samePricing(current: CartPricing, latest: CartPricing) {
+  const byVariant = new Map(current.chi_tiet.map((item) => [item.ma_bien_the, item]));
+  return current.ma_voucher === latest.ma_voucher
+    && current.tam_tinh === latest.tam_tinh
+    && current.tien_giam === latest.tien_giam
+    && current.phi_van_chuyen === latest.phi_van_chuyen
+    && current.tong_tien === latest.tong_tien
+    && current.chi_tiet.length === latest.chi_tiet.length
+    && latest.chi_tiet.every((item) => {
+      const previous = byVariant.get(item.ma_bien_the);
+      return previous?.don_gia === item.don_gia && previous.so_luong === item.so_luong
+        && previous.ma_flash_sale === item.ma_flash_sale;
+    });
+}
+
 function Checkout() {
+  const { items } = useCart();
+  if (items.length) return <CheckoutContent />;
+
+  return (
+    <main className="checkout-page">
+      <div className="checkout-empty">
+        <ShoppingBag size={42} />
+        <h2>Giỏ hàng đang trống</h2>
+        <p>Hãy chọn sản phẩm trước khi tiến hành thanh toán.</p>
+        <Link to="/products" className="checkout-primary-link">
+          Tiếp tục mua sắm
+        </Link>
+      </div>
+    </main>
+  );
+}
+
+function CheckoutContent() {
   const navigate = useNavigate();
-  const { items, totalItems, totalPrice, clearCart } = useCart();
+  const { items, totalItems, clearCart } = useCart();
+  const { quoteVersion } = useFlashSale();
+  const checkoutItems = useMemo(() => toCheckoutItems(items), [items]);
+  const [voucherInput, setVoucherInput] = useState("");
+  const [voucherCode, setVoucherCode] = useState("");
+  const lastPreview = useRef<{ items: typeof checkoutItems; code: string; pricing: CartPricing }>(null);
+  const loadPricing = useCallback(async (signal: AbortSignal) => {
+    let voucherError: string | null = null;
+    const pricing = voucherCode
+      ? await applyVoucher(voucherCode, checkoutItems, signal).catch((err: unknown) => {
+        if (signal.aborted) throw err;
+        voucherError = getVoucherError(err, "Không thể áp dụng mã giảm giá.");
+        return quoteCart(checkoutItems, signal);
+      })
+      : await quoteCart(checkoutItems, signal);
+    const previous = lastPreview.current;
+    const priceChangeMessage = previous?.items === checkoutItems && previous.code === voucherCode
+      && previous.pricing.ma_voucher === pricing.ma_voucher && !samePricing(previous.pricing, pricing)
+      ? quoteChangeMessage(previous.pricing, pricing) : undefined;
+    if (!signal.aborted) lastPreview.current = { items: checkoutItems, code: voucherCode, pricing };
+    return { pricing, voucherError, priceChangeMessage };
+  }, [checkoutItems, voucherCode]);
+  const { data: preview, loading: checkingPrice, error: pricingError, retry: retryPricing } =
+    useProductQuery(loadPricing, getCartPricingError, quoteVersion);
+  const [review, setReview] = useState<{ source: typeof preview; pricing: CartPricing; message: string }>();
+  const pendingReview = review?.source === preview ? review : undefined;
+  const pricing = pendingReview?.pricing ?? preview?.pricing;
+  const pricedItems = new Map(pricing?.chi_tiet.map((item) => [item.ma_bien_the, item]));
+  const cartPriceChanged = pricing && items.some((item) =>
+    pricedItems.get(item.variant.ma_bien_the)?.don_gia !== getProductPrice(item.product, item.variant));
+  const priceNotice = pendingReview?.message ?? preview?.priceChangeMessage
+    ?? (cartPriceChanged ? changedPriceMessage : undefined);
 
   const [addresses, setAddresses] = useState<ShippingAddress[]>([]);
   const [selectedAddress, setSelectedAddress] = useState<number | null>(null);
@@ -37,8 +123,6 @@ function Checkout() {
     mac_dinh: false,
   });
   useEffect(() => {
-  if (items.length === 0) return;
-
   const fetchAddresses = async () => {
     try {
       const data = await getMyAddresses();
@@ -64,7 +148,7 @@ function Checkout() {
   };
 
   fetchAddresses();
-}, [items.length]);
+}, []);
  
   const handleAddAddress = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -115,54 +199,56 @@ function Checkout() {
       return;
     }
 
-    if (items.length === 0) {
-      setError("Giỏ hàng của bạn đang trống.");
-      return;
-    }
+    if (!pricing || submitting) return;
 
     try {
       setSubmitting(true);
       setError("");
 
+      const latest = pricing.voucher
+        ? await applyVoucher(pricing.voucher.ma_code, checkoutItems)
+        : await quoteCart(checkoutItems);
+      if (!samePricing(pricing, latest)) {
+        setReview({ source: preview, pricing: latest, message: quoteChangeMessage(pricing, latest) });
+        return;
+      }
+
       const order = await createCheckoutOrder({
         ma_dia_chi: selectedAddress,
         ghi_chu: note.trim(),
-        items: items.map((item) => ({
-          ma_bien_the: item.variant.ma_bien_the,
-          so_luong: item.quantity,
-        })),
+        items: checkoutItems,
+        ma_voucher: latest.ma_voucher,
+        expected_pricing: {
+          tam_tinh: latest.tam_tinh,
+          tien_giam: latest.tien_giam,
+          phi_van_chuyen: latest.phi_van_chuyen,
+          tong_tien: latest.tong_tien,
+          chi_tiet: latest.chi_tiet.map(({ ma_bien_the, so_luong, don_gia, ma_flash_sale }) => ({
+            ma_bien_the, so_luong, don_gia, ma_flash_sale,
+          })),
+        },
       });
 
       
       clearCart();
+      notifyFlashSaleChanged();
 
       navigate("/checkout/success", {
         replace: true,
         state: { order },
       });
     } catch (err) {
-      setError(
-        err instanceof Error ? err.message : "Đặt hàng thất bại. Vui lòng thử lại."
-      );
+      const updated = getUpdatedCheckoutPricing(err);
+      if (updated) {
+        setReview({ source: preview, pricing: updated.pricing, message: updated.message ?? changedPriceMessage });
+      } else {
+        setError(getVoucherError(err, "Đặt hàng thất bại. Vui lòng thử lại."));
+        retryPricing();
+      }
     } finally {
       setSubmitting(false);
     }
   };
-
-  if (items.length === 0 && !loading) {
-    return (
-      <main className="checkout-page">
-        <div className="checkout-empty">
-          <ShoppingBag size={42} />
-          <h2>Giỏ hàng đang trống</h2>
-          <p>Hãy chọn sản phẩm trước khi tiến hành thanh toán.</p>
-          <Link to="/products" className="checkout-primary-link">
-            Tiếp tục mua sắm
-          </Link>
-        </div>
-      </main>
-    );
-  }
 
   return (
     <main className="checkout-page">
@@ -181,7 +267,7 @@ function Checkout() {
           <p>Hoàn tất thông tin để đặt hàng tại EVA.</p>
         </header>
 
-        {error && <div className="checkout-error">{error}</div>}
+        {error && <div className="checkout-error" role="alert">{error}</div>}
 
         {loading ? (
           <div className="checkout-loading">Đang tải thông tin thanh toán...</div>
@@ -384,11 +470,7 @@ function Checkout() {
 
               <div className="checkout-product-list">
                 {items.map((item) => {
-                  const price = Number(
-                    item.variant.gia_rieng ??
-                      item.product.gia_khuyen_mai ??
-                      item.product.gia
-                  );
+                  const priced = pricedItems.get(item.variant.ma_bien_the);
 
                   return (
                     <div
@@ -398,28 +480,79 @@ function Checkout() {
                       <div className="checkout-product-info">
                         <strong>{item.product.ten_sp}</strong>
                         <span>
-                          {item.quantity} sản phẩm
+                          {item.quantity} sản phẩm{priced?.sale_campaign && " · Flash Sale"}
                         </span>
                       </div>
-                      <strong>{formatPrice(price * item.quantity)}</strong>
+                      <strong>{priced ? formatPrice(priced.thanh_tien) : "—"}</strong>
                     </div>
                   );
                 })}
               </div>
 
+              <form className="checkout-voucher" onSubmit={(event) => {
+                event.preventDefault();
+                const code = voucherInput.trim().toUpperCase();
+                if (!code) return;
+                setError("");
+                setReview(undefined);
+                if (code === voucherCode) retryPricing();
+                else setVoucherCode(code);
+              }}>
+                {pricing?.voucher ? (
+                  <div className="checkout-voucher-applied">
+                    <strong>{pricing.voucher.ma_code} · Đã áp dụng</strong>
+                    <button type="button" disabled={submitting} onClick={() => {
+                      setVoucherCode("");
+                      setVoucherInput("");
+                      setError("");
+                      setReview(undefined);
+                    }}>Bỏ mã</button>
+                  </div>
+                ) : (
+                  <>
+                    <label htmlFor="checkout-voucher-code">Mã giảm giá</label>
+                    <div className="checkout-voucher-entry">
+                      <input id="checkout-voucher-code" value={voucherInput} maxLength={50}
+                        onChange={(event) => setVoucherInput(event.target.value)} />
+                      <button type="submit" disabled={submitting || checkingPrice || !voucherInput.trim()}>Áp dụng</button>
+                    </div>
+                  </>
+                )}
+                {preview?.voucherError && <p role="alert">{preview.voucherError}</p>}
+              </form>
+
+              {checkingPrice && <p className="checkout-price-notice" role="status">Đang kiểm tra giá và tồn kho…</p>}
+              {pricingError && (
+                <div className="checkout-price-notice" role="alert">
+                  <p>{pricingError}</p>
+                  <button type="button" onClick={retryPricing}>Kiểm tra lại</button>
+                </div>
+              )}
+              {priceNotice && <p className="checkout-price-notice" role="status">{priceNotice}</p>}
+              {pricing?.flash_sale_shortages.map((shortage) => (
+                <p key={shortage.ma_flash_sale} className="checkout-price-notice" role="status">
+                  {flashSaleShortageMessage(shortage)}
+                </p>
+              ))}
+
               <div className="checkout-summary-row">
                 <span>Tạm tính ({totalItems} sản phẩm)</span>
-                <strong>{formatPrice(totalPrice)}</strong>
+                <strong>{pricing ? formatPrice(pricing.tam_tinh) : "—"}</strong>
+              </div>
+
+              <div className="checkout-summary-row">
+                <span>Tiền giảm từ voucher</span>
+                <strong>{pricing?.tien_giam ? `-${formatPrice(pricing.tien_giam)}` : formatPrice(0)}</strong>
               </div>
 
               <div className="checkout-summary-row">
                 <span>Phí vận chuyển</span>
-                <strong>Miễn phí</strong>
+                <strong>{pricing?.phi_van_chuyen ? formatPrice(pricing.phi_van_chuyen) : "Miễn phí"}</strong>
               </div>
 
               <div className="checkout-summary-total">
                 <span>Tổng thanh toán</span>
-                <strong>{formatPrice(totalPrice)}</strong>
+                <strong>{pricing ? formatPrice(pricing.tong_tien) : "—"}</strong>
               </div>
 
               <button
@@ -428,6 +561,8 @@ function Checkout() {
                 onClick={handleSubmit}
                 disabled={
                   submitting ||
+                  checkingPrice ||
+                  !pricing ||
                   addresses.length === 0 ||
                   !selectedAddress
                 }

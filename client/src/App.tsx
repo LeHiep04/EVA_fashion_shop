@@ -29,6 +29,7 @@ const Products = lazy(() => import("./pages/Products"));
 const ProductDetail = lazy(() => import("./pages/ProductDetail"));
 const AdminDashboard = lazy(() => import("./admin/pages/AdminDashboard"));
 const AdminBanners = lazy(() => import("./admin/pages/AdminBanners"));
+const AdminSales = lazy(() => import("./admin/pages/AdminSales"));
 const AdminStoreSettings = lazy(() => import("./admin/pages/AdminStoreSettings"));
 const adminLoading = <p role="status">Đang tải trang quản trị…</p>;
 
@@ -63,6 +64,7 @@ function App() {
                 <Route path="inventory" element={<AdminInventory />} />
                 <Route path="orders" element={<AdminOrders />} />
                 <Route path="customers" element={<AdminCustomers />} />
+                <Route path="sales" element={<Suspense fallback={adminLoading}><AdminSales /></Suspense>} />
               </Route>
             </Route>
 

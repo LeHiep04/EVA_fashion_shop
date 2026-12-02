@@ -608,3 +608,60 @@
     flex-direction: column;
   }
 }
+.checkout-voucher {
+  display: grid;
+  gap: 8px;
+  margin-block: 16px;
+}
+
+.checkout-voucher label,
+.checkout-voucher-applied {
+  font-size: 13px;
+}
+
+.checkout-voucher-entry,
+.checkout-voucher-applied {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.checkout-voucher-applied {
+  justify-content: space-between;
+}
+
+.checkout-voucher input {
+  flex: 1;
+  width: 100%;
+  min-width: 0;
+  padding: 9px;
+  border: 1px solid var(--eva-border);
+  border-radius: var(--eva-radius);
+  font: inherit;
+}
+
+.checkout-voucher button,
+.checkout-price-notice button {
+  min-height: 36px;
+  padding: 5px 9px;
+  border: 1px solid var(--eva-border);
+  border-radius: var(--eva-radius);
+  background: var(--eva-white);
+  color: var(--eva-navy);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.checkout-voucher button:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.checkout-price-notice,
+.checkout-voucher [role="alert"] {
+  margin: 0 0 12px;
+  color: #873f38;
+  font-size: 13px;
+}

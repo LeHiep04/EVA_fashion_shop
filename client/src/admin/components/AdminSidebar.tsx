@@ -7,6 +7,7 @@ import {
   ShoppingBag,
   Users,
   Image,
+  Percent,
   Shirt,
   Settings,
   ArrowLeft,
@@ -27,6 +28,7 @@ const menuGroups = [
       { label: "Kho hàng", path: "/admin/inventory", icon: Warehouse },
       { label: "Đơn hàng", path: "/admin/orders", icon: ShoppingBag },
       { label: "Khách hàng", path: "/admin/customers", icon: Users },
+      { label: "Flash Sale & Voucher", path: "/admin/sales", icon: Percent },
     ],
   },
   {

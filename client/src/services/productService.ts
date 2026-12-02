@@ -2,6 +2,7 @@
 import api from "./api";
 import type {
   Product,
+  ProductVariant,
   ProductListResponse,
   ProductDetailResponse,
 } from "../types/product";
@@ -35,9 +36,12 @@ export async function getProductById(id: number, signal?: AbortSignal): Promise<
   return response.data.data;
 }
 
-export function getProductPrice(product: Pick<Product, "gia" | "gia_khuyen_mai">): number {
+export function getProductPrice(
+  product: Pick<Product, "gia" | "gia_khuyen_mai">,
+  variant?: Pick<ProductVariant, "gia_rieng">,
+): number {
   return Number(
-    product.gia_khuyen_mai ?? product.gia
+    variant?.gia_rieng ?? product.gia_khuyen_mai ?? product.gia
   );
 }
 

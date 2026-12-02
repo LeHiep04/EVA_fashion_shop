@@ -6,27 +6,31 @@ import Chatbot from "../chatbot/Chatbot";
 import StoreSettingsProvider from "../../contexts/StoreSettingsProvider";
 import PageLoader from "./PageLoader";
 import StorefrontPageBoundary from "./StorefrontPageBoundary";
+import { FlashSaleContext, useFlashSaleSchedule } from "../../hooks/useFlashSale";
 import "../../styles/storefront-transition.css";
 
 const MainLayout = () => {
   const { pathname } = useLocation();
+  const flashSale = useFlashSaleSchedule();
 
   return (
     <StoreSettingsProvider>
-      <Header />
+      <FlashSaleContext.Provider value={flashSale}>
+        <Header />
 
-      <main className="main-content">
-        <div key={pathname} className="storefront-page">
-          <StorefrontPageBoundary>
-            <Suspense fallback={<PageLoader />}>
-              <Outlet />
-            </Suspense>
-          </StorefrontPageBoundary>
-        </div>
-      </main>
+        <main className="main-content">
+          <div key={pathname} className="storefront-page">
+            <StorefrontPageBoundary>
+              <Suspense fallback={<PageLoader />}>
+                <Outlet />
+              </Suspense>
+            </StorefrontPageBoundary>
+          </div>
+        </main>
 
-      <Footer />
-      <Chatbot />
+        <Footer />
+        <Chatbot />
+      </FlashSaleContext.Provider>
     </StoreSettingsProvider>
   );
 };

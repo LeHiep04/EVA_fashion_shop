@@ -2,17 +2,25 @@
 import { ArrowRight, ShieldCheck, Truck } from "lucide-react";
 import { formatPrice } from "../../services/productService";
 import { useNavigate } from "react-router-dom";
+import { flashSaleShortageMessage, type FlashSaleShortage } from "../../services/voucherService";
 
 interface CartSummaryProps {
   totalItems: number;
-  totalPrice: number;
+  totalPrice?: number;
+  shortages?: FlashSaleShortage[];
+  pricingStatus?: string;
+  onRetry?: () => void;
 }
 
 function CartSummary({
   totalItems,
   totalPrice,
+  shortages,
+  pricingStatus,
+  onRetry,
 }: CartSummaryProps) {
   const navigate = useNavigate();
+  const shownTotal = totalPrice == null ? "—" : formatPrice(totalPrice);
 
   return (
     <aside className="cart-summary">
@@ -23,7 +31,7 @@ function CartSummary({
 
       <div className="cart-summary-row">
         <span>Tạm tính ({totalItems} sản phẩm)</span>
-        <strong>{formatPrice(totalPrice)}</strong>
+        <strong>{shownTotal}</strong>
       </div>
 
       <div className="cart-summary-row">
@@ -35,17 +43,25 @@ function CartSummary({
 
       <div className="cart-summary-total">
         <span>Tổng cộng</span>
-        <strong>{formatPrice(totalPrice)}</strong>
+        <strong>{shownTotal}</strong>
       </div>
 
       <p className="cart-vat-note">
         Đã bao gồm các khoản giảm giá sản phẩm (nếu có).
       </p>
+      {pricingStatus && <p role={onRetry ? "alert" : "status"} className="cart-vat-note">{pricingStatus}</p>}
+      {shortages?.map((shortage) => (
+        <p key={shortage.ma_flash_sale} className="cart-vat-note" role="status">
+          {flashSaleShortageMessage(shortage)}
+        </p>
+      ))}
+      {onRetry && <button type="button" className="cart-back-shopping" onClick={onRetry}>Kiểm tra lại</button>}
 
       <button
         type="button"
         className="cart-checkout-button"
         onClick={() => navigate("/checkout")}
+        disabled={Boolean(pricingStatus)}
       >
         TIẾN HÀNH THANH TOÁN
         <ArrowRight size={17} />

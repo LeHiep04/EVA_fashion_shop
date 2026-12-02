@@ -13,6 +13,7 @@ import {
   formatPrice,
 } from "../services/productService";
 import { useProductQuery } from "../hooks/useProductQuery";
+import { useFlashSale } from "../hooks/useFlashSale";
 import { ProductGridSkeleton } from "../components/product/ProductCardSkeleton";
 import ProductLoadError from "../components/product/ProductLoadError";
 
@@ -28,8 +29,9 @@ const normalizeCategoryName = (name: string) =>
   name.toLowerCase().normalize("NFD").replace(/\p{Diacritic}/gu, "");
 
 const Products = () => {
+  const { priceVersion } = useFlashSale();
   const { data: products, loading, error: productError, retry: retryProducts } = useProductQuery(
-    getProducts, "Không thể tải danh sách sản phẩm.",
+    getProducts, "Không thể tải danh sách sản phẩm.", priceVersion,
   );
   const { data: categories, loading: categoriesLoading, error: categoryError, retry: retryCategories } = useProductQuery(
     loadCategories, "Không thể tải danh mục để lọc sản phẩm.",
@@ -47,6 +49,9 @@ const Products = () => {
   const keyword = searchParams.get("search") || "";
   const categorySlug = searchParams.get("category");
   const category = shopCategories.find(({ slug }) => slug === categorySlug);
+  const requestedCategoryId = Number(searchParams.get("categoryId"));
+  const categoryId = Number.isSafeInteger(requestedCategoryId) && requestedCategoryId > 0
+    ? requestedCategoryId : null;
   const styleSlug = searchParams.get("style");
   const hasStyleFilter = styleSlug !== null;
   const style = shopStyles.find(({ slug }) => slug === styleSlug);
@@ -61,7 +66,7 @@ const Products = () => {
   const [maxPrice, setMaxPrice] = useState("all");
   const [sort, setSort] = useState("newest");
   const [pageSelection, setPageSelection] = useState({ key, page: 1 });
-  const currentPage = pageSelection.key === key ? pageSelection.page : 1;
+  const requestedPage = pageSelection.key === key ? pageSelection.page : 1;
   const setCurrentPage = (page: number) => setPageSelection({ key, page });
 
   // Lọc và sắp xếp sản phẩm
@@ -96,7 +101,9 @@ const Products = () => {
     }
 
     // Lọc theo danh mục
-    if (category) {
+    if (categoryId != null) {
+      result = result.filter((product) => product.ma_dm === categoryId);
+    } else if (category) {
       const categoryPattern = new RegExp(`\\b${normalizeCategoryName(category.name)}\\b`);
       result = result.filter((product) => {
         const categoryName = product.ma_dm == null
@@ -122,7 +129,7 @@ const Products = () => {
     }
 
     return result;
-  }, [products, keyword, category, categoryNames, hasStyleFilter, styleId, maxPrice, sort]);
+  }, [products, keyword, category, categoryId, categoryNames, hasStyleFilter, styleId, maxPrice, sort]);
 
   const error = invalidStyle ? undefined : productError ?? (category ? categoryError : undefined);
   const loadingResults = !invalidStyle && (
@@ -132,12 +139,13 @@ const Products = () => {
     ? `Phong cách ${style.name}`
     : invalidStyle
       ? "Phong cách không hợp lệ"
-      : category?.name ?? "Tất cả sản phẩm";
+      : (categoryId ? categoryNames.get(categoryId) : category?.name) ?? "Tất cả sản phẩm";
 
   // Tính toán phân trang
   const totalPages = Math.ceil(
     filteredProducts.length / PRODUCTS_PER_PAGE
   );
+  const currentPage = Math.min(requestedPage, Math.max(1, totalPages));
 
   const startIndex = (currentPage - 1) * PRODUCTS_PER_PAGE;
 
@@ -191,11 +199,12 @@ const Products = () => {
 
             <select
               aria-label="Danh mục"
-              value={category?.slug ?? "all"}
+              value={categoryId ? String(categoryId) : category?.slug ?? "all"}
               onChange={(event) => {
                 const value = event.target.value;
                 setSearchParams((prev) => {
                   const params = new URLSearchParams(prev);
+                  params.delete("categoryId");
 
                   if (value === "all") {
                     params.delete("category");
@@ -208,6 +217,7 @@ const Products = () => {
               }}
             >
               <option value="all">Tất cả danh mục</option>
+              {categoryId && <option value={categoryId}>{categoryNames.get(categoryId) ?? "Danh mục Flash Sale"}</option>}
               {shopCategories.map(({ slug, name }) => (
                 <option key={slug} value={slug}>{name}</option>
               ))}
@@ -296,11 +306,14 @@ const Products = () => {
                       alt={product.ten_sp}
                     />
 
-                    {product.trang_thai === "NEW" && (
+                    {product.sale_campaign && product.trang_thai !== "OUT_OF_STOCK" && (
+                      <span className="product-label">FLASH SALE</span>
+                    )}
+                    {!product.sale_campaign && product.trang_thai === "NEW" && (
                       <span className="product-label">MỚI</span>
                     )}
 
-                    {product.trang_thai === "ON_SALE" && (
+                    {!product.sale_campaign && product.trang_thai === "ON_SALE" && (
                       <span className="product-label">GIẢM GIÁ</span>
                     )}
 

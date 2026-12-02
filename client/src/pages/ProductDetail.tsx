@@ -4,6 +4,7 @@ import { ArrowLeft, Minus, Plus, ShoppingBag } from "lucide-react";
 
 import {
   getProductById,
+  getProductPrice,
   formatPrice,
 } from "../services/productService";
 
@@ -14,6 +15,7 @@ import ProductGallery from "../components/product/ProductGallery";
 import ProductDetailSkeleton from "../components/product/ProductDetailSkeleton";
 import ProductLoadError from "../components/product/ProductLoadError";
 import { useProductQuery } from "../hooks/useProductQuery";
+import { useFlashSale } from "../hooks/useFlashSale";
 import "../styles/product-detail-quantity.css";
 
 const ProductDetail = () => {
@@ -33,9 +35,10 @@ const ProductDetail = () => {
 
 function ProductDetailContent({ productId }: { productId: number }) {
   const { addToCart } = useCart();
+  const { priceVersion } = useFlashSale();
 
   const loadProduct = useCallback((signal: AbortSignal) => getProductById(productId, signal), [productId]);
-  const { data: product, loading, error, retry } = useProductQuery(loadProduct, "Không thể tải thông tin sản phẩm.");
+  const { data: product, loading, error, retry } = useProductQuery(loadProduct, "Không thể tải thông tin sản phẩm.", priceVersion);
   const [selectedVariantId, setSelectedVariantId] = useState<number | null>(null);
   const [requestedQuantity, setRequestedQuantity] = useState(1);
   const [message, setMessage] = useState("");
@@ -82,11 +85,8 @@ function ProductDetailContent({ productId }: { productId: number }) {
       ) === index
   );
 
-  const price = Number(
-    selectedVariant?.gia_rieng ??
-    product.gia_khuyen_mai ??
-    product.gia
-  );
+  const price = getProductPrice(product, selectedVariant);
+  const showsPromotion = selectedVariant?.gia_rieng == null && product.gia_khuyen_mai != null;
 
   const handleSelectVariant = (variant: ProductVariant) => {
     setSelectedVariantId(variant.ma_bien_the);
@@ -135,11 +135,11 @@ function ProductDetailContent({ productId }: { productId: number }) {
           <div className="detail-price">
             <strong>{formatPrice(price)}</strong>
 
-            {product.gia_khuyen_mai !== null &&
-              product.gia_khuyen_mai !== undefined && (
-                <del>{formatPrice(product.gia)}</del>
-              )}
+            {showsPromotion && (
+              <del>{formatPrice(product.gia)}</del>
+            )}
           </div>
+          {showsPromotion && product.sale_campaign && <p className="section-eyebrow">FLASH SALE</p>}
 
           <div className="detail-divider" />
 

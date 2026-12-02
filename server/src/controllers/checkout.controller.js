@@ -92,6 +92,13 @@ export const createOrder = async (req, res, next) => {
       data: order,
     });
   } catch (error) {
+    if (error.pricing) {
+      return res.status(409).json({
+        success: false,
+        message: error.message,
+        pricing: error.pricing,
+      });
+    }
     next(error);
   }
 };

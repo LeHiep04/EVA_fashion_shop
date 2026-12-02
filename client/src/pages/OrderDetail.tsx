@@ -6,7 +6,7 @@ import { ArrowLeft, MapPin, Package, CreditCard, RefreshCw } from "lucide-react"
 import { getMyOrderById } from "../services/orderService";
 import { formatPrice } from "../services/productService";
 import { useOrderQuery } from "../hooks/useOrderQuery";
-import { getOrderStatusLabel, orderProgress, orderPaymentStatusLabels } from "../utils/orderStatus";
+import { getOrderPaymentStatusLabel, getOrderStatusLabel, orderProgress } from "../utils/orderStatus";
 
 import "../styles/my-orders.css";
 import "../styles/order-detail.css";
@@ -165,7 +165,7 @@ function OrderDetail() {
               <div className="order-payment-row">
                 <span>Trạng thái</span>
                 <strong>
-                  {order.trang_thai_thanh_toan ? orderPaymentStatusLabels[order.trang_thai_thanh_toan] : "Chưa xác định"}
+                  {getOrderPaymentStatusLabel(order) ?? "Chưa xác định"}
                 </strong>
               </div>
 

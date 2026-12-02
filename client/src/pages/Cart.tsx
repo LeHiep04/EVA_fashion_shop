@@ -1,7 +1,11 @@
 
 import { Link } from "react-router-dom";
 import { ArrowLeft } from "lucide-react";
+import { useCallback } from "react";
 
+import { useFlashSale } from "../hooks/useFlashSale";
+import { useProductQuery } from "../hooks/useProductQuery";
+import { getCartPricingError, quoteCart, toCheckoutItems } from "../services/voucherService";
 import { useCart } from "../contexts/useCart";
 import CartItem from "../components/cart/CartItem";
 import CartSummary from "../components/cart/CartSummary";
@@ -10,17 +14,22 @@ import EmptyCart from "../components/cart/EmptyCart";
 import "../styles/cart.css";
 
 function Cart() {
+  const { items } = useCart();
+  return items.length ? <FilledCart /> : <EmptyCart />;
+}
+
+function FilledCart() {
   const {
     items,
     totalItems,
-    totalPrice,
     updateQuantity,
     removeFromCart,
   } = useCart();
 
-  if (items.length === 0) {
-    return <EmptyCart />;
-  }
+  const { quoteVersion } = useFlashSale();
+  const loadPricing = useCallback((signal: AbortSignal) => quoteCart(toCheckoutItems(items), signal), [items]);
+  const { data: pricing, loading, error, retry } = useProductQuery(loadPricing, getCartPricingError, quoteVersion);
+  const pricedItems = new Map(pricing?.chi_tiet.map((item) => [item.ma_bien_the, item]));
 
   return (
     <main className="cart-page">
@@ -57,6 +66,7 @@ function Cart() {
                 <CartItem
                   key={item.variant.ma_bien_the}
                   item={item}
+                  pricedItem={pricedItems.get(item.variant.ma_bien_the)}
                   onUpdateQuantity={updateQuantity}
                   onRemove={removeFromCart}
                 />
@@ -71,7 +81,10 @@ function Cart() {
 
           <CartSummary
             totalItems={totalItems}
-            totalPrice={totalPrice}
+            totalPrice={pricing?.tam_tinh}
+            shortages={pricing?.flash_sale_shortages}
+            pricingStatus={loading ? "Đang kiểm tra giá và tồn kho…" : error}
+            onRetry={error ? retry : undefined}
           />
         </div>
       </div>

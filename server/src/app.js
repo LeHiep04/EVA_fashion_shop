@@ -13,6 +13,7 @@ import inventoryRoutes from "./routes/inventory.routes.js";
 import orderRoutes from "./routes/order.routes.js";
 import customerRoutes from "./routes/customer.routes.js";
 import checkoutRoutes from "./routes/checkout.routes.js";
+import voucherRoutes from "./routes/voucher.routes.js";
 import dashboardRoutes from "./routes/dashboard.routes.js";
 import { errorMiddleware } from "./middlewares/error.middleware.js";
 import path from "path";
@@ -94,6 +95,7 @@ app.use("/api/dashboard", dashboardRoutes);
 
 // API đặt hàng dành cho khách hàng
 app.use("/api/checkout", checkoutRoutes);
+app.use("/api/vouchers", voucherRoutes);
 
 // Xử lý lỗi chung
 app.use(errorMiddleware);

@@ -1,5 +1,6 @@
 
 import db from "../config/database.js";
+import { getActiveSaleCampaigns, applyActiveSaleToProducts } from "./product-sale.service.js";
 
 const CHAT_PRODUCT_LIMIT = 3;
 const categoryNames = {
@@ -13,6 +14,7 @@ const categoryNames = {
 
 const recommendationFields = `
   sp.ma_sp,
+  sp.ma_dm,
   sp.ten_sp,
   sp.gia,
   sp.gia_khuyen_mai,
@@ -34,6 +36,7 @@ export async function getFeaturedProducts() {
   const [products] = await db.query(`
     SELECT
       sp.ma_sp,
+      sp.ma_dm,
       sp.ten_sp,
       sp.mo_ta,
       sp.gia,
@@ -49,7 +52,7 @@ export async function getFeaturedProducts() {
 
   console.log("[PRODUCT] Số sản phẩm:", products.length);
 
-  return products;
+  return applyActiveSaleToProducts(products, await getActiveSaleCampaigns());
 }
 
 // Chuyển dữ liệu sản phẩm thành ngữ cảnh cho AI
@@ -133,7 +136,6 @@ export async function getProductSizeContext(products) {
 
 export async function getChatCatalogProducts({ category, price } = {}) {
   const categories = categoryNames[category];
-  const sellingPrice = "LEAST(sp.gia, COALESCE(sp.gia_khuyen_mai, sp.gia))";
   const conditions = ["sp.trang_thai <> 'HIDDEN'"];
   const params = [];
 
@@ -143,33 +145,30 @@ export async function getChatCatalogProducts({ category, price } = {}) {
     params.push(...categories);
   }
 
-  if (price?.min != null) {
-    conditions.push(`${sellingPrice} ${price.includeMin ? ">=" : ">"} ?`);
-    params.push(price.min);
-  }
-
-  if (price?.max != null) {
-    conditions.push(`${sellingPrice} ${price.includeMax ? "<=" : "<"} ?`);
-    params.push(price.max);
-  }
-
-  const orderBy = price
-    ? `${sellingPrice} ASC, sp.ma_sp ASC`
-    : "sp.luot_ban DESC, sp.ngay_tao DESC, sp.ma_sp DESC";
-
   const [products] = await db.query(
     `
     SELECT ${recommendationFields}
     FROM san_pham sp
     LEFT JOIN danh_muc dm ON dm.ma_dm = sp.ma_dm
     WHERE ${conditions.join(" AND ")}
-    ORDER BY ${orderBy}
-    LIMIT ?
+    ${price ? "" : "ORDER BY sp.luot_ban DESC, sp.ngay_tao DESC, sp.ma_sp DESC LIMIT ?"}
     `,
-    [...params, CHAT_PRODUCT_LIMIT]
+    price ? params : [...params, CHAT_PRODUCT_LIMIT]
   );
 
-  return products.map(buildRecommendation);
+  const pricedProducts = applyActiveSaleToProducts(products, await getActiveSaleCampaigns());
+  if (!price) return pricedProducts.map(buildRecommendation);
+
+  const sellingPrice = (product) => Number(product.gia_khuyen_mai ?? product.gia);
+  return pricedProducts
+    .filter((product) => {
+      const amount = sellingPrice(product);
+      return (price.min == null || (price.includeMin ? amount >= price.min : amount > price.min))
+        && (price.max == null || (price.includeMax ? amount <= price.max : amount < price.max));
+    })
+    .sort((a, b) => sellingPrice(a) - sellingPrice(b) || a.ma_sp - b.ma_sp)
+    .slice(0, CHAT_PRODUCT_LIMIT)
+    .map(buildRecommendation);
 }
 
 export async function getChatProductsByIds(ids) {
@@ -186,7 +185,8 @@ export async function getChatProductsByIds(ids) {
     uniqueIds
   );
 
-  const byId = new Map(products.map((product) => [String(product.ma_sp), product]));
+  const pricedProducts = applyActiveSaleToProducts(products, await getActiveSaleCampaigns());
+  const byId = new Map(pricedProducts.map((product) => [String(product.ma_sp), product]));
   return uniqueIds
     .map((id) => byId.get(String(id)))
     .filter(Boolean)
