@@ -26,18 +26,25 @@ import StyleSection from "../components/home/StyleSection";
 import "../styles/flash-sale.css";
 import { shopCategories } from "../data/shopCategories";
 
-const getFallbackCategoryImage = (name: string) => {
-  const lower = name.toLowerCase();
-  if (lower.includes("quần") || lower.includes("jean")) {
+const getCuratedCategoryCover = (name: string): string | null => {
+  const lower = name.trim().toLowerCase();
+  if (lower === "áo" || lower.startsWith("áo ")) {
+    return shopCategories[0].image;
+  }
+  if (lower === "quần" || lower.startsWith("quần ")) {
     return shopCategories[1].image;
   }
-  if (lower.includes("váy") || lower.includes("đầm")) {
+  if (lower === "váy" || lower.startsWith("váy ") || lower.includes("đầm")) {
     return shopCategories[2].image;
   }
-  if (lower.includes("phụ kiện") || lower.includes("giày")) {
+  if (lower.includes("phụ kiện")) {
     return shopCategories[3].image;
   }
-  return shopCategories[0].image;
+  return null;
+};
+
+const getFallbackCategoryImage = (name: string) => {
+  return getCuratedCategoryCover(name) || shopCategories[0].image;
 };
 
 const Home = () => {
@@ -135,12 +142,15 @@ const Home = () => {
         <div className="category-grid">
           {categories.length > 0
             ? categories.map((category) => {
+                const curatedCover = getCuratedCategoryCover(category.ten_dm);
                 const representativeProduct = allActiveProducts.find(
                   (p) => Number(p.ma_dm) === category.ma_dm
                 );
-                const cardImage = representativeProduct
-                  ? getProductImage(representativeProduct)
-                  : getFallbackCategoryImage(category.ten_dm);
+                const cardImage =
+                  curatedCover ||
+                  (representativeProduct
+                    ? getProductImage(representativeProduct)
+                    : getFallbackCategoryImage(category.ten_dm));
                 const subtitle =
                   category.mo_ta?.trim() ||
                   (Number(category.so_san_pham) > 0

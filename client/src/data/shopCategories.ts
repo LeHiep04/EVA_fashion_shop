@@ -3,19 +3,22 @@ export const shopCategories = [
     slug: "ao",
     name: "Áo",
     subtitle: "Thanh lịch mỗi ngày",
-    image: "https://images.unsplash.com/photo-1598554747436-c9293d6a588f?w=700",
+    image:
+      "https://res.cloudinary.com/dbkee3dma/image/upload/v1796256701/eva-fashion/categories/category-ao-sample-14.jpg",
   },
   {
     slug: "quan",
     name: "Quần",
     subtitle: "Tự tin thể hiện cá tính",
-    image: "https://images.unsplash.com/photo-1541099649105-f69ad21f3246?w=700",
+    image:
+      "https://res.cloudinary.com/dbkee3dma/image/upload/v1796256702/eva-fashion/categories/category-quan-sample-9.jpg",
   },
   {
     slug: "vay",
     name: "Váy",
     subtitle: "Nét đẹp đầy cuốn hút",
-    image: "https://images.unsplash.com/photo-1566174053879-31528523f8ae?w=700",
+    image:
+      "https://res.cloudinary.com/dbkee3dma/image/upload/v1796256703/eva-fashion/categories/category-vay-sample-2.jpg",
   },
   {
     slug: "phu-kien",
