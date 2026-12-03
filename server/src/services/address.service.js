@@ -40,7 +40,7 @@ export async function hasShippingAddressSchema() {
 
 const customerNotFound = () => new ShippingAddressError(404, "CUSTOMER_NOT_FOUND", "Không tìm thấy thông tin khách hàng.");
 
-const getCustomerId = async (ma_tk) => {
+export const getCustomerId = async (ma_tk) => {
   const [rows] = await db.query(
     "SELECT ma_kh FROM khach_hang WHERE ma_tk = ? LIMIT 1",
     [ma_tk]

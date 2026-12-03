@@ -1,7 +1,7 @@
 
 import { isAxiosError } from "axios";
 import api from "./api";
-import type { Order, OrderDetail as AdminOrderDetail, OrderStats, OrderStatus, OrderStatusChange } from "../types/order";
+import type { Order, OrderDetail as AdminOrderDetail, OrderStats, OrderStatus, OrderStatusChange, OrderShippingFields } from "../types/order";
 
 export interface MyOrder {
   ma_dh: number;
@@ -28,15 +28,9 @@ export interface OrderDetailItem {
   ten_size: string;
 }
 
-export interface OrderDetail extends MyOrder {
+export interface OrderDetail extends MyOrder, OrderShippingFields {
   ho_ten: string;
   so_dien_thoai: string | null;
-  nguoi_nhan: string;
-  sdt_nguoi_nhan: string;
-  dia_chi_chi_tiet: string;
-  phuong_xa: string;
-  quan_huyen: string | null;
-  tinh_thanh: string;
   ghi_chu: string | null;
   ma_giao_dich: string | null;
   so_tien: number | null;

@@ -3,6 +3,7 @@ import express from "express";
 
 import {
   createOrder,
+  quoteShipping,
   getMyAddresses,
   addMyAddress,
   editMyAddress,
@@ -31,7 +32,8 @@ router.put("/addresses/:id", editMyAddress);
 router.delete("/addresses/:id", removeMyAddress);
 router.patch("/addresses/:id/default", chooseDefaultAddress);
 
-// Đặt hàng
+// Báo giá vận chuyển và đặt hàng
+router.post("/quote", quoteShipping);
 router.post("/", createOrder);
 
 export default router;

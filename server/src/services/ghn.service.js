@@ -23,7 +23,7 @@ export function invalidLocation(message) {
   return new ShippingAddressError(400, "INVALID_ADDRESS_LOCATION", message);
 }
 
-function readConfig() {
+export function readGhnConfig() {
   const token = process.env.GHN_TOKEN?.trim();
   const shopId = readGhnId(process.env.GHN_SHOP_ID);
   const baseUrl = (process.env.GHN_API_URL?.trim() || STAGING_BASE_URL).replace(/\/+$/, "");
@@ -34,7 +34,7 @@ function readConfig() {
 }
 
 export function isGhnCatalogConfigured() {
-  return Boolean(readConfig());
+  return Boolean(readGhnConfig());
 }
 
 const catalogUnavailable = () => new ShippingAddressError(
@@ -107,7 +107,7 @@ export function readWardCode(value) {
 }
 
 async function getCatalog(path, params, normalize, paginated = false) {
-  const config = readConfig();
+  const config = readGhnConfig();
   if (!config) {
     throw new ShippingAddressError(503, "GHN_CATALOG_NOT_CONFIGURED", "Danh mục địa chỉ GHN chưa được cấu hình.");
   }

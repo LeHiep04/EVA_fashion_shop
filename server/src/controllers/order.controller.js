@@ -93,11 +93,28 @@ export const getOrders = async (req, res, next) => {
 };
 
 // Xem chi tiết đơn hàng
+function queryOrderDetail(sql, parameters) {
+  return db.query({
+    sql,
+    typeCast(field, next) {
+      return field.name === "estimated_delivery_at" ? field.string() : next();
+    },
+  }, parameters);
+}
+
+function serializeOrderDetail(order) {
+  const { shipping_address_snapshot = null, shipping_quote_snapshot = null, estimated_delivery_at, ...fields } = order;
+  return {
+    ...fields, shipping_address_snapshot, shipping_quote_snapshot,
+    estimated_delivery_at: estimated_delivery_at ? new Date(estimated_delivery_at.replace(" ", "T") + "Z").toISOString() : null,
+  };
+}
+
 export const getOrderById = async (req, res, next) => {
   try {
     const { id } = req.params;
 
-    const [orders] = await db.query(
+    const [orders] = await queryOrderDetail(
       `
         SELECT
           dh.*,
@@ -160,7 +177,7 @@ export const getOrderById = async (req, res, next) => {
     res.set("Cache-Control", "no-store").json({
       success: true,
       data: {
-        ...orders[0],
+        ...serializeOrderDetail(orders[0]),
         chi_tiet: details,
         trang_thai_tiep_theo: allowedTransitions[orders[0].trang_thai] ?? [],
       },
@@ -353,7 +370,7 @@ export const getMyOrderById = async (req, res, next) => {
       });
     }
 
-    const [orders] = await db.query(
+    const [orders] = await queryOrderDetail(
       `
         SELECT
           dh.*,
@@ -416,7 +433,7 @@ export const getMyOrderById = async (req, res, next) => {
     res.set("Cache-Control", "no-store").json({
       success: true,
       data: {
-        ...orders[0],
+        ...serializeOrderDetail(orders[0]),
         chi_tiet: details,
       },
     });

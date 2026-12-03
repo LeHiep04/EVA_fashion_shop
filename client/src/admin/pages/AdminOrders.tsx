@@ -33,6 +33,8 @@ import type {
 import { getOrderPaymentStatusLabel, getOrderStatusLabel, orderStatusLabels } from "../../utils/orderStatus";
 import { notifyFlashSaleChanged } from "../../hooks/useFlashSale";
 
+import OrderShippingInfo from "../../components/common/OrderShippingInfo";
+
 import "../styles/orders.css";
 
 type StatusFilter = "ALL" | OrderStatus;
@@ -482,25 +484,7 @@ function AdminOrders() {
 
               <section className="orders-detail-section">
                 <h3>Thông tin nhận hàng</h3>
-                <p>
-                  <strong>Người nhận:</strong>{" "}
-                  {selectedOrder.nguoi_nhan || "Chưa có"}
-                </p>
-                <p>
-                  <strong>Số điện thoại:</strong>{" "}
-                  {selectedOrder.sdt_nguoi_nhan || "Chưa có"}
-                </p>
-                <p>
-                  <strong>Địa chỉ:</strong>{" "}
-                  {[
-                    selectedOrder.dia_chi_chi_tiet,
-                    selectedOrder.phuong_xa,
-                    selectedOrder.quan_huyen,
-                    selectedOrder.tinh_thanh,
-                  ]
-                    .filter(Boolean)
-                    .join(", ") || "Chưa có địa chỉ"}
-                </p>
+                <OrderShippingInfo order={selectedOrder} />
               </section>
 
               <section className="orders-detail-section">

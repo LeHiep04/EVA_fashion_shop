@@ -1,4 +1,6 @@
 
+import type { ShippingAddress, ShippingQuote } from "../services/checkoutService";
+
 export type OrderStatus =
   | "PENDING"
   | "CONFIRMED"
@@ -41,7 +43,25 @@ export interface Order {
   so_loai_san_pham: number;
 }
 
-export interface OrderDetail extends Order {
+export interface OrderShippingFields {
+  nguoi_nhan: string | null;
+  sdt_nguoi_nhan: string | null;
+  dia_chi_chi_tiet: string | null;
+  phuong_xa: string | null;
+  quan_huyen: string | null;
+  tinh_thanh: string | null;
+  shipping_address_snapshot?: Omit<ShippingAddress, "mac_dinh" | "is_standardized" | "latitude" | "longitude"> & {
+    latitude: number | string | null;
+    longitude: number | string | null;
+  } | null;
+  shipping_quote_snapshot?: (ShippingQuote & {
+    quoted_at: string;
+    pickup: { shop_id: number; district_id: number; ward_code: string };
+  }) | null;
+  estimated_delivery_at?: string | null;
+}
+
+export interface OrderDetail extends Order, OrderShippingFields {
   trang_thai_tiep_theo: OrderStatus[];
   ma_giao_dich: string | null;
   so_tien: number | string | null;

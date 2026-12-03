@@ -42,6 +42,8 @@ export interface AddressCapabilities {
   schema_ready: boolean;
   catalog_configured: boolean;
   require_standardized: boolean;
+  shipping_checkout_enabled?: boolean;
+  shipping_checkout_ready?: boolean;
 }
 
 export interface AddressBook {
@@ -53,6 +55,8 @@ export const legacyAddressCapabilities: AddressCapabilities = {
   schema_ready: false,
   catalog_configured: false,
   require_standardized: false,
+  shipping_checkout_enabled: false,
+  shipping_checkout_ready: false,
 };
 
 export function formatShippingAddress(address: Record<keyof AddressLocation | "dia_chi_chi_tiet", string | null>) {
@@ -77,9 +81,84 @@ export interface CheckoutItem {
   so_luong: number;
 }
 
+export interface ShippingQuoteRequest {
+  ma_dia_chi: number;
+  ma_voucher: number | null;
+  items: CheckoutItem[];
+}
+
+export interface ShippingQuote {
+  quote_id: string;
+  provider: "GHN";
+  service_id: number;
+  service_type_id: number;
+  fee: number;
+  parcel: {
+    quantity: number;
+    weight: number;
+    length: number;
+    width: number;
+    height: number;
+    insurance_value: number;
+  };
+  estimated_delivery_at: string;
+  estimated_delivery_from: string | null;
+  estimated_delivery_to: string | null;
+  expires_at: string;
+}
+
+export interface ShippingQuoteData {
+  pricing: CartPricing;
+  shipping_quote: ShippingQuote;
+}
+
+export async function getCheckoutShippingQuote(request: ShippingQuoteRequest, signal: AbortSignal) {
+  const { data } = await api.post<{ success: boolean; data: ShippingQuoteData; message?: string }>(
+    "/checkout/quote", request, { signal },
+  );
+  const quote = data.data?.shipping_quote;
+  const pricing = data.data?.pricing;
+  if (!data.success || !quote?.quote_id || quote.provider !== "GHN" || !pricing
+      || !Number.isFinite(quote.fee) || quote.fee < 0 || pricing.phi_van_chuyen !== quote.fee
+      || !Number.isFinite(pricing.tong_tien) || pricing.tong_tien < 0) {
+    throw new Error(data.message || "Báo giá GHN không hợp lệ. Vui lòng thử lại.");
+  }
+  return data.data;
+}
+
+interface CheckoutErrorBody {
+  code?: string;
+  message?: string;
+  shipping_quote_required?: boolean;
+  pricing?: Omit<CartPricing, "phi_van_chuyen" | "tong_tien"> & {
+    phi_van_chuyen: number | null;
+    tong_tien: number | null;
+  };
+}
+
+export function getCheckoutSubmissionError(error: unknown) {
+  const response = axios.isAxiosError<CheckoutErrorBody>(error) ? error.response : undefined;
+  const body = response?.data;
+  const code = body?.code ?? "";
+  const shippingNotReady = [
+    "SHIPPING_CHECKOUT_SCHEMA_NOT_READY", "GHN_SHIPPING_NOT_CONFIGURED", "SHIPPING_QUOTE_NOT_CONFIGURED",
+  ].includes(code);
+  return {
+    message: body?.message,
+    shippingNotReady,
+    needsNewQuote: body?.shipping_quote_required === true || [
+      "SHIPPING_QUOTE_REQUIRED", "SHIPPING_QUOTE_INVALID", "SHIPPING_QUOTE_EXPIRED", "SHIPPING_QUOTE_CHANGED",
+    ].includes(code),
+    quoteInUse: ["SHIPPING_QUOTE_ALREADY_USED", "SHIPPING_QUOTE_IN_USE"].includes(code),
+    unknownOutcome: !response || ["CHECKOUT_COMMIT_UNKNOWN", "CHECKOUT_ROLLBACK_UNKNOWN"].includes(code)
+      || (response.status >= 500 && !shippingNotReady && code !== "SHIPPING_CHECKOUT_FAILED"),
+  };
+}
+
 export interface CreateOrderData {
   ma_dia_chi: number;
   ghi_chu?: string;
+  quote_id?: string;
   items: CheckoutItem[];
   ma_voucher?: number | null;
   expected_pricing: Pick<CartPricing, "tam_tinh" | "tien_giam" | "phi_van_chuyen" | "tong_tien">
@@ -90,6 +169,8 @@ export interface CreatedOrder {
   ma_dh: number;
   tong_tien: number;
   trang_thai: string;
+  shipping_quote_id?: string;
+  estimated_delivery_at?: string | null;
 }
 
 export async function getMyAddresses(signal?: AbortSignal): Promise<AddressBook> {
@@ -125,9 +206,11 @@ export async function createCheckoutOrder(data: CreateOrderData) {
 }
 
 export function getUpdatedCheckoutPricing(error: unknown) {
-  if (axios.isAxiosError<{ pricing?: CartPricing; message?: string }>(error) && error.response?.status === 409) {
-    const { pricing, message } = error.response.data;
-    if (pricing) return { pricing, message };
+  if (!axios.isAxiosError<CheckoutErrorBody>(error) || error.response?.status !== 409) return;
+  const body = error.response.data;
+  const pricing = body?.pricing;
+  if (!body?.shipping_quote_required && pricing && typeof pricing.phi_van_chuyen === "number" && typeof pricing.tong_tien === "number") {
+    return { pricing: { ...pricing, phi_van_chuyen: pricing.phi_van_chuyen, tong_tien: pricing.tong_tien }, message: body.message };
   }
 }
 

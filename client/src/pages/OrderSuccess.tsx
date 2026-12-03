@@ -2,12 +2,14 @@
 import { Link, useLocation } from "react-router-dom";
 import { CheckCircle2, PackageCheck } from "lucide-react";
 import type { CreatedOrder } from "../services/checkoutService";
+import { formatShippingEta } from "../utils/shippingEta";
 
 import "../styles/checkout.css";
 
 function OrderSuccess() {
   const location = useLocation();
   const order = location.state?.order as CreatedOrder | undefined;
+  const eta = order && formatShippingEta(order);
 
   return (
     <main className="checkout-page">
@@ -41,6 +43,7 @@ function OrderSuccess() {
               <span>Trạng thái</span>
               <strong>Chờ xác nhận</strong>
             </div>
+            {eta && <div><span>Dự kiến giao</span><strong>{eta}</strong></div>}
           </div>
         )}
 

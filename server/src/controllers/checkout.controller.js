@@ -1,7 +1,9 @@
 
 import {
   createCheckoutOrder,
+  getShippingCheckoutCapabilities,
 } from "../services/checkout.service.js";
+import { createShippingQuote } from "../services/shipping-quote.service.js";
 
 import {
   getAddresses,
@@ -14,10 +16,12 @@ import {
 export const getMyAddresses = async (req, res, next) => {
   try {
     const addresses = await getAddresses(req.user.ma_tk);
+    const shipping = await getShippingCheckoutCapabilities(addresses.capabilities.schema_ready);
 
     return res.json({
       success: true,
       ...addresses,
+      capabilities: { ...addresses.capabilities, ...shipping },
     });
   } catch (error) {
     next(error);
@@ -82,6 +86,15 @@ export const chooseDefaultAddress = async (req, res, next) => {
   }
 };
 
+export const quoteShipping = async (req, res, next) => {
+  try {
+    const data = await createShippingQuote(req.user.ma_tk, req.body);
+    res.json({ success: true, data });
+  } catch (error) {
+    next(error);
+  }
+};
+
 export const createOrder = async (req, res, next) => {
   try {
     const order = await createCheckoutOrder(req.user.ma_tk, req.body);
@@ -92,11 +105,13 @@ export const createOrder = async (req, res, next) => {
       data: order,
     });
   } catch (error) {
-    if (error.pricing) {
+    if (error.pricing || error.shippingQuoteRequired) {
       return res.status(409).json({
         success: false,
         message: error.message,
         pricing: error.pricing,
+        ...(error.code === "SHIPPING_QUOTE_CHANGED" && { code: error.code }),
+        ...(error.shippingQuoteRequired && { shipping_quote_required: true }),
       });
     }
     next(error);

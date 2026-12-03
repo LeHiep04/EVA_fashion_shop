@@ -3,7 +3,10 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { ArrowLeft, MapPin, ShoppingBag, Truck, Plus } from "lucide-react";
 import ShippingAddressForm from "../components/common/ShippingAddressForm";
+import CheckoutShippingPanel from "../components/checkout/CheckoutShippingPanel";
+import { useCheckoutShippingQuote } from "../hooks/useCheckoutShippingQuote";
 import { useCart } from "../contexts/useCart";
+import { useAuth } from "../contexts/useAuth";
 import { formatPrice, getProductPrice } from "../services/productService";
 import { notifyFlashSaleChanged, useFlashSale } from "../hooks/useFlashSale";
 import { useProductQuery } from "../hooks/useProductQuery";
@@ -16,6 +19,8 @@ import {
   formatShippingAddress,
   getAddressError,
   getUpdatedCheckoutPricing,
+  getCheckoutSubmissionError,
+  type ShippingQuoteRequest,
   type AddressFormData,
 } from "../services/checkoutService";
 import {
@@ -73,9 +78,18 @@ function Checkout() {
   );
 }
 
+function readOrderHold(key: string) {
+  try {
+    return sessionStorage.getItem(key) ?? "";
+  } catch {
+    return "";
+  }
+}
+
 function CheckoutContent() {
   const navigate = useNavigate();
   const { items, totalItems, clearCart } = useCart();
+  const { user } = useAuth();
   const { quoteVersion } = useFlashSale();
   const checkoutItems = useMemo(() => toCheckoutItems(items), [items]);
   const [voucherInput, setVoucherInput] = useState("");
@@ -101,10 +115,10 @@ function CheckoutContent() {
     useProductQuery(loadPricing, getCartPricingError, quoteVersion);
   const [review, setReview] = useState<{ source: typeof preview; pricing: CartPricing; message: string }>();
   const pendingReview = review?.source === preview ? review : undefined;
-  const pricing = pendingReview?.pricing ?? preview?.pricing;
-  const pricedItems = new Map(pricing?.chi_tiet.map((item) => [item.ma_bien_the, item]));
-  const cartPriceChanged = pricing && items.some((item) =>
-    pricedItems.get(item.variant.ma_bien_the)?.don_gia !== getProductPrice(item.product, item.variant));
+  const legacyPricing = pendingReview?.pricing ?? preview?.pricing;
+  const previewItems = new Map(legacyPricing?.chi_tiet.map((item) => [item.ma_bien_the, item]));
+  const cartPriceChanged = legacyPricing && items.some((item) =>
+    previewItems.get(item.variant.ma_bien_the)?.don_gia !== getProductPrice(item.product, item.variant));
   const priceNotice = pendingReview?.message ?? preview?.priceChangeMessage
     ?? (cartPriceChanged ? changedPriceMessage : undefined);
 
@@ -117,13 +131,33 @@ function CheckoutContent() {
   const chosenAddress = addresses.find((address) => address.ma_dia_chi === preferredAddressId)
     ?? addresses.find((address) => Number(address.mac_dinh) === 1) ?? addresses[0];
   const selectedAddress = chosenAddress?.ma_dia_chi;
-  const requiresAddressUpdate = book?.capabilities.require_standardized && !chosenAddress?.is_standardized;
+  const shippingEnabled = book?.capabilities.shipping_checkout_enabled === true;
+  const requiresAddressUpdate = (shippingEnabled || book?.capabilities.require_standardized) && !chosenAddress?.is_standardized;
   const [note, setNote] = useState("");
   const [submitting, setSubmitting] = useState(false);
+  const submittingRef = useRef(false);
+  const cartKey = checkoutItems.map(item => item.ma_bien_the + ":" + item.so_luong).sort().join(",");
+  const orderHoldKey = "eva_checkout_hold:" + String(user?.ma_tk) + ":" + cartKey;
+  const [orderHold, setOrderHold] = useState(() => readOrderHold(orderHoldKey));
+  const orderHoldRef = useRef(Boolean(orderHold));
+  const [backendBlocked, setBackendBlocked] = useState(false);
   const [error, setError] = useState("");
   const [addressForm, setAddressForm] = useState<number | "new">();
   const addressFormRef = useRef<HTMLDivElement>(null);
   const editingAddress = addresses.find((address) => address.ma_dia_chi === addressForm);
+  const shippingReady = shippingEnabled && book?.capabilities.shipping_checkout_ready === true && !backendBlocked;
+  const shippingRequest = useMemo<ShippingQuoteRequest | null>(() => {
+    if (!shippingReady || orderHold || loading || checkingPrice || !chosenAddress?.is_standardized || !preview) return null;
+    return { ma_dia_chi: chosenAddress.ma_dia_chi, ma_voucher: preview.pricing.ma_voucher,
+      items: [...checkoutItems].sort((a, b) => a.ma_bien_the - b.ma_bien_the) };
+  }, [shippingReady, orderHold, loading, checkingPrice, chosenAddress, preview, checkoutItems]);
+  const { state: shippingState, refresh: refreshShipping } = useCheckoutShippingQuote(shippingRequest);
+  const activeQuote = shippingState.status === "ready" ? shippingState.data : undefined;
+  const pricing = shippingEnabled ? activeQuote?.pricing : legacyPricing;
+  const displayPricing = pricing ?? legacyPricing;
+  const voucher = (shippingEnabled ? preview?.pricing : legacyPricing)?.voucher;
+  const pricedItems = new Map(displayPricing?.chi_tiet.map(item => [item.ma_bien_the, item]));
+  const recheckShippingAvailability = () => { setBackendBlocked(false); reloadAddresses(); };
 
   useEffect(() => {
     if (addressForm !== undefined && book) addressFormRef.current?.scrollIntoView({ block: "nearest" });
@@ -142,35 +176,45 @@ function CheckoutContent() {
   };
 
   const handleSubmit = async () => {
+    if (submittingRef.current || orderHoldRef.current) return;
     if (!selectedAddress) {
       setError("Vui lòng chọn địa chỉ giao hàng.");
       return;
     }
-
     if (requiresAddressUpdate) {
       openAddressForm(selectedAddress);
       return;
     }
+    if (!pricing || checkingPrice || loading) return;
 
-    if (!pricing || submitting) return;
-
+    if (shippingEnabled && (!shippingReady || !activeQuote ||
+        Date.parse(activeQuote.shipping_quote.expires_at) <= Date.now())) {
+      setError("Vui lòng cập nhật báo giá vận chuyển trước khi đặt hàng.");
+      return;
+    }
+    submittingRef.current = true;
+    setSubmitting(true);
+    setError("");
+    let orderSent = false;
     try {
-      setSubmitting(true);
-      setError("");
-
-      const latest = pricing.voucher
-        ? await applyVoucher(pricing.voucher.ma_code, checkoutItems)
-        : await quoteCart(checkoutItems);
-      if (!samePricing(pricing, latest)) {
-        setReview({ source: preview, pricing: latest, message: quoteChangeMessage(pricing, latest) });
-        return;
+      let latest = pricing;
+      if (!shippingEnabled) {
+        latest = pricing.voucher
+          ? await applyVoucher(pricing.voucher.ma_code, checkoutItems)
+          : await quoteCart(checkoutItems);
+        if (!samePricing(pricing, latest)) {
+          setReview({ source: preview, pricing: latest, message: quoteChangeMessage(pricing, latest) });
+          return;
+        }
       }
 
+      orderSent = true;
       const order = await createCheckoutOrder({
         ma_dia_chi: selectedAddress,
         ghi_chu: note.trim(),
         items: checkoutItems,
         ma_voucher: latest.ma_voucher,
+        ...(activeQuote && { quote_id: activeQuote.shipping_quote.quote_id }),
         expected_pricing: {
           tam_tinh: latest.tam_tinh,
           tien_giam: latest.tien_giam,
@@ -182,27 +226,45 @@ function CheckoutContent() {
         },
       });
 
-      
       clearCart();
       notifyFlashSaleChanged();
-
-      navigate("/checkout/success", {
-        replace: true,
-        state: { order },
-      });
+      navigate("/checkout/success", { replace: true, state: { order } });
     } catch (err) {
-      const updated = getUpdatedCheckoutPricing(err);
-      if (updated) {
-        setReview({ source: preview, pricing: updated.pricing, message: updated.message ?? changedPriceMessage });
+      const failure = getCheckoutSubmissionError(err);
+      if (orderSent && (failure.unknownOutcome || failure.quoteInUse)) {
+        orderHoldRef.current = true;
+        const message = failure.quoteInUse
+          ? "Báo giá đã được sử dụng hoặc đang xử lý. Vui lòng kiểm tra lịch sử đơn hàng."
+          : "Chưa xác định được kết quả đặt hàng. Giỏ hàng vẫn được giữ. Vui lòng kiểm tra lịch sử đơn hàng trước khi đặt lại.";
+        setOrderHold(message);
+        try {
+          sessionStorage.setItem(orderHoldKey, message);
+        } catch {
+          // The current Checkout remains blocked if session storage is unavailable.
+        }
       } else if (addressUpdateRequired(err)) {
         setAddressForm(selectedAddress);
         setError(getAddressError(err, "Vui lòng cập nhật địa chỉ nhận hàng trước khi đặt hàng."));
         reloadAddresses();
-      } else {
-        setError(getVoucherError(err, "Đặt hàng thất bại. Vui lòng thử lại."));
+      } else if (failure.shippingNotReady) {
+        setBackendBlocked(true);
+        setError(failure.message || "Vận chuyển GHN chưa sẵn sàng.");
+        reloadAddresses();
+      } else if (shippingEnabled && (failure.needsNewQuote || getUpdatedCheckoutPricing(err))) {
+        setError(failure.message || "Báo giá hoặc khuyến mãi đã thay đổi. Vui lòng kiểm tra tổng tiền trước khi xác nhận lại.");
+        // Refresh the voucher and item prices before obtaining a new GHN quote.
         retryPricing();
+      } else {
+        const updated = shippingEnabled ? undefined : getUpdatedCheckoutPricing(err);
+        if (updated) {
+          setReview({ source: preview, pricing: updated.pricing, message: updated.message ?? changedPriceMessage });
+        } else {
+          setError(getVoucherError(err, "Không thể đặt hàng. Vui lòng thử lại."));
+          retryPricing();
+        }
       }
     } finally {
+      submittingRef.current = false;
       setSubmitting(false);
     }
   };
@@ -225,6 +287,10 @@ function CheckoutContent() {
         </header>
 
         {error && <div className="checkout-error" role="alert">{error}</div>}
+        {orderHold && <div className="checkout-error checkout-order-hold" role="alert">
+          <p>{orderHold}</p>
+          <Link to="/orders">Xem lịch sử đơn hàng</Link>
+        </div>}
 
         {loading ? (
           <div className="checkout-loading">Đang tải thông tin thanh toán...</div>
@@ -245,6 +311,7 @@ function CheckoutContent() {
                   <button
                     type="button"
                     className="checkout-add-address-btn"
+                    disabled={submitting}
                     onClick={() => openAddressForm("new")}
                   >
                     <Plus size={16} />
@@ -282,6 +349,7 @@ function CheckoutContent() {
                         <label className="checkout-address-choice">
                           <input type="radio" name="shipping-address"
                             checked={selectedAddress === address.ma_dia_chi}
+                            disabled={submitting}
                             onChange={() => { setPreferredAddressId(address.ma_dia_chi); setError(""); }} />
                           <span className="checkout-address-info">
                             <span className="checkout-address-name">
@@ -295,7 +363,7 @@ function CheckoutContent() {
                             <span className="checkout-address-text">{formatShippingAddress(address)}</span>
                           </span>
                         </label>
-                        <button type="button" className="address-text-button checkout-update-address"
+                        <button type="button" className="address-text-button checkout-update-address" disabled={submitting}
                           onClick={() => openAddressForm(address.ma_dia_chi)}>
                           {useCatalog && !address.is_standardized ? "Cập nhật địa chỉ" : "Sửa địa chỉ"}
                         </button>
@@ -369,16 +437,16 @@ function CheckoutContent() {
               <form className="checkout-voucher" onSubmit={(event) => {
                 event.preventDefault();
                 const code = voucherInput.trim().toUpperCase();
-                if (!code) return;
+                if (!code || submittingRef.current || orderHold) return;
                 setError("");
                 setReview(undefined);
                 if (code === voucherCode) retryPricing();
                 else setVoucherCode(code);
               }}>
-                {pricing?.voucher ? (
+                {voucher ? (
                   <div className="checkout-voucher-applied">
-                    <strong>{pricing.voucher.ma_code} · Đã áp dụng</strong>
-                    <button type="button" disabled={submitting} onClick={() => {
+                    <strong>{voucher.ma_code} · Đã áp dụng</strong>
+                    <button type="button" disabled={submitting || !!orderHold} onClick={() => {
                       setVoucherCode("");
                       setVoucherInput("");
                       setError("");
@@ -391,7 +459,7 @@ function CheckoutContent() {
                     <div className="checkout-voucher-entry">
                       <input id="checkout-voucher-code" value={voucherInput} maxLength={50}
                         onChange={(event) => setVoucherInput(event.target.value)} />
-                      <button type="submit" disabled={submitting || checkingPrice || !voucherInput.trim()}>Áp dụng</button>
+                      <button type="submit" disabled={submitting || !!orderHold || checkingPrice || !voucherInput.trim()}>Áp dụng</button>
                     </div>
                   </>
                 )}
@@ -406,25 +474,30 @@ function CheckoutContent() {
                 </div>
               )}
               {priceNotice && <p className="checkout-price-notice" role="status">{priceNotice}</p>}
-              {pricing?.flash_sale_shortages.map((shortage) => (
+              {displayPricing?.flash_sale_shortages.map((shortage) => (
                 <p key={shortage.ma_flash_sale} className="checkout-price-notice" role="status">
                   {flashSaleShortageMessage(shortage)}
                 </p>
               ))}
 
+              {shippingEnabled && <CheckoutShippingPanel state={shippingState} ready={shippingReady}
+                held={!!orderHold} submitting={submitting} hasAddress={!!selectedAddress}
+                needsAddressUpdate={!!requiresAddressUpdate} onRetry={refreshShipping}
+                onRecheckAvailability={recheckShippingAvailability} />}
+
               <div className="checkout-summary-row">
                 <span>Tạm tính ({totalItems} sản phẩm)</span>
-                <strong>{pricing ? formatPrice(pricing.tam_tinh) : "—"}</strong>
+                <strong>{displayPricing ? formatPrice(displayPricing.tam_tinh) : "—"}</strong>
               </div>
 
               <div className="checkout-summary-row">
                 <span>Tiền giảm từ voucher</span>
-                <strong>{pricing?.tien_giam ? `-${formatPrice(pricing.tien_giam)}` : formatPrice(0)}</strong>
+                <strong>{displayPricing ? (displayPricing.tien_giam ? "−" + formatPrice(displayPricing.tien_giam) : formatPrice(0)) : "—"}</strong>
               </div>
 
               <div className="checkout-summary-row">
                 <span>Phí vận chuyển</span>
-                <strong>{pricing?.phi_van_chuyen ? formatPrice(pricing.phi_van_chuyen) : "Miễn phí"}</strong>
+                <strong>{pricing ? (pricing.phi_van_chuyen === 0 ? "Miễn phí" : formatPrice(pricing.phi_van_chuyen)) : "—"}</strong>
               </div>
 
               <div className="checkout-summary-total">
@@ -438,6 +511,7 @@ function CheckoutContent() {
                 onClick={handleSubmit}
                 disabled={
                   submitting ||
+                  !!orderHold ||
                   checkingPrice ||
                   !pricing ||
                   addresses.length === 0 ||

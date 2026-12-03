@@ -4,7 +4,7 @@ import { Link, useParams } from "react-router-dom";
 import { ArrowLeft, MapPin, Package, CreditCard, RefreshCw } from "lucide-react";
 
 import { getMyOrderById } from "../services/orderService";
-import { formatShippingAddress } from "../services/checkoutService";
+import OrderShippingInfo from "../components/common/OrderShippingInfo";
 import { formatPrice } from "../services/productService";
 import { useOrderQuery } from "../hooks/useOrderQuery";
 import { getOrderPaymentStatusLabel, getOrderStatusLabel, orderProgress } from "../utils/orderStatus";
@@ -136,13 +136,7 @@ function OrderDetail() {
                 <h2>Thông tin giao hàng</h2>
               </div>
 
-              <div className="order-shipping-info">
-                <strong>{order.nguoi_nhan}</strong>
-                <span>{order.sdt_nguoi_nhan}</span>
-                <p>
-                  {formatShippingAddress(order)}
-                </p>
-              </div>
+              <OrderShippingInfo order={order} />
             </section>
           </div>
 

@@ -14,6 +14,9 @@ import {
   lockCustomerForAddressWrites,
 } from "./address.service.js";
 import { ShippingAddressError } from "../utils/shipping-address-error.js";
+import { readGhnShippingConfig } from "./ghn-shipping.service.js";
+import { calculateShippingParcel, readShippingParcelConfig } from "./shipping-parcel.service.js";
+import { assertShippingQuoteAvailable, getQuoteAddress, pricingWithShipping, reserveShippingQuote } from "./shipping-quote.service.js";
 
 const createError = (message, status = 400) => {
   const error = new Error(message);
@@ -21,8 +24,50 @@ const createError = (message, status = 400) => {
   return error;
 };
 
+async function hasShippingOrderSchema() {
+  const [[row]] = await db.query(
+    `SELECT COUNT(*) AS matched FROM information_schema.COLUMNS
+     WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'don_hang' AND IS_NULLABLE = 'YES'
+       AND ((COLUMN_NAME IN ('shipping_address_snapshot', 'shipping_quote_snapshot') AND DATA_TYPE = 'json')
+         OR (COLUMN_NAME = 'estimated_delivery_at' AND DATA_TYPE = 'datetime'))`,
+  );
+  return Number(row.matched) === 3;
+}
+
+function hasFlashSaleConflict(expected, pricing) {
+  if (pricing.flash_sale_shortages.length) return true;
+  if (!Array.isArray(expected?.chi_tiet)) return false;
+  const currentByVariant = new Map(pricing.chi_tiet.map(item => [item.ma_bien_the, item]));
+  return expected.chi_tiet.some(item => item?.ma_flash_sale != null
+    && currentByVariant.get(item.ma_bien_the)?.ma_flash_sale !== item.ma_flash_sale);
+}
+
+function requireNewShippingQuote(error, pricing) {
+  error.code = "SHIPPING_QUOTE_CHANGED";
+  error.shippingQuoteRequired = true;
+  if (pricing) error.pricing = { ...pricing, phi_van_chuyen: null, tong_tien: null };
+  return error;
+}
+
+const shippingCheckoutEnabled = () => process.env.GHN_SHIPPING_CHECKOUT_ENABLED === "true";
+
+export async function getShippingCheckoutCapabilities(addressSchemaReady) {
+  const enabled = shippingCheckoutEnabled();
+  let ready = false;
+  if (enabled && addressSchemaReady) {
+    try {
+      readGhnShippingConfig();
+      readShippingParcelConfig();
+      ready = await hasShippingOrderSchema();
+    } catch (error) {
+      if (!(error instanceof ShippingAddressError)) throw error;
+    }
+  }
+  return { shipping_checkout_enabled: enabled, shipping_checkout_ready: ready };
+}
+
 export const createCheckoutOrder = async (ma_tk, data) => {
-  const { ma_dia_chi, ghi_chu, items, ma_voucher, expected_pricing } = data ?? {};
+  const { ma_dia_chi, ghi_chu, items, ma_voucher, expected_pricing, quote_id } = data ?? {};
   const addressId = readCartInteger(ma_dia_chi);
   const voucherId = ma_voucher == null ? null : readCartInteger(ma_voucher);
 
@@ -38,11 +83,29 @@ export const createCheckoutOrder = async (ma_tk, data) => {
     throw createError("Mã voucher không hợp lệ.");
   }
 
-  const normalizedItems = normalizeCartItems(items);
+  const shippingEnabled = shippingCheckoutEnabled();
+  let normalizedItems, parcelConfig;
+  if (shippingEnabled) {
+    const [addressSchemaReady, orderSchemaReady] = await Promise.all([hasShippingAddressSchema(), hasShippingOrderSchema()]);
+    if (!addressSchemaReady || !orderSchemaReady) {
+      throw new ShippingAddressError(503, "SHIPPING_CHECKOUT_SCHEMA_NOT_READY", "Hệ thống chưa hỗ trợ lưu thông tin vận chuyển.");
+    }
+    readGhnShippingConfig();
+    parcelConfig = readShippingParcelConfig();
+    if (quote_id == null || quote_id === "") {
+      throw new ShippingAddressError(409, "SHIPPING_QUOTE_REQUIRED", "Vui lòng lấy báo giá vận chuyển trước khi đặt hàng.");
+    }
+    if (typeof quote_id !== "string" || !/^[A-Za-z0-9_-]{43}$/.test(quote_id)) {
+      throw new ShippingAddressError(409, "SHIPPING_QUOTE_INVALID", "Báo giá vận chuyển không hợp lệ.");
+    }
+  } else {
+    normalizedItems = normalizeCartItems(items);
+  }
 
-  const requireStandardized = canRequireStandardizedAddress() && await hasShippingAddressSchema();
+  const requireStandardized = !shippingEnabled && canRequireStandardizedAddress() && await hasShippingAddressSchema();
   const addressProjection = requireStandardized ? "ma_dia_chi, ghn_address_version" : "ma_dia_chi";
   const connection = await db.getConnection();
+  let reservation, commitStarted = false, discardConnection = false;
 
   try {
     await connection.query("SET TRANSACTION ISOLATION LEVEL READ COMMITTED");
@@ -60,41 +123,45 @@ export const createCheckoutOrder = async (ma_tk, data) => {
     const ma_kh = customers[0].ma_kh;
     await lockCustomerForAddressWrites(connection, ma_kh);
 
-    const [addresses] = await connection.query(
-      `SELECT ${addressProjection}
-       FROM dia_chi
-       WHERE ma_dia_chi = ? AND ma_kh = ?
-       FOR UPDATE`,
-      [addressId, ma_kh]
-    );
-
-    if (!addresses.length) {
-      throw createError("Địa chỉ nhận hàng không hợp lệ.", 400);
-    }
-    if (requireStandardized && !isStandardizedAddress(addresses[0])) {
-      throw new ShippingAddressError(
-        422, "ADDRESS_UPDATE_REQUIRED", "Vui lòng cập nhật địa chỉ nhận hàng trước khi đặt hàng.",
+    let address;
+    if (shippingEnabled) {
+      address = await getQuoteAddress(ma_kh, addressId, connection, { lockRows: true });
+      assertShippingQuoteAvailable(quote_id, ma_kh);
+      normalizedItems = normalizeCartItems(items);
+    } else {
+      const [[selected]] = await connection.query(
+        `SELECT ${addressProjection} FROM dia_chi WHERE ma_dia_chi = ? AND ma_kh = ? FOR UPDATE`,
+        [addressId, ma_kh],
       );
+      if (!selected) throw createError("Địa chỉ nhận hàng không hợp lệ.", 400);
+      if (requireStandardized && !isStandardizedAddress(selected)) {
+        throw new ShippingAddressError(
+          422, "ADDRESS_UPDATE_REQUIRED", "Vui lòng cập nhật địa chỉ nhận hàng trước khi đặt hàng.",
+        );
+      }
     }
 
-    const pricing = await calculateOrderPricing(normalizedItems, {
-      connection,
-      lockRows: true,
-      voucherId,
-    });
-    const { ma_voucher: appliedVoucherId, tam_tinh, tien_giam, phi_van_chuyen, tong_tien, chi_tiet } = pricing;
-
-    if (!matchesOrderPricing(expected_pricing, pricing)) {
-      const currentByVariant = new Map(chi_tiet.map((item) => [item.ma_bien_the, item]));
-      if (pricing.flash_sale_shortages.length || (Array.isArray(expected_pricing?.chi_tiet) &&
-        expected_pricing.chi_tiet.some((item) => item?.ma_flash_sale != null &&
-          currentByVariant.get(item.ma_bien_the)?.ma_flash_sale !== item.ma_flash_sale))) {
-        throw createFlashSaleConflict(pricing);
+    let pricing = await calculateOrderPricing(normalizedItems, { connection, lockRows: true, voucherId });
+    if (shippingEnabled) {
+      const parcel = calculateShippingParcel(normalizedItems, pricing.tam_tinh, parcelConfig);
+      try {
+        reservation = reserveShippingQuote(quote_id, { customerId: ma_kh, address, normalizedItems, pricing, parcel });
+      } catch (error) {
+        if (error.code !== "SHIPPING_QUOTE_CHANGED") throw error;
+        const conflict = hasFlashSaleConflict(expected_pricing, pricing) ? createFlashSaleConflict(pricing) : error;
+        throw requireNewShippingQuote(conflict, pricing);
       }
+      pricing = pricingWithShipping(pricing, reservation.snapshot.fee);
+    }
+    if (!matchesOrderPricing(expected_pricing, pricing)) {
+      if (hasFlashSaleConflict(expected_pricing, pricing)) throw createFlashSaleConflict(pricing);
       const error = createError("Giá đơn hàng đã thay đổi. Vui lòng kiểm tra và xác nhận lại.", 409);
       error.pricing = pricing;
       throw error;
     }
+
+    reservation?.assertFresh();
+    const { ma_voucher: appliedVoucherId, tam_tinh, tien_giam, phi_van_chuyen, tong_tien, chi_tiet } = pricing;
 
     for (const [campaignId, quantity] of groupFlashSaleQuantities(chi_tiet)) {
       const [result] = await connection.query(
@@ -129,12 +196,17 @@ export const createCheckoutOrder = async (ma_tk, data) => {
       }
     }
 
-    const [orderResult] = await connection.query(
+    const snapshot = reservation?.snapshot;
+    const shippingSnapshotValues = snapshot ? [
+      JSON.stringify(address), JSON.stringify(snapshot),
+      snapshot.estimated_delivery_at.slice(0, 19).replace("T", " "),
+    ] : [];
+    const [orderResult] = await connection.execute(
       `INSERT INTO don_hang
       (ma_kh, ma_dia_chi, ma_voucher, tam_tinh,
         tien_giam, phi_van_chuyen, tong_tien,
-        trang_thai, ghi_chu, da_ghi_nhan_kho_va_luot)
-      VALUES (?, ?, ?, ?, ?, ?, ?, 'PENDING', ?, 1)`,
+        trang_thai, ghi_chu, da_ghi_nhan_kho_va_luot${snapshot ? ", shipping_address_snapshot, shipping_quote_snapshot, estimated_delivery_at" : ""})
+      VALUES (?, ?, ?, ?, ?, ?, ?, 'PENDING', ?, 1${snapshot ? ", ?, ?, ?" : ""})`,
       [
         ma_kh,
         addressId,
@@ -144,6 +216,7 @@ export const createCheckoutOrder = async (ma_tk, data) => {
         phi_van_chuyen,
         tong_tien,
         ghi_chu?.trim() || null,
+        ...shippingSnapshotValues,
       ]
     );
 
@@ -188,16 +261,35 @@ export const createCheckoutOrder = async (ma_tk, data) => {
       [ma_dh, tong_tien]
     );
 
+    reservation?.assertFresh();
+    commitStarted = true;
     await connection.commit();
+    reservation?.consume();
 
     return {
       ma_dh,
       ...pricing,
       trang_thai: "PENDING",
       phuong_thuc: "COD",
+      ...(snapshot && { shipping_quote_id: snapshot.quote_id, estimated_delivery_at: snapshot.estimated_delivery_at }),
     };
   } catch (error) {
-    await connection.rollback();
+    if (reservation && commitStarted) {
+      reservation.quarantine();
+      discardConnection = true;
+      connection.destroy();
+      throw new ShippingAddressError(503, "CHECKOUT_COMMIT_UNKNOWN", "Chưa xác định được kết quả đặt hàng. Vui lòng kiểm tra lịch sử đơn hàng.");
+    }
+    try {
+      await connection.rollback();
+    } catch (rollbackError) {
+      if (!reservation) throw rollbackError;
+      reservation.quarantine();
+      discardConnection = true;
+      connection.destroy();
+      throw new ShippingAddressError(503, "CHECKOUT_ROLLBACK_UNKNOWN", "Chưa xác định được trạng thái giao dịch. Vui lòng kiểm tra lịch sử đơn hàng.");
+    }
+    reservation?.reopen();
     if (error.refreshPricing) {
       try {
         error.pricing = await calculateOrderPricing(normalizedItems, { connection, voucherId });
@@ -209,8 +301,12 @@ export const createCheckoutOrder = async (ma_tk, data) => {
     if (["ER_LOCK_DEADLOCK", "ER_LOCK_WAIT_TIMEOUT"].includes(error.code)) {
       throw createError("Giá hoặc tồn kho đang được cập nhật. Vui lòng thử đặt hàng lại.", 409);
     }
+    if (shippingEnabled && error.refreshPricing) throw requireNewShippingQuote(error, error.pricing);
+    if (shippingEnabled && !error.status) {
+      throw new ShippingAddressError(500, "SHIPPING_CHECKOUT_FAILED", "Không thể ghi nhận đơn hàng. Vui lòng thử lại.");
+    }
     throw error;
   } finally {
-    connection.release();
+    if (!discardConnection) connection.release();
   }
 };
