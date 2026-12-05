@@ -185,16 +185,34 @@ function ProductFormModal({
     if (!name || !name.trim()) return;
 
     try {
-      const res = await quickCreateOption(type, name.trim());
-      // Cập nhật lại options trong form
+      const cleanName = name.trim();
+      const res = await quickCreateOption(type, cleanName);
+      // Cập nhật lại options trong form (giữ lại giá trị vừa tạo với brand/material/style do lưu trực tiếp trên san_pham)
       const updatedOptions = await getProductOptions();
-      setOptions(updatedOptions);
 
-      // Tự động chọn giá trị vừa tạo
-      if (type === "category" && res.ma_dm) setMaDm(String(res.ma_dm));
-      if (type === "brand" && res.ma_thuong_hieu) setMaThuongHieu(String(res.ma_thuong_hieu));
-      if (type === "material" && res.ma_chat_lieu) setMaChatLieu(String(res.ma_chat_lieu));
-      if (type === "style" && res.ma_phong_cach) setMaPhongCach(String(res.ma_phong_cach));
+      if (type === "brand") {
+        const val = String(res.ma_thuong_hieu || cleanName);
+        if (!updatedOptions.brands.some((b) => String(b.ma_thuong_hieu) === val)) {
+          updatedOptions.brands = [...updatedOptions.brands, { ma_thuong_hieu: val, ten_thuong_hieu: cleanName }];
+        }
+        setMaThuongHieu(val);
+      } else if (type === "material") {
+        const val = String(res.ma_chat_lieu || cleanName);
+        if (!updatedOptions.materials.some((m) => String(m.ma_chat_lieu) === val)) {
+          updatedOptions.materials = [...updatedOptions.materials, { ma_chat_lieu: val, ten_chat_lieu: cleanName }];
+        }
+        setMaChatLieu(val);
+      } else if (type === "style") {
+        const val = String(res.ma_phong_cach || cleanName);
+        if (!updatedOptions.styles.some((s) => String(s.ma_phong_cach) === val)) {
+          updatedOptions.styles = [...updatedOptions.styles, { ma_phong_cach: val, ten_phong_cach: cleanName }];
+        }
+        setMaPhongCach(val);
+      } else if (type === "category" && res.ma_dm) {
+        setMaDm(String(res.ma_dm));
+      }
+
+      setOptions(updatedOptions);
     } catch (err) {
       alert(err instanceof Error ? err.message : "Không thể tạo mới thuộc tính.");
     }

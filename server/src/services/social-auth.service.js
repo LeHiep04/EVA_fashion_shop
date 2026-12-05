@@ -4,9 +4,7 @@ import jwt from "jsonwebtoken";
 import { randomBytes } from "node:crypto";
 import { OAuth2Client } from "google-auth-library";
 
-const googleClient = new OAuth2Client(
-  process.env.GOOGLE_CLIENT_ID
-);
+const googleClient = new OAuth2Client(process.env.GOOGLE_CLIENT_ID);
 
 export async function loginWithGoogle(credential) {
   if (!process.env.GOOGLE_CLIENT_ID) {
@@ -52,16 +50,14 @@ export async function loginWithGoogle(credential) {
     await connection.beginTransaction();
 
     const [linkedAccounts] = await connection.query(
-      `SELECT tk.ma_tk, tk.trang_thai
-       FROM tai_khoan_mang_xa_hoi mxh
-       JOIN tai_khoan tk ON tk.ma_tk = mxh.ma_tk
-       WHERE mxh.nha_cung_cap = 'GOOGLE'
-         AND mxh.provider_user_id = ?
+      `SELECT ma_nd, trang_thai
+       FROM nguoi_dung
+       WHERE google_id = ?
        LIMIT 1`,
       [googleId]
     );
 
-    let maTk;
+    let maNd;
 
     if (linkedAccounts.length > 0) {
       const account = linkedAccounts[0];
@@ -72,11 +68,11 @@ export async function loginWithGoogle(credential) {
         throw error;
       }
 
-      maTk = account.ma_tk;
+      maNd = account.ma_nd;
     } else {
       const [existingAccounts] = await connection.query(
-        `SELECT ma_tk
-         FROM tai_khoan
+        `SELECT ma_nd
+         FROM nguoi_dung
          WHERE email = ?
          LIMIT 1`,
         [email]
@@ -89,46 +85,34 @@ export async function loginWithGoogle(credential) {
         error.status = 409;
         throw error;
       }
+
       const randomPassword = randomBytes(48).toString("hex");
       const hashedPassword = await bcrypt.hash(randomPassword, 10);
 
       const [accountResult] = await connection.query(
-        `INSERT INTO tai_khoan
-           (email, mat_khau, vai_tro, trang_thai)
-         VALUES (?, ?, 'CUSTOMER', 'ACTIVE')`,
-        [email, hashedPassword]
+        `INSERT INTO nguoi_dung
+           (email, mat_khau, google_id, vai_tro, trang_thai, da_dat_mat_khau, ho_ten, so_dien_thoai)
+         VALUES (?, ?, ?, 'CUSTOMER', 'ACTIVE', 0, ?, NULL)`,
+        [email, hashedPassword, googleId, hoTen]
       );
 
-      maTk = accountResult.insertId;
-
-      await connection.query(
-        `INSERT INTO khach_hang
-           (ma_tk, ho_ten, so_dien_thoai)
-         VALUES (?, ?, NULL)`,
-        [maTk, hoTen]
-      );
-
-      await connection.query(
-        `INSERT INTO tai_khoan_mang_xa_hoi
-           (ma_tk, nha_cung_cap, provider_user_id)
-         VALUES (?, 'GOOGLE', ?)`,
-        [maTk, googleId]
-      );
+      maNd = accountResult.insertId;
     }
 
     const [users] = await connection.query(
       `SELECT
-         tk.ma_tk,
-         tk.email,
-         tk.vai_tro,
-         kh.ma_kh,
-         kh.ho_ten,
-         kh.so_dien_thoai
-       FROM tai_khoan tk
-       LEFT JOIN khach_hang kh ON kh.ma_tk = tk.ma_tk
-       WHERE tk.ma_tk = ?
+         ma_nd,
+         ma_nd AS ma_tk,
+         ma_nd AS ma_kh,
+         email,
+         vai_tro,
+         ho_ten,
+         so_dien_thoai,
+         anh_dai_dien
+       FROM nguoi_dung
+       WHERE ma_nd = ?
        LIMIT 1`,
-      [maTk]
+      [maNd]
     );
 
     if (!users.length) {
@@ -141,7 +125,8 @@ export async function loginWithGoogle(credential) {
 
     const token = jwt.sign(
       {
-        ma_tk: user.ma_tk,
+        ma_nd: user.ma_nd,
+        ma_tk: user.ma_nd,
         vai_tro: user.vai_tro,
       },
       process.env.JWT_SECRET,

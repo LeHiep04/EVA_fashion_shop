@@ -17,8 +17,8 @@ export const authenticateToken = (req, res, next) => {
 
   try {
     const decoded = jwt.verify(token, process.env.JWT_SECRET);
-
-    req.user = decoded;
+    const ma_nd = decoded.ma_nd ?? decoded.ma_tk;
+    req.user = { ...decoded, ma_nd, ma_tk: ma_nd };
 
     next();
   } catch {
@@ -40,7 +40,9 @@ export const optionalAuthenticateToken = (req, res, next) => {
   }
 
   try {
-    req.user = jwt.verify(token, process.env.JWT_SECRET);
+    const decoded = jwt.verify(token, process.env.JWT_SECRET);
+    const ma_nd = decoded.ma_nd ?? decoded.ma_tk;
+    req.user = { ...decoded, ma_nd, ma_tk: ma_nd };
   } catch {
     // Bỏ qua token không hợp lệ để khách vãng lai vẫn dùng được tính năng công khai
   }

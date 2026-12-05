@@ -8,9 +8,11 @@ export const getActiveVouchers = async (req, res, next) => {
     const [rows] = await db.query(
       `
         SELECT
-          ma_voucher,
+          ma_km,
+          ma_km AS ma_voucher,
           ma_code,
-          ten_voucher,
+          ten_km,
+          ten_km AS ten_voucher,
           loai_giam,
           gia_tri_giam,
           don_toi_thieu,
@@ -22,7 +24,7 @@ export const getActiveVouchers = async (req, res, next) => {
           trang_thai,
           is_flash_sale,
           pham_vi_ap_dung
-        FROM voucher
+        FROM khuyen_mai
         WHERE trang_thai = 1
           AND ngay_bat_dau <= NOW()
           AND ngay_ket_thuc >= NOW()
@@ -57,9 +59,11 @@ export const getFeaturedFlashSale = async (req, res, next) => {
     const [rows] = await db.query(
       `
         SELECT
-          ma_voucher,
+          ma_km,
+          ma_km AS ma_voucher,
           ma_code,
-          ten_voucher,
+          ten_km,
+          ten_km AS ten_voucher,
           loai_giam,
           gia_tri_giam,
           don_toi_thieu,
@@ -67,7 +71,7 @@ export const getFeaturedFlashSale = async (req, res, next) => {
           ngay_bat_dau,
           ngay_ket_thuc,
           is_flash_sale
-        FROM voucher
+        FROM khuyen_mai
         WHERE trang_thai = 1
           AND is_flash_sale = 1
           AND ngay_ket_thuc >= NOW()
@@ -133,8 +137,8 @@ export const applyVoucher = async (req, res, next) => {
     const cleanCode = code.trim().toUpperCase();
 
     const [vouchers] = await db.query(
-      `SELECT v.*, dm.ten_dm
-       FROM voucher v
+      `SELECT v.*, v.ma_km AS ma_voucher, v.ten_km AS ten_voucher, dm.ten_dm
+       FROM khuyen_mai v
        LEFT JOIN danh_muc dm ON v.ma_dm_ap_dung = dm.ma_dm
        WHERE v.ma_code = ? LIMIT 1`,
       [cleanCode]
@@ -247,9 +251,11 @@ export const applyVoucher = async (req, res, next) => {
       success: true,
       message: `Áp dụng thành công mã giảm giá ${v.ma_code}!`,
       data: {
-        ma_voucher: v.ma_voucher,
+        ma_km: v.ma_km,
+        ma_voucher: v.ma_km,
         ma_code: v.ma_code,
-        ten_voucher: v.ten_voucher,
+        ten_km: v.ten_km,
+        ten_voucher: v.ten_km,
         loai_giam: v.loai_giam,
         gia_tri_giam: discountVal,
         tien_giam: discount,
@@ -271,15 +277,15 @@ export const getAllVouchersAdmin = async (req, res, next) => {
     const { keyword = "", status = "ALL" } = req.query;
 
     let sql = `
-      SELECT v.*, dm.ten_dm
-      FROM voucher v
+      SELECT v.*, v.ma_km AS ma_voucher, v.ten_km AS ten_voucher, dm.ten_dm
+      FROM khuyen_mai v
       LEFT JOIN danh_muc dm ON v.ma_dm_ap_dung = dm.ma_dm
       WHERE 1=1
     `;
     const params = [];
 
     if (keyword.trim()) {
-      sql += ` AND (v.ma_code LIKE ? OR v.ten_voucher LIKE ?)`;
+      sql += ` AND (v.ma_code LIKE ? OR v.ten_km LIKE ?)`;
       params.push(`%${keyword.trim()}%`, `%${keyword.trim()}%`);
     }
 
@@ -338,6 +344,7 @@ export const createVoucher = async (req, res, next) => {
     const {
       ma_code,
       ten_voucher,
+      ten_km,
       loai_giam = "PERCENT",
       gia_tri_giam,
       don_toi_thieu = 0,
@@ -350,8 +357,9 @@ export const createVoucher = async (req, res, next) => {
       pham_vi_ap_dung = "ALL",
       ma_dm_ap_dung = null,
     } = req.body;
+    const promoName = ten_km ?? ten_voucher;
 
-    if (!ma_code || !ten_voucher || !gia_tri_giam || !ngay_bat_dau || !ngay_ket_thuc) {
+    if (!ma_code || !promoName || !gia_tri_giam || !ngay_bat_dau || !ngay_ket_thuc) {
       return res.status(400).json({
         success: false,
         message: "Vui lòng nhập đầy đủ các trường bắt buộc.",
@@ -362,7 +370,7 @@ export const createVoucher = async (req, res, next) => {
 
     // Kiểm tra trùng mã
     const [existing] = await db.query(
-      `SELECT ma_voucher FROM voucher WHERE ma_code = ? LIMIT 1`,
+      `SELECT ma_km FROM khuyen_mai WHERE ma_code = ? LIMIT 1`,
       [cleanCode]
     );
 
@@ -382,15 +390,15 @@ export const createVoucher = async (req, res, next) => {
 
     const [result] = await db.query(
       `
-        INSERT INTO voucher
-        (ma_code, ten_voucher, loai_giam, gia_tri_giam, don_toi_thieu,
+        INSERT INTO khuyen_mai
+        (ma_code, ten_km, loai_giam, gia_tri_giam, don_toi_thieu,
          giam_toi_da, so_luong, da_su_dung, ngay_bat_dau, ngay_ket_thuc,
          trang_thai, is_flash_sale, pham_vi_ap_dung, ma_dm_ap_dung)
         VALUES (?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?)
       `,
       [
         cleanCode,
-        ten_voucher.trim(),
+        promoName.trim(),
         loai_giam,
         Number(gia_tri_giam),
         Number(don_toi_thieu) || 0,
@@ -408,7 +416,7 @@ export const createVoucher = async (req, res, next) => {
     res.status(201).json({
       success: true,
       message: "Tạo chương trình Sale / Mã giảm giá thành công.",
-      data: { ma_voucher: result.insertId },
+      data: { ma_km: result.insertId, ma_voucher: result.insertId },
     });
   } catch (error) {
     next(error);
@@ -424,6 +432,7 @@ export const updateVoucher = async (req, res, next) => {
     const {
       ma_code,
       ten_voucher,
+      ten_km,
       loai_giam,
       gia_tri_giam,
       don_toi_thieu,
@@ -436,27 +445,28 @@ export const updateVoucher = async (req, res, next) => {
       pham_vi_ap_dung = "ALL",
       ma_dm_ap_dung = null,
     } = req.body;
+    const promoName = ten_km ?? ten_voucher ?? "";
 
     const cleanCode = ma_code.trim().toUpperCase();
 
-    // Kiểm tra trùng mã với voucher khác
+    // Kiểm tra trùng mã với khuyến mãi khác
     const [existing] = await db.query(
-      `SELECT ma_voucher FROM voucher WHERE ma_code = ? AND ma_voucher <> ? LIMIT 1`,
+      `SELECT ma_km FROM khuyen_mai WHERE ma_code = ? AND ma_km <> ? LIMIT 1`,
       [cleanCode, id]
     );
 
     if (existing.length > 0) {
       return res.status(400).json({
         success: false,
-        message: `Mã code "${cleanCode}" đã bị trùng với voucher khác.`,
+        message: `Mã code "${cleanCode}" đã bị trùng với chương trình khác.`,
       });
     }
 
     await db.query(
       `
-        UPDATE voucher
+        UPDATE khuyen_mai
         SET ma_code = ?,
-            ten_voucher = ?,
+            ten_km = ?,
             loai_giam = ?,
             gia_tri_giam = ?,
             don_toi_thieu = ?,
@@ -468,11 +478,11 @@ export const updateVoucher = async (req, res, next) => {
             is_flash_sale = ?,
             pham_vi_ap_dung = ?,
             ma_dm_ap_dung = ?
-        WHERE ma_voucher = ?
+        WHERE ma_km = ?
       `,
       [
         cleanCode,
-        ten_voucher.trim(),
+        promoName.trim(),
         loai_giam,
         Number(gia_tri_giam),
         Number(don_toi_thieu) || 0,
@@ -505,21 +515,21 @@ export const toggleVoucherStatus = async (req, res, next) => {
     const { id } = req.params;
 
     const [rows] = await db.query(
-      `SELECT trang_thai FROM voucher WHERE ma_voucher = ?`,
+      `SELECT trang_thai FROM khuyen_mai WHERE ma_km = ?`,
       [id]
     );
 
     if (rows.length === 0) {
       return res.status(404).json({
         success: false,
-        message: "Không tìm thấy voucher.",
+        message: "Không tìm thấy chương trình khuyến mãi.",
       });
     }
 
     const newStatus = rows[0].trang_thai === 1 ? 0 : 1;
 
     await db.query(
-      `UPDATE voucher SET trang_thai = ? WHERE ma_voucher = ?`,
+      `UPDATE khuyen_mai SET trang_thai = ? WHERE ma_km = ?`,
       [newStatus, id]
     );
 
@@ -540,7 +550,7 @@ export const deleteVoucher = async (req, res, next) => {
   try {
     const { id } = req.params;
 
-    await db.query(`DELETE FROM voucher WHERE ma_voucher = ?`, [id]);
+    await db.query(`DELETE FROM khuyen_mai WHERE ma_km = ?`, [id]);
 
     res.json({
       success: true,

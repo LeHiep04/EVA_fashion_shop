@@ -319,69 +319,35 @@ async function ensureTryOnHistoryTable() {
   if (tryOnTableEnsured) return;
 
   await db.query(`
-    CREATE TABLE IF NOT EXISTS ai_tryon_job (
+    CREATE TABLE IF NOT EXISTS lich_su_thu_do_ai (
       ma_job VARCHAR(64) PRIMARY KEY,
-      ma_kh BIGINT UNSIGNED NOT NULL,
+      ma_nd BIGINT UNSIGNED NOT NULL,
       ma_sp BIGINT UNSIGNED NOT NULL,
       url_anh_nguoi TEXT NOT NULL,
       url_anh_san_pham TEXT NULL,
       url_anh_ket_qua TEXT NULL,
       trang_thai ENUM('QUEUED','PROCESSING','COMPLETED','FAILED') NOT NULL DEFAULT 'QUEUED',
       thong_bao_loi TEXT NULL,
+      da_xoa TINYINT(1) NOT NULL DEFAULT 0,
       thoi_gian_tao DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-      thoi_gian_hoan_thanh DATETIME NULL ON UPDATE CURRENT_TIMESTAMP,
-      CONSTRAINT fk_tryon_kh FOREIGN KEY (ma_kh)
-        REFERENCES khach_hang(ma_kh) ON UPDATE CASCADE ON DELETE CASCADE,
-      CONSTRAINT fk_tryon_sp FOREIGN KEY (ma_sp)
+      thoi_gian_hoan_thanh DATETIME NULL,
+      KEY idx_thudo_nd_ngay (ma_nd, thoi_gian_tao),
+      CONSTRAINT fk_thudo_nd FOREIGN KEY (ma_nd)
+        REFERENCES nguoi_dung(ma_nd) ON UPDATE CASCADE ON DELETE CASCADE,
+      CONSTRAINT fk_thudo_sp FOREIGN KEY (ma_sp)
         REFERENCES san_pham(ma_sp) ON UPDATE CASCADE ON DELETE CASCADE
-    ) ENGINE=InnoDB
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
   `);
-
-  // Bổ sung cột url_anh_san_pham nếu bảng cũ được tạo trước khi có cột này
-  const [cols] = await db.query(
-    `SELECT COLUMN_NAME
-     FROM INFORMATION_SCHEMA.COLUMNS
-     WHERE TABLE_SCHEMA = DATABASE()
-       AND TABLE_NAME = 'ai_tryon_job'
-       AND COLUMN_NAME = 'url_anh_san_pham'`
-  );
-
-  if (cols.length === 0) {
-    await db.query(
-      `ALTER TABLE ai_tryon_job
-       ADD COLUMN url_anh_san_pham TEXT NULL AFTER url_anh_nguoi`
-    );
-  }
 
   tryOnTableEnsured = true;
 }
 
-async function ensureCustomerIdForAccount(ma_tk) {
+async function ensureCustomerIdForAccount(ma_nd) {
   const [rows] = await db.query(
-    `SELECT ma_kh FROM khach_hang WHERE ma_tk = ? LIMIT 1`,
-    [ma_tk]
+    `SELECT ma_nd FROM nguoi_dung WHERE ma_nd = ? LIMIT 1`,
+    [ma_nd]
   );
-
-  if (rows.length > 0) {
-    return rows[0].ma_kh;
-  }
-
-  const [accounts] = await db.query(
-    `SELECT email FROM tai_khoan WHERE ma_tk = ? LIMIT 1`,
-    [ma_tk]
-  );
-
-  if (accounts.length === 0) {
-    return null;
-  }
-
-  const fallbackName =
-    String(accounts[0].email || "Khách hàng").split("@")[0] || "Khách hàng";
-  const [inserted] = await db.query(
-    `INSERT INTO khach_hang (ma_tk, ho_ten) VALUES (?, ?)`,
-    [ma_tk, fallbackName]
-  );
-  return inserted.insertId;
+  return rows.length > 0 ? rows[0].ma_nd : null;
 }
 
 async function persistImageToCloudinary(imageUrl, folder = "eva-fashion/tryon-history") {
@@ -449,9 +415,9 @@ export async function saveTryOnHistory({
   const ma_job = crypto.randomUUID();
 
   await db.query(
-    `INSERT INTO ai_tryon_job (
+    `INSERT INTO lich_su_thu_do_ai (
        ma_job,
-       ma_kh,
+       ma_nd,
        ma_sp,
        url_anh_nguoi,
        url_anh_san_pham,
@@ -500,12 +466,11 @@ export async function getTryOnHistoryByAccount(ma_tk) {
           ORDER BY ha.la_anh_chinh DESC, ha.thu_tu ASC, ha.ma_anh ASC
           LIMIT 1
         ) AS anh_san_pham
-      FROM ai_tryon_job j
-      INNER JOIN khach_hang kh
-        ON j.ma_kh = kh.ma_kh
+      FROM lich_su_thu_do_ai j
       INNER JOIN san_pham sp
         ON j.ma_sp = sp.ma_sp
-      WHERE kh.ma_tk = ?
+      WHERE j.ma_nd = ?
+        AND j.da_xoa = 0
         AND j.trang_thai = 'COMPLETED'
         AND j.url_anh_ket_qua IS NOT NULL
       ORDER BY j.thoi_gian_tao DESC
@@ -522,11 +487,11 @@ export async function deleteTryOnHistoryItem(ma_tk, jobId) {
 
   const [result] = await db.query(
     `
-      DELETE j
-      FROM ai_tryon_job j
-      INNER JOIN khach_hang kh ON j.ma_kh = kh.ma_kh
-      WHERE j.ma_job = ?
-        AND kh.ma_tk = ?
+      UPDATE lich_su_thu_do_ai
+      SET da_xoa = 1
+      WHERE ma_job = ?
+        AND ma_nd = ?
+        AND da_xoa = 0
     `,
     [jobId, ma_tk]
   );

@@ -217,6 +217,21 @@ function AdminBanners() {
         </div>
       )}
 
+      {!loading && !error && banners.length === 0 && (
+        <div
+          style={{
+            background: "#fff",
+            border: "1px dashed #d1d5db",
+            borderRadius: "12px",
+            padding: "40px 24px",
+            textAlign: "center",
+            color: "#6b7280",
+          }}
+        >
+          Chưa có banner nào trong cơ sở dữ liệu. Hãy bấm <strong>+ Thêm Banner mới</strong> để tạo banner hiển thị trên Trang chủ.
+        </div>
+      )}
+
       {/* Danh sách Banner */}
       <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(360px, 1fr))", gap: "20px" }}>
         {banners.map((b) => (

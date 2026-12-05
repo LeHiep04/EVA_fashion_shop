@@ -64,7 +64,7 @@ export async function getProductSizeContext(products) {
         bss.vong_nguc,
         bss.vong_eo,
         bss.ghi_chu
-      FROM bang_size_san_pham bss
+      FROM bang_kich_thuoc bss
       JOIN san_pham sp
         ON sp.ma_sp = bss.ma_sp
       JOIN kich_thuoc kt

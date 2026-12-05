@@ -18,8 +18,11 @@ export async function createProduct(req, res) {
     const {
       ma_dm,
       ma_thuong_hieu,
+      thuong_hieu,
       ma_chat_lieu,
+      chat_lieu,
       ma_phong_cach,
+      phong_cach,
       ten_sp,
       slug,
       mo_ta,
@@ -29,6 +32,9 @@ export async function createProduct(req, res) {
       trang_thai,
       variants,
     } = req.body;
+    const brandVal = (thuong_hieu ?? ma_thuong_hieu)?.trim() || null;
+    const materialVal = (chat_lieu ?? ma_chat_lieu)?.trim() || null;
+    const styleVal = (phong_cach ?? ma_phong_cach)?.trim() || null;
     const sizeGuide = parseSizeGuide(req.body.sizeGuide);
     let imageUrls = [];
 
@@ -239,9 +245,9 @@ export async function createProduct(req, res) {
       `
         INSERT INTO san_pham (
           ma_dm,
-          ma_thuong_hieu,
-          ma_chat_lieu,
-          ma_phong_cach,
+          thuong_hieu,
+          chat_lieu,
+          phong_cach,
           ten_sp,
           slug,
           mo_ta,
@@ -254,9 +260,9 @@ export async function createProduct(req, res) {
       `,
       [
         Number(ma_dm),
-        ma_thuong_hieu || null,
-        ma_chat_lieu || null,
-        ma_phong_cach || null,
+        brandVal,
+        materialVal,
+        styleVal,
         ten_sp.trim(),
         productSlug,
         mo_ta || null,
@@ -394,7 +400,13 @@ export async function getAdminProductById(req, res) {
     const { id } = req.params;
 
     const [products] = await db.query(
-      `SELECT * FROM san_pham WHERE ma_sp = ?`,
+      `SELECT
+         *,
+         thuong_hieu AS ma_thuong_hieu,
+         chat_lieu AS ma_chat_lieu,
+         phong_cach AS ma_phong_cach
+       FROM san_pham
+       WHERE ma_sp = ?`,
       [id]
     );
 
@@ -455,7 +467,7 @@ export async function getAdminProductById(req, res) {
           bs.vong_nguc,
           bs.vong_eo,
           bs.ghi_chu
-        FROM bang_size_san_pham bs
+        FROM bang_kich_thuoc bs
         INNER JOIN kich_thuoc k ON bs.ma_size = k.ma_size
         WHERE bs.ma_sp = ?
         ORDER BY bs.ma_size`,
@@ -494,8 +506,11 @@ export async function updateProduct(req, res) {
     const {
       ma_dm,
       ma_thuong_hieu,
+      thuong_hieu,
       ma_chat_lieu,
+      chat_lieu,
       ma_phong_cach,
+      phong_cach,
       ten_sp,
       slug,
       mo_ta,
@@ -504,6 +519,9 @@ export async function updateProduct(req, res) {
       gia_khuyen_mai,
       trang_thai,
     } = req.body;
+    const brandVal = (thuong_hieu ?? ma_thuong_hieu)?.trim() || null;
+    const materialVal = (chat_lieu ?? ma_chat_lieu)?.trim() || null;
+    const styleVal = (phong_cach ?? ma_phong_cach)?.trim() || null;
     let imageUrls = [];
 
     try {
@@ -701,7 +719,7 @@ export async function updateProduct(req, res) {
     }
     // Cập nhật bảng size tư vấn
     await connection.query(
-      `DELETE FROM bang_size_san_pham WHERE ma_sp = ?`,
+      `DELETE FROM bang_kich_thuoc WHERE ma_sp = ?`,
       [id]
     );
 
@@ -711,9 +729,9 @@ export async function updateProduct(req, res) {
       `UPDATE san_pham
        SET
          ma_dm = ?,
-         ma_thuong_hieu = ?,
-         ma_chat_lieu = ?,
-         ma_phong_cach = ?,
+         thuong_hieu = ?,
+         chat_lieu = ?,
+         phong_cach = ?,
          ten_sp = ?,
          slug = ?,
          mo_ta = ?,
@@ -725,9 +743,9 @@ export async function updateProduct(req, res) {
        WHERE ma_sp = ?`,
       [
         ma_dm,
-        ma_thuong_hieu || null,
-        ma_chat_lieu || null,
-        ma_phong_cach || null,
+        brandVal,
+        materialVal,
+        styleVal,
         ten_sp.trim(),
         slug,
         mo_ta || null,
@@ -1136,19 +1154,10 @@ export const deleteProduct = async (req, res, next) => {
       });
     }
 
-    // Xóa các biến thể của sản phẩm khỏi giỏ hàng của khách (FK ON DELETE RESTRICT)
-    await connection.query(
-      `DELETE ctgh
-       FROM chi_tiet_gio_hang ctgh
-       INNER JOIN bien_the_san_pham bt ON ctgh.ma_bien_the = bt.ma_bien_the
-       WHERE bt.ma_sp = ?`,
-      [id]
-    );
-
-    // Gỡ liên kết ở clothing_rack nếu bảng tồn tại
+    // Gỡ liên kết ở gia_treo_trang_chu nếu bảng tồn tại
     try {
       await connection.query(
-        `UPDATE clothing_rack SET ma_sp = NULL WHERE ma_sp = ?`,
+        `UPDATE gia_treo_trang_chu SET ma_sp = NULL WHERE ma_sp = ?`,
         [id]
       );
     } catch (rackErr) {
@@ -1241,27 +1250,15 @@ export const quickCreateOption = async (req, res, next) => {
       fieldId = "ma_dm";
       fieldName = "ten_dm";
     } else if (type === "brand") {
-      const [res] = await db.query(
-        `INSERT INTO thuong_hieu (ten_thuong_hieu, trang_thai) VALUES (?, 1)`,
-        [cleanName]
-      );
-      resultId = res.insertId;
+      resultId = cleanName;
       fieldId = "ma_thuong_hieu";
       fieldName = "ten_thuong_hieu";
     } else if (type === "material") {
-      const [res] = await db.query(
-        `INSERT INTO chat_lieu (ten_chat_lieu) VALUES (?)`,
-        [cleanName]
-      );
-      resultId = res.insertId;
+      resultId = cleanName;
       fieldId = "ma_chat_lieu";
       fieldName = "ten_chat_lieu";
     } else if (type === "style") {
-      const [res] = await db.query(
-        `INSERT INTO phong_cach (ten_phong_cach) VALUES (?)`,
-        [cleanName]
-      );
-      resultId = res.insertId;
+      resultId = cleanName;
       fieldId = "ma_phong_cach";
       fieldName = "ten_phong_cach";
     } else {

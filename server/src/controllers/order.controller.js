@@ -49,9 +49,10 @@ export const getOrders = async (req, res, next) => {
     let sql = `
       SELECT
         dh.ma_dh,
-        dh.ma_kh,
-        kh.ho_ten,
-        kh.so_dien_thoai,
+        dh.ma_nd,
+        dh.ma_nd AS ma_kh,
+        nd.ho_ten,
+        nd.so_dien_thoai,
         dh.ngay_dat,
         dh.tam_tinh,
         dh.tien_giam,
@@ -68,21 +69,20 @@ export const getOrders = async (req, res, next) => {
         dc.phuong_xa,
         dc.quan_huyen,
         dc.tinh_thanh,
-        tt.phuong_thuc,
-        tt.trang_thai AS trang_thai_thanh_toan,
+        dh.phuong_thuc_tt AS phuong_thuc,
+        dh.trang_thai_tt AS trang_thai_thanh_toan,
         (
           SELECT COUNT(*)
           FROM chi_tiet_don_hang ct
           WHERE ct.ma_dh = dh.ma_dh
         ) AS so_loai_san_pham
       FROM don_hang dh
-      INNER JOIN khach_hang kh ON dh.ma_kh = kh.ma_kh
+      INNER JOIN nguoi_dung nd ON dh.ma_nd = nd.ma_nd
       LEFT JOIN dia_chi dc ON dh.ma_dia_chi = dc.ma_dia_chi
-      LEFT JOIN thanh_toan tt ON dh.ma_dh = tt.ma_dh
       WHERE (
         CAST(dh.ma_dh AS CHAR) LIKE ?
-        OR kh.ho_ten LIKE ?
-        OR kh.so_dien_thoai LIKE ?
+        OR nd.ho_ten LIKE ?
+        OR nd.so_dien_thoai LIKE ?
       )
     `;
 
@@ -123,8 +123,9 @@ export const getOrderById = async (req, res, next) => {
       `
         SELECT
           dh.*,
-          kh.ho_ten,
-          kh.so_dien_thoai,
+          dh.ma_nd AS ma_kh,
+          nd.ho_ten,
+          nd.so_dien_thoai,
           (
           SELECT COUNT(*)
           FROM chi_tiet_don_hang ct
@@ -136,18 +137,17 @@ export const getOrderById = async (req, res, next) => {
           dc.phuong_xa,
           dc.quan_huyen,
           dc.tinh_thanh,
-          tt.phuong_thuc,
-          tt.ma_giao_dich,
-          tt.so_tien,
-          tt.trang_thai AS trang_thai_thanh_toan,
-          tt.thoi_gian AS thoi_gian_thanh_toan
+          dh.phuong_thuc_tt AS phuong_thuc,
+          dh.ma_giao_dich_tt AS ma_giao_dich,
+          dh.tong_tien AS so_tien,
+          dh.trang_thai_tt AS trang_thai_thanh_toan,
+          dh.thoi_gian_tt AS thoi_gian_thanh_toan
         FROM don_hang dh
-        INNER JOIN khach_hang kh ON dh.ma_kh = kh.ma_kh
+        INNER JOIN nguoi_dung nd ON dh.ma_nd = nd.ma_nd
         LEFT JOIN dia_chi dc ON dh.ma_dia_chi = dc.ma_dia_chi
-        LEFT JOIN thanh_toan tt ON dh.ma_dh = tt.ma_dh
         WHERE dh.ma_dh = ?
       `,
-      
+
       [id]
     );
 
@@ -351,10 +351,9 @@ export const updateOrderStatus = async (req, res, next) => {
     if (["CONFIRMED", "PACKING", "READY_TO_SHIP", "SHIPPING"].includes(trang_thai)) {
       try {
         const [existing] = await db.query(
-          `SELECT dh.ma_dh, dh.ma_van_don, dh.tong_tien, tt.phuong_thuc, tt.trang_thai AS trang_thai_thanh_toan, dc.*
+          `SELECT dh.ma_dh, dh.ma_van_don, dh.tong_tien, dh.phuong_thuc_tt AS phuong_thuc, dh.trang_thai_tt AS trang_thai_thanh_toan, dc.*
            FROM don_hang dh
            LEFT JOIN dia_chi dc ON dh.ma_dia_chi = dc.ma_dia_chi
-           LEFT JOIN thanh_toan tt ON dh.ma_dh = tt.ma_dh
            WHERE dh.ma_dh = ?`,
           [id]
         );
@@ -398,7 +397,7 @@ export const updateOrderStatus = async (req, res, next) => {
 // Lấy danh sách đơn hàng của khách hàng đang đăng nhập
 export const getMyOrders = async (req, res, next) => {
   try {
-    const ma_tk = req.user.ma_tk;
+    const ma_nd = req.user.ma_nd ?? req.user.ma_tk;
 
     const [rows] = await db.query(
       `
@@ -413,8 +412,8 @@ export const getMyOrders = async (req, res, next) => {
           dh.ma_van_don,
           dh.ngay_giao_du_kien,
           dh.trang_thai_ghn,
-          tt.phuong_thuc,
-          tt.trang_thai AS trang_thai_thanh_toan,
+          dh.phuong_thuc_tt AS phuong_thuc,
+          dh.trang_thai_tt AS trang_thai_thanh_toan,
           (
             SELECT COUNT(*)
             FROM chi_tiet_don_hang ct
@@ -426,14 +425,10 @@ export const getMyOrders = async (req, res, next) => {
             WHERE ct.ma_dh = dh.ma_dh
           ) AS tong_so_luong
         FROM don_hang dh
-        INNER JOIN khach_hang kh
-          ON dh.ma_kh = kh.ma_kh
-        LEFT JOIN thanh_toan tt
-          ON dh.ma_dh = tt.ma_dh
-        WHERE kh.ma_tk = ?
+        WHERE dh.ma_nd = ?
         ORDER BY dh.ngay_dat DESC
       `,
-      [ma_tk]
+      [ma_nd]
     );
 
     res.json({
@@ -449,7 +444,7 @@ export const getMyOrders = async (req, res, next) => {
 export const getMyOrderById = async (req, res, next) => {
   try {
     const id = Number(req.params.id);
-    const ma_tk = req.user.ma_tk;
+    const ma_nd = req.user.ma_nd ?? req.user.ma_tk;
 
     if (!Number.isSafeInteger(id) || id <= 0) {
       return res.status(400).json({
@@ -462,30 +457,29 @@ export const getMyOrderById = async (req, res, next) => {
       `
         SELECT
           dh.*,
-          kh.ho_ten,
-          kh.so_dien_thoai,
+          dh.ma_nd AS ma_kh,
+          nd.ho_ten,
+          nd.so_dien_thoai,
           dc.nguoi_nhan,
           dc.so_dien_thoai AS sdt_nguoi_nhan,
           dc.dia_chi_chi_tiet,
           dc.phuong_xa,
           dc.quan_huyen,
           dc.tinh_thanh,
-          tt.phuong_thuc,
-          tt.ma_giao_dich,
-          tt.so_tien,
-          tt.trang_thai AS trang_thai_thanh_toan,
-          tt.thoi_gian AS thoi_gian_thanh_toan
+          dh.phuong_thuc_tt AS phuong_thuc,
+          dh.ma_giao_dich_tt AS ma_giao_dich,
+          dh.tong_tien AS so_tien,
+          dh.trang_thai_tt AS trang_thai_thanh_toan,
+          dh.thoi_gian_tt AS thoi_gian_thanh_toan
         FROM don_hang dh
-        INNER JOIN khach_hang kh
-          ON dh.ma_kh = kh.ma_kh
+        INNER JOIN nguoi_dung nd
+          ON dh.ma_nd = nd.ma_nd
         LEFT JOIN dia_chi dc
           ON dh.ma_dia_chi = dc.ma_dia_chi
-        LEFT JOIN thanh_toan tt
-          ON dh.ma_dh = tt.ma_dh
         WHERE dh.ma_dh = ?
-          AND kh.ma_tk = ?
+          AND dh.ma_nd = ?
       `,
-      [id, ma_tk]
+      [id, ma_nd]
     );
 
     if (orders.length === 0) {
@@ -556,7 +550,7 @@ export const cancelMyOrder = async (req, res, next) => {
   try {
     await ensureOrderStatusSchema();
     const id = Number(req.params.id);
-    const ma_tk = req.user.ma_tk;
+    const ma_nd = req.user.ma_nd ?? req.user.ma_tk;
     const rawReason = String(req.body?.ly_do || req.body?.reason || "").trim();
 
     if (!Number.isSafeInteger(id) || id <= 0) {
@@ -576,17 +570,13 @@ export const cancelMyOrder = async (req, res, next) => {
           dh.ma_dh,
           dh.trang_thai,
           dh.ghi_chu,
-          tt.trang_thai AS trang_thai_thanh_toan
+          dh.trang_thai_tt AS trang_thai_thanh_toan
         FROM don_hang dh
-        INNER JOIN khach_hang kh
-          ON dh.ma_kh = kh.ma_kh
-        LEFT JOIN thanh_toan tt
-          ON dh.ma_dh = tt.ma_dh
         WHERE dh.ma_dh = ?
-          AND kh.ma_tk = ?
+          AND dh.ma_nd = ?
         FOR UPDATE
       `,
-      [id, ma_tk]
+      [id, ma_nd]
     );
 
     if (orders.length === 0) {

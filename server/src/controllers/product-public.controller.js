@@ -143,7 +143,7 @@ export async function getProductById(req, res) {
             b.vong_nguc,
             b.vong_eo,
             b.ghi_chu
-          FROM bang_size_san_pham b
+          FROM bang_kich_thuoc b
           INNER JOIN kich_thuoc k
             ON b.ma_size = k.ma_size
           WHERE b.ma_sp = ?
@@ -178,9 +178,9 @@ export async function getProductOptions(req, res) {
   try {
     const [
       [categories],
-      [brands],
-      [materials],
-      [styles],
+      [brandRows],
+      [materialRows],
+      [styleRows],
       [colors],
       [sizes],
     ] = await Promise.all([
@@ -191,22 +191,24 @@ export async function getProductOptions(req, res) {
       `),
 
       db.query(`
-        SELECT ma_thuong_hieu, ten_thuong_hieu
-        FROM thuong_hieu
-        WHERE trang_thai = 1
-        ORDER BY ten_thuong_hieu
+        SELECT DISTINCT thuong_hieu
+        FROM san_pham
+        WHERE thuong_hieu IS NOT NULL AND thuong_hieu <> ''
+        ORDER BY thuong_hieu
       `),
 
       db.query(`
-        SELECT ma_chat_lieu, ten_chat_lieu
-        FROM chat_lieu
-        ORDER BY ten_chat_lieu
+        SELECT DISTINCT chat_lieu
+        FROM san_pham
+        WHERE chat_lieu IS NOT NULL AND chat_lieu <> ''
+        ORDER BY chat_lieu
       `),
 
       db.query(`
-        SELECT ma_phong_cach, ten_phong_cach
-        FROM phong_cach
-        ORDER BY ten_phong_cach
+        SELECT DISTINCT phong_cach
+        FROM san_pham
+        WHERE phong_cach IS NOT NULL AND phong_cach <> ''
+        ORDER BY phong_cach
       `),
 
       db.query(`
@@ -221,6 +223,19 @@ export async function getProductOptions(req, res) {
         ORDER BY ma_size
       `),
     ]);
+
+    const brands = brandRows.map((r) => ({
+      ma_thuong_hieu: r.thuong_hieu,
+      ten_thuong_hieu: r.thuong_hieu,
+    }));
+    const materials = materialRows.map((r) => ({
+      ma_chat_lieu: r.chat_lieu,
+      ten_chat_lieu: r.chat_lieu,
+    }));
+    const styles = styleRows.map((r) => ({
+      ma_phong_cach: r.phong_cach,
+      ten_phong_cach: r.phong_cach,
+    }));
 
     res.json({
       success: true,

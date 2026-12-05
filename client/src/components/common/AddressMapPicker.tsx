@@ -219,11 +219,14 @@ export default function AddressMapPicker({
     markerRef.current = marker;
 
     // Fix render size
-    setTimeout(() => {
-      map.invalidateSize();
+    const resizeTimer = window.setTimeout(() => {
+      if (mapInstanceRef.current === map) {
+        map.invalidateSize();
+      }
     }, 200);
 
     return () => {
+      window.clearTimeout(resizeTimer);
       map.remove();
       mapInstanceRef.current = null;
       markerRef.current = null;

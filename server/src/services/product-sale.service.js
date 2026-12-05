@@ -7,16 +7,18 @@ export async function getActiveSaleCampaigns() {
   const [campaigns] = await db.query(
     `
       SELECT
-        ma_voucher,
+        ma_km,
+        ma_km AS ma_voucher,
         ma_code,
-        ten_voucher,
+        ten_km,
+        ten_km AS ten_voucher,
         loai_giam,
         gia_tri_giam,
         giam_toi_da,
         is_flash_sale,
         pham_vi_ap_dung,
         ma_dm_ap_dung
-      FROM voucher
+      FROM khuyen_mai
       WHERE trang_thai = 1
         AND ngay_bat_dau <= NOW()
         AND ngay_ket_thuc >= NOW()

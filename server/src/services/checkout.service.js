@@ -13,8 +13,15 @@ const createError = (message, status = 400) => {
   return error;
 };
 
-export const createCheckoutOrder = async (ma_tk, data) => {
-  const { ma_dia_chi, ghi_chu, items, ma_voucher, phuong_thuc } = data;
+function toMySqlDatetime(value) {
+  if (!value) return null;
+  const parsed = value instanceof Date ? value : new Date(value);
+  return Number.isNaN(parsed.getTime()) ? null : parsed;
+}
+
+export const createCheckoutOrder = async (ma_nd, data) => {
+  const { ma_dia_chi, ghi_chu, items, ma_voucher, ma_km, phuong_thuc } = data;
+  const promoCodeOrId = ma_km ?? ma_voucher;
   const paymentMethod = phuong_thuc === "BANKING" ? "BANKING" : "COD";
 
   if (!Array.isArray(items) || items.length === 0) {
@@ -65,23 +72,21 @@ export const createCheckoutOrder = async (ma_tk, data) => {
   try {
     await connection.beginTransaction();
 
-    const [customers] = await connection.query(
-      `SELECT ma_kh FROM khach_hang WHERE ma_tk = ? LIMIT 1`,
-      [ma_tk]
+    const [users] = await connection.query(
+      `SELECT ma_nd FROM nguoi_dung WHERE ma_nd = ? LIMIT 1`,
+      [ma_nd]
     );
 
-    if (!customers.length) {
-      throw createError("Không tìm thấy thông tin khách hàng.", 404);
+    if (!users.length) {
+      throw createError("Không tìm thấy thông tin người dùng.", 404);
     }
-
-    const ma_kh = customers[0].ma_kh;
 
     const [addresses] = await connection.query(
       `SELECT *
        FROM dia_chi
-       WHERE ma_dia_chi = ? AND ma_kh = ?
+       WHERE ma_dia_chi = ? AND ma_nd = ?
        FOR UPDATE`,
-      [ma_dia_chi, ma_kh]
+      [ma_dia_chi, ma_nd]
     );
 
     if (!addresses.length) {
@@ -192,14 +197,14 @@ export const createCheckoutOrder = async (ma_tk, data) => {
       console.warn("Không thể tính phí tự động từ GHN, sử dụng phí chuẩn:", ghnErr.message);
     }
 
-    // Xử lý áp dụng mã giảm giá voucher nếu có
+    // Xử lý áp dụng mã giảm giá khuyen_mai nếu có
     let tien_giam = 0;
     let appliedVoucherId = null;
 
-    if (ma_voucher) {
+    if (promoCodeOrId) {
       const [vouchers] = await connection.query(
-        `SELECT * FROM voucher WHERE (ma_voucher = ? OR ma_code = ?) AND trang_thai = 1 FOR UPDATE`,
-        [ma_voucher, String(ma_voucher)]
+        `SELECT * FROM khuyen_mai WHERE (ma_km = ? OR ma_code = ?) AND trang_thai = 1 FOR UPDATE`,
+        [promoCodeOrId, String(promoCodeOrId)]
       );
 
       if (vouchers.length > 0) {
@@ -211,7 +216,7 @@ export const createCheckoutOrder = async (ma_tk, data) => {
           v.da_su_dung < v.so_luong &&
           tam_tinh >= Number(v.don_toi_thieu || 0)
         ) {
-          // Tính giá trị các sản phẩm được áp dụng voucher
+          // Tính giá trị các sản phẩm được áp dụng khuyến mãi
           let eligibleSubtotal = tam_tinh;
           if (v.pham_vi_ap_dung === "CATEGORY" && v.ma_dm_ap_dung) {
             eligibleSubtotal = orderItems
@@ -220,7 +225,7 @@ export const createCheckoutOrder = async (ma_tk, data) => {
           }
 
           if (eligibleSubtotal > 0) {
-            appliedVoucherId = v.ma_voucher;
+            appliedVoucherId = v.ma_km;
             if (v.loai_giam === "PERCENT") {
               tien_giam = (eligibleSubtotal * Number(v.gia_tri_giam)) / 100;
               if (v.giam_toi_da && tien_giam > Number(v.giam_toi_da)) {
@@ -233,7 +238,7 @@ export const createCheckoutOrder = async (ma_tk, data) => {
 
             // Tăng lượt sử dụng
             await connection.query(
-              `UPDATE voucher SET da_su_dung = da_su_dung + 1 WHERE ma_voucher = ?`,
+              `UPDATE khuyen_mai SET da_su_dung = da_su_dung + 1 WHERE ma_km = ?`,
               [appliedVoucherId]
             );
           }
@@ -245,19 +250,20 @@ export const createCheckoutOrder = async (ma_tk, data) => {
 
     const [orderResult] = await connection.query(
       `INSERT INTO don_hang
-       (ma_kh, ma_dia_chi, ma_voucher, tam_tinh, tien_giam,
-        phi_van_chuyen, tong_tien, trang_thai, ghi_chu, ngay_giao_du_kien)
-       VALUES (?, ?, ?, ?, ?, ?, ?, 'PENDING', ?, ?)`,
+       (ma_nd, ma_dia_chi, ma_km, tam_tinh, tien_giam,
+        phi_van_chuyen, tong_tien, trang_thai, phuong_thuc_tt, trang_thai_tt, ghi_chu, ngay_giao_du_kien)
+       VALUES (?, ?, ?, ?, ?, ?, ?, 'PENDING', ?, 'PENDING', ?, ?)`,
       [
-        ma_kh,
+        ma_nd,
         ma_dia_chi,
         appliedVoucherId,
         tam_tinh,
         tien_giam,
         phi_van_chuyen,
         tong_tien,
+        paymentMethod,
         ghi_chu?.trim() || null,
-        ngay_giao_du_kien,
+        toMySqlDatetime(ngay_giao_du_kien),
       ]
     );
 
@@ -293,13 +299,6 @@ export const createCheckoutOrder = async (ma_tk, data) => {
         throw createError("Tồn kho đã thay đổi. Vui lòng thử đặt hàng lại.", 409);
       }
     }
-
-    await connection.query(
-      `INSERT INTO thanh_toan
-       (ma_dh, phuong_thuc, so_tien, trang_thai)
-       VALUES (?, ?, ?, 'PENDING')`,
-      [ma_dh, paymentMethod, tong_tien]
-    );
 
     // Tạo mã vận đơn gửi sang GHN (môi trường thử nghiệm dev)
     let ma_van_don = null;
@@ -337,7 +336,7 @@ export const createCheckoutOrder = async (ma_tk, data) => {
         `UPDATE don_hang
          SET ma_van_don = ?, ngay_giao_du_kien = COALESCE(?, ngay_giao_du_kien), trang_thai_ghn = ?
          WHERE ma_dh = ?`,
-        [ma_van_don, ngay_giao_du_kien, trang_thai_ghn, ma_dh]
+        [ma_van_don, toMySqlDatetime(ngay_giao_du_kien), trang_thai_ghn, ma_dh]
       );
     }
 
