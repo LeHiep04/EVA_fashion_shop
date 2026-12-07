@@ -205,10 +205,20 @@ function AdminSales() {
       setSaving(true);
       setError("");
 
+      const payload: CreateVoucherData = {
+        ...form,
+        ngay_bat_dau: form.ngay_bat_dau
+          ? new Date(form.ngay_bat_dau).toISOString()
+          : form.ngay_bat_dau,
+        ngay_ket_thuc: form.ngay_ket_thuc
+          ? new Date(form.ngay_ket_thuc).toISOString()
+          : form.ngay_ket_thuc,
+      };
+
       if (editingId) {
-        await updateAdminVoucher(editingId, form);
+        await updateAdminVoucher(editingId, payload);
       } else {
-        await createAdminVoucher(form);
+        await createAdminVoucher(payload);
       }
 
       setShowModal(false);
