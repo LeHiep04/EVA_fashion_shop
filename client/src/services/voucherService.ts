@@ -1,3 +1,4 @@
+import axios from "axios";
 import api from "./api";
 
 export interface Voucher {
@@ -71,17 +72,27 @@ export async function applyVoucher(
   tam_tinh: number,
   items?: { ma_bien_the: number; so_luong: number }[]
 ): Promise<ApplyVoucherResult> {
-  const response = await api.post<{
-    success: boolean;
-    message: string;
-    data: ApplyVoucherResult;
-  }>("/vouchers/apply", { code, tam_tinh, items });
+  try {
+    const response = await api.post<{
+      success: boolean;
+      message: string;
+      data: ApplyVoucherResult;
+    }>("/vouchers/apply", { code, tam_tinh, items });
 
-  if (!response.data.success) {
-    throw new Error(response.data.message || "Áp dụng mã thất bại.");
+    if (!response.data.success) {
+      throw new Error(response.data.message || "Áp dụng mã thất bại.");
+    }
+
+    return response.data.data;
+  } catch (error) {
+    if (axios.isAxiosError(error)) {
+      const serverMessage = (error.response?.data as { message?: string } | undefined)?.message;
+      if (serverMessage) {
+        throw new Error(serverMessage, { cause: error });
+      }
+    }
+    throw error;
   }
-
-  return response.data.data;
 }
 
 // 4. Admin: Lấy tất cả voucher / chương trình sale
