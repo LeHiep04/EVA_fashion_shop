@@ -5,11 +5,19 @@ import { normalizeVietnamese } from "../utils/text";
 export type TryOnCategory = "auto" | "tops" | "bottoms" | "one-pieces";
 export type TryOnGarmentPhotoType = "auto" | "flat-lay" | "model";
 
+export interface TryOnQuota {
+  isGuest: boolean;
+  used: number;
+  limit: number;
+  remaining: number;
+}
+
 export interface TryOnResponse {
   success: boolean;
   imageUrl?: string;
   savedToHistory?: boolean;
   jobId?: string | null;
+  quota?: TryOnQuota | null;
   message?: string;
 }
 
@@ -17,6 +25,7 @@ export interface TryOnResult {
   imageUrl: string;
   savedToHistory: boolean;
   jobId: string | null;
+  quota?: TryOnQuota | null;
 }
 
 export interface TryOnHistoryItem {
@@ -180,6 +189,7 @@ export async function requestVirtualTryOn(params: {
       imageUrl: response.data.imageUrl,
       savedToHistory: Boolean(response.data.savedToHistory),
       jobId: response.data.jobId || null,
+      quota: response.data.quota || null,
     };
   } catch (error) {
     if (axios.isAxiosError(error)) {
@@ -207,6 +217,11 @@ export async function requestVirtualTryOn(params: {
       cause: error,
     });
   }
+}
+
+export async function getTryOnQuota(): Promise<TryOnQuota> {
+  const response = await api.get<{ success: boolean; data: TryOnQuota }>("/try-on/quota");
+  return response.data.data;
 }
 
 export async function getTryOnHistory(): Promise<TryOnHistoryItem[]> {

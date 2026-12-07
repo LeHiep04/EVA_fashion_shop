@@ -1,10 +1,21 @@
 import {
+  assertTryOnQuotaAvailable,
+  consumeTryOnQuota,
   deleteTryOnHistoryItem,
   generateVirtualTryOn,
   getPrimaryProductImageUrl,
   getTryOnHistoryByAccount,
+  getTryOnQuotaStatus,
   saveTryOnHistory,
 } from "../services/tryon.service.js";
+
+function extractClientIp(req) {
+  const forwarded = req.headers["x-forwarded-for"];
+  if (typeof forwarded === "string" && forwarded.trim()) {
+    return forwarded.split(",")[0].trim();
+  }
+  return req.ip || req.socket?.remoteAddress || "unknown";
+}
 
 /**
  * POST /api/try-on
@@ -41,6 +52,12 @@ export async function handleVirtualTryOn(req, res) {
       });
     }
 
+    const clientIp = extractClientIp(req);
+    await assertTryOnQuotaAvailable({
+      ma_tk: req.user?.ma_tk,
+      clientIp,
+    });
+
     const result = await generateVirtualTryOn({
       userFile,
       userImageUrl,
@@ -49,6 +66,16 @@ export async function handleVirtualTryOn(req, res) {
       garmentPhotoType,
       mode,
     });
+
+    let quota = null;
+    try {
+      quota = await consumeTryOnQuota({
+        ma_tk: req.user?.ma_tk,
+        clientIp,
+      });
+    } catch (quotaErr) {
+      console.warn("[Try-On Quota] Không thể cập nhật lượt thử đồ:", quotaErr?.message);
+    }
 
     let savedRecord = null;
     if (req.user?.ma_tk && productId) {
@@ -70,6 +97,7 @@ export async function handleVirtualTryOn(req, res) {
       imageUrl: savedRecord?.url_anh_ket_qua || result.imageUrl,
       savedToHistory: Boolean(savedRecord),
       jobId: savedRecord?.ma_job || null,
+      quota,
     });
   } catch (error) {
     const statusCode = error?.statusCode || 500;
@@ -78,6 +106,24 @@ export async function handleVirtualTryOn(req, res) {
       message:
         error?.message ||
         "Đã xảy ra lỗi khi xử lý thử đồ ảo. Bạn vui lòng thử lại sau.",
+    });
+  }
+}
+
+/**
+ * GET /api/try-on/quota
+ */
+export async function getTryOnQuota(req, res) {
+  try {
+    const quota = await getTryOnQuotaStatus({
+      ma_tk: req.user?.ma_tk,
+      clientIp: extractClientIp(req),
+    });
+    return res.json({ success: true, data: quota });
+  } catch (error) {
+    return res.status(500).json({
+      success: false,
+      message: error?.message || "Không thể kiểm tra lượt thử đồ.",
     });
   }
 }

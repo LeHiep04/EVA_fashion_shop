@@ -552,3 +552,84 @@ export async function deleteTryOnHistoryItem(ma_tk, jobId) {
 
   return result.affectedRows > 0;
 }
+
+const DAILY_USER_TRYON_LIMIT = 3;
+const GUEST_TRYON_LIMIT = 1;
+const guestTryOnUsage = new Map();
+
+/**
+ * Kiểm tra hạn mức thử đồ AI:
+ * - Đã đăng nhập: tối đa 3 lượt/ngày (lưu trong bảng ai_tryon_quota)
+ * - Chưa đăng nhập: tối đa 1 lượt miễn phí theo IP
+ */
+export async function getTryOnQuotaStatus({ ma_tk, clientIp }) {
+  if (ma_tk) {
+    const ma_kh = await ensureCustomerIdForAccount(ma_tk);
+    if (!ma_kh) {
+      return { isGuest: false, used: 0, limit: DAILY_USER_TRYON_LIMIT, remaining: DAILY_USER_TRYON_LIMIT };
+    }
+
+    const [rows] = await db.query(
+      `SELECT so_luot_da_dung
+       FROM ai_tryon_quota
+       WHERE ma_kh = ? AND ngay = CURDATE()
+       LIMIT 1`,
+      [ma_kh]
+    );
+    const used = Number(rows[0]?.so_luot_da_dung || 0);
+    return {
+      isGuest: false,
+      used,
+      limit: DAILY_USER_TRYON_LIMIT,
+      remaining: Math.max(0, DAILY_USER_TRYON_LIMIT - used),
+    };
+  }
+
+  const key = String(clientIp || "unknown");
+  const used = Number(guestTryOnUsage.get(key) || 0);
+  return {
+    isGuest: true,
+    used,
+    limit: GUEST_TRYON_LIMIT,
+    remaining: Math.max(0, GUEST_TRYON_LIMIT - used),
+  };
+}
+
+export async function assertTryOnQuotaAvailable({ ma_tk, clientIp }) {
+  const status = await getTryOnQuotaStatus({ ma_tk, clientIp });
+  if (status.remaining <= 0) {
+    const err = new Error(
+      status.isGuest
+        ? "Khách chưa đăng nhập chỉ được thử đồ miễn phí 1 lần. Vui lòng đăng nhập để được thử tối đa 3 lần mỗi ngày."
+        : "Bạn đã dùng hết 3 lượt thử đồ AI miễn phí trong hôm nay. Vui lòng quay lại vào ngày mai."
+    );
+    err.statusCode = 429;
+    throw err;
+  }
+  return status;
+}
+
+export async function consumeTryOnQuota({ ma_tk, clientIp }) {
+  if (ma_tk) {
+    const ma_kh = await ensureCustomerIdForAccount(ma_tk);
+    if (ma_kh) {
+      await db.query(
+        `INSERT INTO ai_tryon_quota (ma_kh, ngay, so_luot_da_dung)
+         VALUES (?, CURDATE(), 1)
+         ON DUPLICATE KEY UPDATE so_luot_da_dung = so_luot_da_dung + 1`,
+        [ma_kh]
+      );
+    }
+    return getTryOnQuotaStatus({ ma_tk, clientIp });
+  }
+
+  const key = String(clientIp || "unknown");
+  const nextUsed = Number(guestTryOnUsage.get(key) || 0) + 1;
+  guestTryOnUsage.set(key, nextUsed);
+  return {
+    isGuest: true,
+    used: nextUsed,
+    limit: GUEST_TRYON_LIMIT,
+    remaining: Math.max(0, GUEST_TRYON_LIMIT - nextUsed),
+  };
+}

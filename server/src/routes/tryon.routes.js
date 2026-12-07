@@ -8,10 +8,14 @@ import {
 import {
   deleteMyTryOnHistory,
   getMyTryOnHistory,
+  getTryOnQuota,
   handleVirtualTryOn,
 } from "../controllers/tryon.controller.js";
 
 const router = express.Router();
+
+// GET /api/try-on/quota — Kiểm tra số lượt thử đồ còn lại
+router.get("/quota", optionalAuthenticateToken, getTryOnQuota);
 
 // GET /api/try-on/history — Lấy lịch sử thử đồ của tài khoản đang đăng nhập
 router.get(

@@ -12,11 +12,13 @@ import {
   X,
 } from "lucide-react";
 import {
+  getTryOnQuota,
   inferTryOnCategory,
   requestVirtualTryOn,
   validateTryOnFile,
   type TryOnCategory,
   type TryOnGarmentPhotoType,
+  type TryOnQuota,
 } from "../../services/tryOnService";
 import { useAuth } from "../../contexts/useAuth";
 import "./virtual-tryon.css";
@@ -66,6 +68,9 @@ export default function VirtualTryOnModal({
   const [dragging, setDragging] = useState(false);
   const [compareMode, setCompareMode] = useState<"slider" | "side">("slider");
   const [sliderPos, setSliderPos] = useState(50);
+  const [quota, setQuota] = useState<TryOnQuota | null>(null);
+
+  const GUEST_TRYON_STORAGE_KEY = "eva_guest_tryon_used";
 
   const fileInputRef = useRef<HTMLInputElement>(null);
 
@@ -73,6 +78,26 @@ export default function VirtualTryOnModal({
     customCategory?.productName === productName
       ? customCategory.value
       : inferTryOnCategory(productName);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    let active = true;
+    getTryOnQuota()
+      .then((data) => {
+        if (!active) return;
+        if (!isAuthenticated && localStorage.getItem(GUEST_TRYON_STORAGE_KEY) === "1") {
+          setQuota({ isGuest: true, used: 1, limit: 1, remaining: 0 });
+        } else {
+          setQuota(data);
+        }
+      })
+      .catch(() => {
+        // Bỏ qua nếu không tải được quota ban đầu
+      });
+    return () => {
+      active = false;
+    };
+  }, [isOpen, isAuthenticated]);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -140,6 +165,23 @@ export default function VirtualTryOnModal({
       return;
     }
 
+    if (!isAuthenticated && localStorage.getItem(GUEST_TRYON_STORAGE_KEY) === "1") {
+      setError(
+        "Khách chưa đăng nhập chỉ được thử đồ miễn phí 1 lần. Vui lòng đăng nhập để thử tối đa 3 lần mỗi ngày."
+      );
+      setQuota({ isGuest: true, used: 1, limit: 1, remaining: 0 });
+      return;
+    }
+
+    if (quota && quota.remaining <= 0) {
+      setError(
+        quota.isGuest
+          ? "Khách chưa đăng nhập chỉ được thử đồ miễn phí 1 lần. Vui lòng đăng nhập để thử tối đa 3 lần mỗi ngày."
+          : "Bạn đã dùng hết 3 lượt thử đồ AI miễn phí trong hôm nay. Vui lòng quay lại vào ngày mai."
+      );
+      return;
+    }
+
     try {
       setElapsedSec(0);
       setLoading(true);
@@ -154,6 +196,12 @@ export default function VirtualTryOnModal({
       });
       setResultImageUrl(output.imageUrl);
       setSavedToHistory(output.savedToHistory);
+      if (output.quota) {
+        setQuota(output.quota);
+      }
+      if (!isAuthenticated) {
+        localStorage.setItem(GUEST_TRYON_STORAGE_KEY, "1");
+      }
       setSliderPos(50);
     } catch (err) {
       setError(
@@ -212,6 +260,17 @@ export default function VirtualTryOnModal({
               EVA VIRTUAL TRY-ON AI
             </span>
             <h2>Thử đồ ảo trực tiếp</h2>
+            {quota && (
+              <p style={{ margin: "4px 0 0", fontSize: "13px", color: quota.remaining > 0 ? "#4b5563" : "#b91c1c" }}>
+                {quota.isGuest
+                  ? quota.remaining > 0
+                    ? `Khách chưa đăng nhập: còn ${quota.remaining}/1 lượt thử miễn phí (Đăng nhập để nhận 3 lượt/ngày).`
+                    : "Bạn đã dùng hết 1 lượt thử miễn phí. Vui lòng đăng nhập để thử tối đa 3 lần/ngày."
+                  : quota.remaining > 0
+                    ? `Số lượt thử đồ hôm nay còn lại: ${quota.remaining}/${quota.limit} lượt.`
+                    : "Bạn đã dùng hết 3/3 lượt thử đồ miễn phí hôm nay. Vui lòng quay lại vào ngày mai."}
+              </p>
+            )}
           </div>
           <button
             type="button"
