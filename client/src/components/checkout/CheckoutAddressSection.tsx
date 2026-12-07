@@ -56,7 +56,17 @@ export default function CheckoutAddressSection({
         <form className="checkout-new-address-form" onSubmit={onSubmitNewAddress}>
           <h3>Thông tin địa chỉ mới</h3>
 
-          <AddressMapPicker onAddressSelect={onMapSelect} />
+          <AddressMapPicker
+            syncAddress={[
+              newAddress.dia_chi_chi_tiet,
+              newAddress.phuong_xa,
+              newAddress.quan_huyen,
+              newAddress.tinh_thanh,
+            ]
+              .filter(Boolean)
+              .join(", ")}
+            onAddressSelect={onMapSelect}
+          />
 
           <div className="checkout-address-form-grid">
             <input

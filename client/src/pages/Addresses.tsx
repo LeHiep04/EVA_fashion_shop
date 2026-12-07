@@ -235,7 +235,17 @@ const Addresses = () => {
             </div>
 
             <form onSubmit={handleSubmit}>
-              <AddressMapPicker onAddressSelect={handleMapSelect} />
+              <AddressMapPicker
+                syncAddress={[
+                  form.dia_chi_chi_tiet,
+                  form.phuong_xa,
+                  form.quan_huyen,
+                  form.tinh_thanh,
+                ]
+                  .filter(Boolean)
+                  .join(", ")}
+                onAddressSelect={handleMapSelect}
+              />
 
               <div className="address-form-grid">
                 <label>

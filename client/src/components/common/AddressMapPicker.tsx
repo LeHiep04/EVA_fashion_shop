@@ -16,6 +16,7 @@ export interface AddressMapResult {
 
 interface AddressMapPickerProps {
   initialAddress?: string;
+  syncAddress?: string;
   onAddressSelect: (result: AddressMapResult) => void;
 }
 
@@ -130,11 +131,13 @@ const DEFAULT_POS: [number, number] = [10.7769, 106.7009];
 
 export default function AddressMapPicker({
   initialAddress,
+  syncAddress,
   onAddressSelect,
 }: AddressMapPickerProps) {
   const mapContainerRef = useRef<HTMLDivElement>(null);
   const mapInstanceRef = useRef<L.Map | null>(null);
   const markerRef = useRef<L.Marker | null>(null);
+  const lastMapSyncedTextRef = useRef<string>("");
 
   const [searchQuery, setSearchQuery] = useState(initialAddress || "");
   const [suggestions, setSuggestions] = useState<NominatimPlace[]>([]);
@@ -163,14 +166,21 @@ export default function AddressMapPicker({
         const data: NominatimPlace = await response.json();
         const parsed = parseAddressFromNominatim(data, lat, lng);
 
-        setCurrentAddressText(
-          parsed.dia_chi_chi_tiet
-            ? `${parsed.dia_chi_chi_tiet}, ${parsed.phuong_xa}, ${parsed.quan_huyen}, ${parsed.tinh_thanh}`.replace(
-                /(,\s*)+/g,
-                ", "
-              )
-            : parsed.full_address
-        );
+        const summaryText = parsed.dia_chi_chi_tiet
+          ? `${parsed.dia_chi_chi_tiet}, ${parsed.phuong_xa}, ${parsed.quan_huyen}, ${parsed.tinh_thanh}`.replace(
+              /(,\s*)+/g,
+              ", "
+            )
+          : parsed.full_address;
+        lastMapSyncedTextRef.current = [
+          parsed.dia_chi_chi_tiet,
+          parsed.phuong_xa,
+          parsed.quan_huyen,
+          parsed.tinh_thanh,
+        ]
+          .filter(Boolean)
+          .join(", ");
+        setCurrentAddressText(summaryText);
 
         onAddressSelect(parsed);
       } catch (err) {
@@ -233,6 +243,43 @@ export default function AddressMapPicker({
     };
   }, [reverseGeocode]);
 
+  // Đồng bộ ngược: khi người dùng gõ địa chỉ ở form bên dưới -> tự động di chuyển ghim trên bản đồ
+  useEffect(() => {
+    const trimmed = String(syncAddress || "").trim();
+    if (!trimmed || trimmed.length < 5) return;
+    if (trimmed === lastMapSyncedTextRef.current) return;
+
+    const timer = setTimeout(async () => {
+      try {
+        const res = await fetch(
+          `https://nominatim.openstreetmap.org/search?format=json&q=${encodeURIComponent(trimmed)}&countrycodes=vn&limit=1`,
+          {
+            headers: {
+              "Accept-Language": "vi,en;q=0.9",
+            },
+          }
+        );
+        if (!res.ok) return;
+        const data: NominatimPlace[] = await res.json();
+        const first = data[0];
+        if (!first) return;
+
+        const lat = parseFloat(first.lat);
+        const lng = parseFloat(first.lon);
+        if (!Number.isFinite(lat) || !Number.isFinite(lng)) return;
+
+        lastMapSyncedTextRef.current = trimmed;
+        markerRef.current?.setLatLng([lat, lng]);
+        mapInstanceRef.current?.flyTo([lat, lng], 16, { duration: 0.6 });
+        setCurrentAddressText(first.display_name || trimmed);
+      } catch {
+        // Bỏ qua lỗi mạng khi đang gõ
+      }
+    }, 850);
+
+    return () => clearTimeout(timer);
+  }, [syncAddress]);
+
   // Tìm kiếm địa chỉ qua Nominatim khi người dùng gõ
   useEffect(() => {
     const trimmed = searchQuery.trim();
@@ -283,6 +330,14 @@ export default function AddressMapPicker({
     }
 
     const parsed = parseAddressFromNominatim(place, lat, lng);
+    lastMapSyncedTextRef.current = [
+      parsed.dia_chi_chi_tiet,
+      parsed.phuong_xa,
+      parsed.quan_huyen,
+      parsed.tinh_thanh,
+    ]
+      .filter(Boolean)
+      .join(", ");
     setCurrentAddressText(place.display_name);
     setSearchQuery(place.name || place.display_name.split(",")[0]);
     setShowDropdown(false);
