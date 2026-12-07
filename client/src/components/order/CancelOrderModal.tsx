@@ -29,13 +29,18 @@ export default function CancelOrderModal({
 }: CancelOrderModalProps) {
   const [selectedReason, setSelectedReason] = useState(PRESET_REASONS[0]);
   const [customReason, setCustomReason] = useState("");
+  const [refundBankInfo, setRefundBankInfo] = useState("");
 
   const handleSubmit = (event: React.FormEvent) => {
     event.preventDefault();
-    const finalReason =
+    const baseReason =
       selectedReason === "Lý do khác"
         ? customReason.trim() || "Khách hàng yêu cầu hủy"
         : selectedReason;
+    const finalReason =
+      isPaidOnline && refundBankInfo.trim()
+        ? `${baseReason} | STK hoàn tiền: ${refundBankInfo.trim()}`
+        : baseReason;
     onConfirm(finalReason);
   };
 
@@ -74,9 +79,33 @@ export default function CancelOrderModal({
             <div className="cancel-order-notice">
               <AlertTriangle size={16} />
               <span>
-                Đơn hàng này đã thanh toán online. Sau khi bạn xác nhận hủy, cửa
-                hàng sẽ liên hệ hoàn tiền lại cho bạn.
+                Đơn hàng này đã thanh toán online. Vui lòng nhập thông tin tài
+                khoản bên dưới để cửa hàng hoàn tiền lại cho bạn.
               </span>
+            </div>
+          )}
+
+          {isPaidOnline && (
+            <div style={{ marginBottom: "14px" }}>
+              <label
+                htmlFor="refund-bank-info"
+                className="cancel-order-label"
+                style={{ display: "block", marginBottom: "6px" }}
+              >
+                Thông tin nhận hoàn tiền (Ngân hàng - STK - Chủ TK) *
+              </label>
+              <input
+                id="refund-bank-info"
+                type="text"
+                className="cancel-reason-textarea"
+                style={{ minHeight: "40px", padding: "8px 12px" }}
+                placeholder="Ví dụ: MB Bank - 0123456789 - NGUYEN VAN A"
+                value={refundBankInfo}
+                onChange={(event) => setRefundBankInfo(event.target.value)}
+                disabled={submitting}
+                required
+                maxLength={180}
+              />
             </div>
           )}
 

@@ -4,8 +4,6 @@ import {
   Edit,
   Trash2,
   Power,
-  HardDrive,
-  Cloud,
 } from "lucide-react";
 import {
   getAdminBanners,
@@ -114,7 +112,7 @@ function AdminBanners() {
     }
 
     if (!editingId && !selectedFile && !urlAnh.trim()) {
-      alert("Vui lòng chọn ảnh banner tải lên từ máy tính.");
+      alert("Vui lòng chọn ảnh banner tải lên.");
       return;
     }
 
@@ -181,7 +179,7 @@ function AdminBanners() {
             Quản lý Banner Slider Trang chủ
           </h1>
           <p style={{ margin: "4px 0 0", color: "#6b7280", fontSize: "14px" }}>
-            Khi thay đổi hoặc tải banner mới lên, hệ thống sẽ tự động lưu vào máy tính (<code>client/public/assets</code>) và đồng bộ trên Cloudinary.
+            Khi thay đổi hoặc tải banner mới lên, hệ thống sẽ tự động lưu cục bộ (<code>client/public/assets</code>) và đồng bộ trên Cloudinary.
           </p>
         </div>
 
@@ -301,20 +299,6 @@ function AdminBanners() {
                 </p>
               )}
 
-              {/* Thông tin lưu trữ kép */}
-              <div style={{ marginTop: "14px", padding: "10px", background: "#f9fafb", borderRadius: "6px", fontSize: "11px", color: "#4b5563" }}>
-                <div style={{ display: "flex", alignItems: "center", gap: "6px", marginBottom: "4px" }}>
-                  <HardDrive size={13} color="#2563eb" />
-                  <span>Laptop: <code>{b.duong_dan_local || "Chưa có"}</code></span>
-                </div>
-                <div style={{ display: "flex", alignItems: "center", gap: "6px" }}>
-                  <Cloud size={13} color="#059669" />
-                  <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-                    Cloud: <a href={b.url_anh} target="_blank" rel="noreferrer" style={{ color: "#059669" }}>Xem ảnh trên Cloud</a>
-                  </span>
-                </div>
-              </div>
-
               {/* Actions */}
               <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginTop: "16px", paddingTop: "12px", borderTop: "1px solid #f3f4f6" }}>
                 <div style={{ display: "flex", gap: "8px" }}>
@@ -383,7 +367,7 @@ function AdminBanners() {
         <div style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.5)", display: "flex", alignItems: "center", justifyContent: "center", zIndex: 1000, padding: "20px" }}>
           <div style={{ background: "#fff", borderRadius: "12px", width: "100%", maxWidth: "600px", maxHeight: "90vh", overflowY: "auto", padding: "25px", boxShadow: "0 20px 40px rgba(0,0,0,0.2)" }}>
             <h2 style={{ margin: "0 0 16px", fontSize: "20px", color: "#202a3d" }}>
-              {editingId ? "Chỉnh sửa Banner" : "Thêm Banner mới (Lưu Laptop & Cloudinary)"}
+              {editingId ? "Chỉnh sửa Banner" : "Thêm Banner mới"}
             </h2>
 
             <form onSubmit={handleSubmit} style={{ display: "flex", flexDirection: "column", gap: "14px" }}>
@@ -464,7 +448,7 @@ function AdminBanners() {
               {/* Upload ảnh */}
               <div>
                 <label style={{ display: "block", fontSize: "13px", fontWeight: 600, marginBottom: "4px" }}>
-                  Hình ảnh Banner (Tải lên từ laptop để lưu đồng bộ) *
+                  Hình ảnh Banner (Tải ảnh lên để lưu đồng bộ) *
                 </label>
                 <input
                   type="file"

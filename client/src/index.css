@@ -55,7 +55,7 @@ img {
 }
 
 .container {
-  width: min(1240px, calc(100% - 64px));
+  width: min(1920px, calc(100% - clamp(32px, 6vw, 120px)));
   margin: 0 auto;
 }
 
@@ -84,8 +84,8 @@ img {
 
 .header-main {
   min-height: 88px;
-  max-width: 1400px;
-  padding: 0 48px;
+  width: min(1920px, calc(100% - clamp(32px, 6vw, 120px)));
+  padding: 0;
   margin: auto;
   display: flex;
   align-items: center;
@@ -900,13 +900,14 @@ img {
 /* FOOTER */
 
 .footer {
-  padding: 65px 48px 0;
+  padding: 65px clamp(16px, 3vw, 60px) 0;
   background: #202a3d;
   color: #fff;
 }
 
 .footer-content {
-  max-width: 1240px;
+  max-width: 1920px;
+  width: 100%;
   margin: auto;
   padding-bottom: 50px;
   display: grid;
@@ -1364,10 +1365,13 @@ img {
 
 .detail-zoom-lens {
   position: absolute;
+  top: 0;
+  left: 0;
   pointer-events: none;
   border: 1px solid rgba(32, 42, 61, 0.35);
   background: rgba(255, 255, 255, 0.28);
   box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.65) inset;
+  will-change: transform;
   z-index: 3;
 }
 

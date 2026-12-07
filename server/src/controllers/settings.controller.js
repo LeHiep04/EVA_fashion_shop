@@ -21,7 +21,7 @@ async function ensureSettingsTable() {
   if (initialized) return;
 
   await db.query(`
-    CREATE TABLE IF NOT EXISTS cau_hinh_cua_hang (
+    CREATE TABLE IF NOT EXISTS store_settings (
       id INT PRIMARY KEY DEFAULT 1,
       ten_thuong_hieu VARCHAR(150) NOT NULL DEFAULT 'EVA',
       tagline VARCHAR(255) NOT NULL DEFAULT 'Thanh lịch & phong cách',
@@ -37,11 +37,11 @@ async function ensureSettingsTable() {
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
   `);
 
-  const [rows] = await db.query("SELECT id FROM cau_hinh_cua_hang WHERE id = 1");
+  const [rows] = await db.query("SELECT id FROM store_settings WHERE id = 1");
   if (rows.length === 0) {
     await db.query(
       `
-        INSERT INTO cau_hinh_cua_hang (
+        INSERT INTO store_settings (
           id, ten_thuong_hieu, tagline, mo_ta, url_logo, duong_dan_logo_local,
           email_lien_he, so_dien_thoai, dia_chi, thong_bao_header, copyright_footer
         )
@@ -65,14 +65,32 @@ async function ensureSettingsTable() {
   initialized = true;
 }
 
+function normalizeSettingsRow(row) {
+  if (!row) return { ...DEFAULT_SETTINGS };
+  return {
+    ...DEFAULT_SETTINGS,
+    ...row,
+    ten_thuong_hieu: row.ten_thuong_hieu ?? DEFAULT_SETTINGS.ten_thuong_hieu,
+    tagline: row.tagline ?? DEFAULT_SETTINGS.tagline,
+    mo_ta: row.mo_ta ?? "",
+    url_logo: row.url_logo ?? "",
+    duong_dan_logo_local: row.duong_dan_logo_local ?? "",
+    email_lien_he: row.email_lien_he ?? "",
+    so_dien_thoai: row.so_dien_thoai ?? "",
+    dia_chi: row.dia_chi ?? "",
+    thong_bao_header: row.thong_bao_header ?? "",
+    copyright_footer: row.copyright_footer ?? "",
+  };
+}
+
 /**
  * Lấy thông tin cài đặt cửa hàng (dùng cho cả trang khách và admin)
  */
 export async function getStoreSettings(req, res, next) {
   try {
     await ensureSettingsTable();
-    const [rows] = await db.query("SELECT * FROM cau_hinh_cua_hang WHERE id = 1 LIMIT 1");
-    const data = rows[0] || DEFAULT_SETTINGS;
+    const [rows] = await db.query("SELECT * FROM store_settings WHERE id = 1 LIMIT 1");
+    const data = normalizeSettingsRow(rows[0]);
 
     res.json({
       success: true,
@@ -111,7 +129,7 @@ export async function updateStoreSettings(req, res, next) {
       });
     }
 
-    const [existingRows] = await db.query("SELECT * FROM cau_hinh_cua_hang WHERE id = 1 LIMIT 1");
+    const [existingRows] = await db.query("SELECT * FROM store_settings WHERE id = 1 LIMIT 1");
     const current = existingRows[0] || DEFAULT_SETTINGS;
 
     let finalLogoUrl = typeof url_logo === "string" ? url_logo.trim() : current.url_logo || "";
@@ -130,7 +148,7 @@ export async function updateStoreSettings(req, res, next) {
 
     await db.query(
       `
-        UPDATE cau_hinh_cua_hang
+        UPDATE store_settings
         SET ten_thuong_hieu = ?,
             tagline = ?,
             mo_ta = ?,
@@ -157,14 +175,14 @@ export async function updateStoreSettings(req, res, next) {
       ]
     );
 
-    const [updatedRows] = await db.query("SELECT * FROM cau_hinh_cua_hang WHERE id = 1 LIMIT 1");
+    const [updatedRows] = await db.query("SELECT * FROM store_settings WHERE id = 1 LIMIT 1");
 
     res.json({
       success: true,
       message: file
         ? "Đã lưu cài đặt cửa hàng và cập nhật logo mới thành công."
         : "Đã lưu cài đặt cửa hàng thành công.",
-      data: updatedRows[0],
+      data: normalizeSettingsRow(updatedRows[0]),
     });
   } catch (error) {
     next(error);

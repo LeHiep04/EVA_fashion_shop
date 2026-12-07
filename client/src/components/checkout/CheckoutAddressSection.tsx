@@ -107,12 +107,11 @@ export default function CheckoutAddressSection({
 
             <input
               type="text"
-              placeholder="Quận / Huyện"
+              placeholder="Quận / Huyện (không bắt buộc)"
               value={newAddress.quan_huyen}
               onChange={(event) =>
                 onChangeNewAddress({ ...newAddress, quan_huyen: event.target.value })
               }
-              required
             />
 
             <input

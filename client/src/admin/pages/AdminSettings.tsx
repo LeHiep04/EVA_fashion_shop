@@ -8,6 +8,24 @@ import {
 import { useStoreSettings } from "../../contexts/store-settings-context";
 import "../styles/settings.css";
 
+function normalizeSettings(data?: Partial<StoreSettings> | null): StoreSettings {
+  return {
+    ...DEFAULT_STORE_SETTINGS,
+    id: data?.id ?? DEFAULT_STORE_SETTINGS.id,
+    ten_thuong_hieu: data?.ten_thuong_hieu ?? DEFAULT_STORE_SETTINGS.ten_thuong_hieu,
+    tagline: data?.tagline ?? DEFAULT_STORE_SETTINGS.tagline,
+    mo_ta: data?.mo_ta ?? "",
+    url_logo: data?.url_logo ?? "",
+    duong_dan_logo_local: data?.duong_dan_logo_local ?? "",
+    email_lien_he: data?.email_lien_he ?? "",
+    so_dien_thoai: data?.so_dien_thoai ?? "",
+    dia_chi: data?.dia_chi ?? "",
+    thong_bao_header: data?.thong_bao_header ?? "",
+    copyright_footer: data?.copyright_footer ?? "",
+    ngay_cap_nhat: data?.ngay_cap_nhat,
+  };
+}
+
 function AdminSettings() {
   const { setSettings: syncGlobalSettings } = useStoreSettings();
   const [form, setForm] = useState<StoreSettings>(DEFAULT_STORE_SETTINGS);
@@ -26,7 +44,7 @@ function AdminSettings() {
         setLoading(true);
         const data = await getAdminStoreSettings();
         if (mounted && data) {
-          setForm({ ...DEFAULT_STORE_SETTINGS, ...data });
+          setForm(normalizeSettings(data));
         }
       } catch (err) {
         if (mounted) {
@@ -115,7 +133,7 @@ function AdminSettings() {
     event.preventDefault();
     setMessage(null);
 
-    if (!form.ten_thuong_hieu.trim()) {
+    if (!(form.ten_thuong_hieu ?? "").trim()) {
       setMessage({
         type: "error",
         text: "Tên thương hiệu không được để trống.",
@@ -126,22 +144,22 @@ function AdminSettings() {
     try {
       setSaving(true);
       const formData = new FormData();
-      formData.append("ten_thuong_hieu", form.ten_thuong_hieu.trim());
-      formData.append("tagline", form.tagline.trim());
-      formData.append("mo_ta", form.mo_ta.trim());
-      formData.append("url_logo", form.url_logo.trim());
-      formData.append("email_lien_he", form.email_lien_he.trim());
-      formData.append("so_dien_thoai", form.so_dien_thoai.trim());
-      formData.append("dia_chi", form.dia_chi.trim());
-      formData.append("thong_bao_header", form.thong_bao_header.trim());
-      formData.append("copyright_footer", form.copyright_footer.trim());
+      formData.append("ten_thuong_hieu", (form.ten_thuong_hieu ?? "").trim());
+      formData.append("tagline", (form.tagline ?? "").trim());
+      formData.append("mo_ta", (form.mo_ta ?? "").trim());
+      formData.append("url_logo", (form.url_logo ?? "").trim());
+      formData.append("email_lien_he", (form.email_lien_he ?? "").trim());
+      formData.append("so_dien_thoai", (form.so_dien_thoai ?? "").trim());
+      formData.append("dia_chi", (form.dia_chi ?? "").trim());
+      formData.append("thong_bao_header", (form.thong_bao_header ?? "").trim());
+      formData.append("copyright_footer", (form.copyright_footer ?? "").trim());
 
       if (selectedLogoFile) {
         formData.append("logo", selectedLogoFile);
       }
 
       const result = await updateAdminStoreSettings(formData);
-      const updated = { ...DEFAULT_STORE_SETTINGS, ...result.data };
+      const updated = normalizeSettings(result.data);
 
       setForm(updated);
       syncGlobalSettings(updated);
@@ -168,7 +186,7 @@ function AdminSettings() {
     }
   };
 
-  const effectiveLogoPreview = localPreviewUrl || form.url_logo.trim();
+  const effectiveLogoPreview = localPreviewUrl || (form.url_logo ?? "").trim();
 
   return (
     <div className="admin-settings-page">

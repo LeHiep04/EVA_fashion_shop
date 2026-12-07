@@ -288,8 +288,7 @@ const Addresses = () => {
                     name="quan_huyen"
                     value={form.quan_huyen}
                     onChange={handleChange}
-                    placeholder="Quận / Huyện"
-                    required
+                    placeholder="Quận / Huyện (không bắt buộc)"
                   />
                 </label>
 

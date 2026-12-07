@@ -6,18 +6,18 @@ async function ensureSepayLogTable() {
   if (sepayTableReady) return;
 
   await db.query(`
-    CREATE TABLE IF NOT EXISTS giao_dich_sepay (
+    CREATE TABLE IF NOT EXISTS sepay_transactions (
       id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
       sepay_tx_id VARCHAR(100) NOT NULL UNIQUE,
       ma_dh BIGINT UNSIGNED NULL,
-      ngan_hang VARCHAR(100) NULL,
-      ngay_giao_dich VARCHAR(60) NULL,
-      so_tai_khoan VARCHAR(60) NULL,
-      ma_tham_chieu VARCHAR(150) NULL,
-      loai_giao_dich VARCHAR(20) NULL,
-      so_tien_nhan DECIMAL(15,2) NOT NULL DEFAULT 0,
-      noi_dung TEXT NULL,
-      du_lieu_goc JSON NULL,
+      gateway VARCHAR(100) NULL,
+      transaction_date VARCHAR(60) NULL,
+      account_number VARCHAR(60) NULL,
+      reference_code VARCHAR(150) NULL,
+      transfer_type VARCHAR(20) NULL,
+      transfer_amount DECIMAL(15,2) NOT NULL DEFAULT 0,
+      content TEXT NULL,
+      raw_payload JSON NULL,
       ngay_tao DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
   `);
@@ -136,7 +136,7 @@ export async function processSepayWebhook(payload) {
 
   // Chống xử lý trùng lặp giao dịch khi SePay retry webhook
   const [existingTx] = await db.query(
-    "SELECT id FROM giao_dich_sepay WHERE sepay_tx_id = ? LIMIT 1",
+    "SELECT id FROM sepay_transactions WHERE sepay_tx_id = ? LIMIT 1",
     [txId]
   );
 
@@ -158,9 +158,9 @@ export async function processSepayWebhook(payload) {
 
     await connection.query(
       `
-        INSERT INTO giao_dich_sepay
-          (sepay_tx_id, ma_dh, ngan_hang, ngay_giao_dich, so_tai_khoan,
-           ma_tham_chieu, loai_giao_dich, so_tien_nhan, noi_dung, du_lieu_goc)
+        INSERT INTO sepay_transactions
+          (sepay_tx_id, ma_dh, gateway, transaction_date, account_number,
+           reference_code, transfer_type, transfer_amount, content, raw_payload)
         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       `,
       [
@@ -186,21 +186,18 @@ export async function processSepayWebhook(payload) {
       };
     }
 
-    const [orders] = await connection.query(
+    const [payments] = await connection.query(
       `
-        SELECT
-          ma_dh,
-          tong_tien,
-          trang_thai_tt,
-          trang_thai AS trang_thai_dh
-        FROM don_hang
-        WHERE ma_dh = ?
+        SELECT tt.ma_thanh_toan, tt.ma_dh, tt.so_tien, tt.trang_thai, dh.trang_thai AS trang_thai_dh
+        FROM thanh_toan tt
+        INNER JOIN don_hang dh ON tt.ma_dh = dh.ma_dh
+        WHERE tt.ma_dh = ?
         FOR UPDATE
       `,
       [ma_dh]
     );
 
-    if (!orders.length) {
+    if (!payments.length) {
       await connection.commit();
       return {
         success: true,
@@ -209,9 +206,9 @@ export async function processSepayWebhook(payload) {
       };
     }
 
-    const order = orders[0];
+    const payment = payments[0];
 
-    if (order.trang_thai_tt === "PAID") {
+    if (payment.trang_thai === "PAID") {
       await connection.commit();
       return {
         success: true,
@@ -221,7 +218,7 @@ export async function processSepayWebhook(payload) {
       };
     }
 
-    const expectedAmount = Math.round(Number(order.tong_tien || 0));
+    const expectedAmount = Math.round(Number(payment.so_tien || 0));
     if (amount < expectedAmount) {
       await connection.commit();
       return {
@@ -237,14 +234,16 @@ export async function processSepayWebhook(payload) {
 
     const [updateResult] = await connection.query(
       `
-        UPDATE don_hang
-        SET trang_thai_tt = 'PAID',
-            ma_giao_dich_tt = ?,
-            thoi_gian_tt = NOW(),
-            trang_thai = CASE WHEN trang_thai = 'PENDING' THEN 'CONFIRMED' ELSE trang_thai END
-        WHERE ma_dh = ?
-          AND trang_thai_tt = 'PENDING'
-          AND trang_thai <> 'CANCELLED'
+        UPDATE thanh_toan tt
+        JOIN don_hang dh ON dh.ma_dh = tt.ma_dh
+        SET tt.trang_thai = 'PAID',
+            tt.ma_giao_dich = ?,
+            tt.thoi_gian = NOW(),
+            dh.trang_thai = CASE WHEN dh.trang_thai = 'PENDING' THEN 'CONFIRMED' ELSE dh.trang_thai END
+        WHERE tt.ma_dh = ?
+          AND tt.phuong_thuc = 'BANKING'
+          AND tt.trang_thai = 'PENDING'
+          AND dh.trang_thai <> 'CANCELLED'
       `,
       [transactionRef, ma_dh]
     );
@@ -269,6 +268,18 @@ export async function processSepayWebhook(payload) {
         ma_giao_dich: transactionRef,
         message: `Đơn hàng #${ma_dh} đã hủy trước đó; đã ghi nhận giao dịch cần hoàn tiền.`,
       };
+    }
+
+    // Tự động xác nhận đơn hàng nếu đang ở trạng thái PENDING
+    if (payment.trang_thai_dh === "PENDING") {
+      await connection.query(
+        `
+          UPDATE don_hang
+          SET trang_thai = 'CONFIRMED'
+          WHERE ma_dh = ?
+        `,
+        [ma_dh]
+      );
     }
 
     await connection.commit();
@@ -304,7 +315,6 @@ export async function getOrderPaymentStatus(ma_dh, user) {
     `
       SELECT
         dh.ma_dh,
-        dh.ma_nd,
         dh.tong_tien,
         dh.tam_tinh,
         dh.phi_van_chuyen,
@@ -312,12 +322,15 @@ export async function getOrderPaymentStatus(ma_dh, user) {
         dh.trang_thai AS trang_thai_don_hang,
         dh.ma_van_don,
         dh.ngay_giao_du_kien,
-        dh.phuong_thuc_tt AS phuong_thuc,
-        dh.tong_tien AS so_tien,
-        dh.trang_thai_tt AS trang_thai_thanh_toan,
-        dh.ma_giao_dich_tt AS ma_giao_dich,
-        dh.thoi_gian_tt AS thoi_gian
+        kh.ma_tk,
+        tt.phuong_thuc,
+        tt.so_tien,
+        tt.trang_thai AS trang_thai_thanh_toan,
+        tt.ma_giao_dich,
+        tt.thoi_gian
       FROM don_hang dh
+      INNER JOIN khach_hang kh ON dh.ma_kh = kh.ma_kh
+      LEFT JOIN thanh_toan tt ON dh.ma_dh = tt.ma_dh
       WHERE dh.ma_dh = ?
       LIMIT 1
     `,
@@ -331,7 +344,7 @@ export async function getOrderPaymentStatus(ma_dh, user) {
   }
 
   const row = rows[0];
-  const isOwner = Number(row.ma_nd) === Number(user.ma_nd ?? user.ma_tk);
+  const isOwner = Number(row.ma_tk) === Number(user.ma_tk);
   const isAdmin = user.vai_tro === "ADMIN";
 
   if (!isOwner && !isAdmin) {

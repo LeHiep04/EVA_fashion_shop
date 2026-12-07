@@ -1,18 +1,35 @@
+
 import db from "../config/database.js";
 
-const ensureUserExists = async (connection, ma_nd) => {
+const getCustomerId = async (connection, ma_tk) => {
   const [rows] = await connection.query(
-    "SELECT ma_nd FROM nguoi_dung WHERE ma_nd = ? LIMIT 1",
-    [ma_nd]
+    "SELECT ma_kh FROM khach_hang WHERE ma_tk = ? LIMIT 1",
+    [ma_tk]
   );
 
-  if (!rows.length) {
+  if (rows.length > 0) {
+    return rows[0].ma_kh;
+  }
+
+  // Tự động liên kết/tạo hồ sơ khách hàng nếu tài khoản tồn tại
+  const [tkRows] = await connection.query(
+    "SELECT email FROM tai_khoan WHERE ma_tk = ? LIMIT 1",
+    [ma_tk]
+  );
+
+  if (!tkRows.length) {
     const error = new Error("Tài khoản không tồn tại.");
     error.status = 404;
     throw error;
   }
 
-  return rows[0].ma_nd;
+  const defaultName = tkRows[0].email.split("@")[0];
+  const [insertRes] = await connection.query(
+    "INSERT INTO khach_hang (ma_tk, ho_ten) VALUES (?, ?)",
+    [ma_tk, defaultName]
+  );
+
+  return insertRes.insertId;
 };
 
 const validateAddress = (data) => {
@@ -21,7 +38,6 @@ const validateAddress = (data) => {
     "so_dien_thoai",
     "dia_chi_chi_tiet",
     "phuong_xa",
-    "quan_huyen",
     "tinh_thanh",
   ];
 
@@ -40,23 +56,23 @@ const validateAddress = (data) => {
   }
 };
 
-export const getAddresses = async (ma_nd) => {
-  await ensureUserExists(db, ma_nd);
+export const getAddresses = async (ma_tk) => {
+  const ma_kh = await getCustomerId(db, ma_tk);
 
   const [rows] = await db.query(
     `SELECT ma_dia_chi, nguoi_nhan, so_dien_thoai,
             dia_chi_chi_tiet, phuong_xa, quan_huyen,
             tinh_thanh, mac_dinh
      FROM dia_chi
-     WHERE ma_nd = ?
+     WHERE ma_kh = ?
      ORDER BY mac_dinh DESC, ma_dia_chi DESC`,
-    [ma_nd]
+    [ma_kh]
   );
 
   return rows;
 };
 
-export const createAddress = async (ma_nd, data) => {
+export const createAddress = async (ma_tk, data) => {
   validateAddress(data);
 
   const connection = await db.getConnection();
@@ -64,11 +80,11 @@ export const createAddress = async (ma_nd, data) => {
   try {
     await connection.beginTransaction();
 
-    await ensureUserExists(connection, ma_nd);
+    const ma_kh = await getCustomerId(connection, ma_tk);
 
     const [existing] = await connection.query(
-      "SELECT COUNT(*) AS total FROM dia_chi WHERE ma_nd = ?",
-      [ma_nd]
+      "SELECT COUNT(*) AS total FROM dia_chi WHERE ma_kh = ?",
+      [ma_kh]
     );
 
     const isDefault =
@@ -76,24 +92,24 @@ export const createAddress = async (ma_nd, data) => {
 
     if (isDefault) {
       await connection.query(
-        "UPDATE dia_chi SET mac_dinh = 0 WHERE ma_nd = ?",
-        [ma_nd]
+        "UPDATE dia_chi SET mac_dinh = 0 WHERE ma_kh = ?",
+        [ma_kh]
       );
     }
 
     const [result] = await connection.query(
       `INSERT INTO dia_chi (
-        ma_nd, nguoi_nhan, so_dien_thoai,
+        ma_kh, nguoi_nhan, so_dien_thoai,
         dia_chi_chi_tiet, phuong_xa, quan_huyen,
         tinh_thanh, mac_dinh
       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
       [
-        ma_nd,
+        ma_kh,
         data.nguoi_nhan.trim(),
         data.so_dien_thoai.trim(),
         data.dia_chi_chi_tiet.trim(),
         data.phuong_xa.trim(),
-        data.quan_huyen.trim(),
+        String(data.quan_huyen ?? "").trim(),
         data.tinh_thanh.trim(),
         isDefault ? 1 : 0,
       ]
@@ -110,7 +126,7 @@ export const createAddress = async (ma_nd, data) => {
   }
 };
 
-export const updateAddress = async (ma_nd, ma_dia_chi, data) => {
+export const updateAddress = async (ma_tk, ma_dia_chi, data) => {
   validateAddress(data);
 
   const connection = await db.getConnection();
@@ -118,11 +134,11 @@ export const updateAddress = async (ma_nd, ma_dia_chi, data) => {
   try {
     await connection.beginTransaction();
 
-    await ensureUserExists(connection, ma_nd);
+    const ma_kh = await getCustomerId(connection, ma_tk);
 
     const [rows] = await connection.query(
-      "SELECT ma_dia_chi, mac_dinh FROM dia_chi WHERE ma_dia_chi = ? AND ma_nd = ? FOR UPDATE",
-      [ma_dia_chi, ma_nd]
+      "SELECT ma_dia_chi, mac_dinh FROM dia_chi WHERE ma_dia_chi = ? AND ma_kh = ? FOR UPDATE",
+      [ma_dia_chi, ma_kh]
     );
 
     if (!rows.length) {
@@ -136,8 +152,8 @@ export const updateAddress = async (ma_nd, ma_dia_chi, data) => {
 
     if (isDefault) {
       await connection.query(
-        "UPDATE dia_chi SET mac_dinh = 0 WHERE ma_nd = ?",
-        [ma_nd]
+        "UPDATE dia_chi SET mac_dinh = 0 WHERE ma_kh = ?",
+        [ma_kh]
       );
     }
 
@@ -146,17 +162,17 @@ export const updateAddress = async (ma_nd, ma_dia_chi, data) => {
        SET nguoi_nhan = ?, so_dien_thoai = ?,
            dia_chi_chi_tiet = ?, phuong_xa = ?,
            quan_huyen = ?, tinh_thanh = ?, mac_dinh = ?
-       WHERE ma_dia_chi = ? AND ma_nd = ?`,
+       WHERE ma_dia_chi = ? AND ma_kh = ?`,
       [
         data.nguoi_nhan.trim(),
         data.so_dien_thoai.trim(),
         data.dia_chi_chi_tiet.trim(),
         data.phuong_xa.trim(),
-        data.quan_huyen.trim(),
+        String(data.quan_huyen ?? "").trim(),
         data.tinh_thanh.trim(),
         isDefault ? 1 : 0,
         ma_dia_chi,
-        ma_nd,
+        ma_kh,
       ]
     );
 
@@ -171,17 +187,17 @@ export const updateAddress = async (ma_nd, ma_dia_chi, data) => {
   }
 };
 
-export const deleteAddress = async (ma_nd, ma_dia_chi) => {
+export const deleteAddress = async (ma_tk, ma_dia_chi) => {
   const connection = await db.getConnection();
 
   try {
     await connection.beginTransaction();
 
-    await ensureUserExists(connection, ma_nd);
+    const ma_kh = await getCustomerId(connection, ma_tk);
 
     const [rows] = await connection.query(
-      "SELECT ma_dia_chi, mac_dinh FROM dia_chi WHERE ma_dia_chi = ? AND ma_nd = ? FOR UPDATE",
-      [ma_dia_chi, ma_nd]
+      "SELECT ma_dia_chi, mac_dinh FROM dia_chi WHERE ma_dia_chi = ? AND ma_kh = ? FOR UPDATE",
+      [ma_dia_chi, ma_kh]
     );
 
     if (!rows.length) {
@@ -189,16 +205,16 @@ export const deleteAddress = async (ma_nd, ma_dia_chi) => {
     }
 
     await connection.query(
-      "DELETE FROM dia_chi WHERE ma_dia_chi = ? AND ma_nd = ?",
-      [ma_dia_chi, ma_nd]
+      "DELETE FROM dia_chi WHERE ma_dia_chi = ? AND ma_kh = ?",
+      [ma_dia_chi, ma_kh]
     );
 
     if (rows[0].mac_dinh) {
       const [remaining] = await connection.query(
         `SELECT ma_dia_chi FROM dia_chi
-         WHERE ma_nd = ?
+         WHERE ma_kh = ?
          ORDER BY ma_dia_chi DESC LIMIT 1`,
-        [ma_nd]
+        [ma_kh]
       );
 
       if (remaining.length) {
@@ -220,17 +236,17 @@ export const deleteAddress = async (ma_nd, ma_dia_chi) => {
   }
 };
 
-export const setDefaultAddress = async (ma_nd, ma_dia_chi) => {
+export const setDefaultAddress = async (ma_tk, ma_dia_chi) => {
   const connection = await db.getConnection();
 
   try {
     await connection.beginTransaction();
 
-    await ensureUserExists(connection, ma_nd);
+    const ma_kh = await getCustomerId(connection, ma_tk);
 
     const [rows] = await connection.query(
-      "SELECT ma_dia_chi FROM dia_chi WHERE ma_dia_chi = ? AND ma_nd = ? FOR UPDATE",
-      [ma_dia_chi, ma_nd]
+      "SELECT ma_dia_chi FROM dia_chi WHERE ma_dia_chi = ? AND ma_kh = ? FOR UPDATE",
+      [ma_dia_chi, ma_kh]
     );
 
     if (!rows.length) {
@@ -238,13 +254,13 @@ export const setDefaultAddress = async (ma_nd, ma_dia_chi) => {
     }
 
     await connection.query(
-      "UPDATE dia_chi SET mac_dinh = 0 WHERE ma_nd = ?",
-      [ma_nd]
+      "UPDATE dia_chi SET mac_dinh = 0 WHERE ma_kh = ?",
+      [ma_kh]
     );
 
     await connection.query(
-      "UPDATE dia_chi SET mac_dinh = 1 WHERE ma_dia_chi = ? AND ma_nd = ?",
-      [ma_dia_chi, ma_nd]
+      "UPDATE dia_chi SET mac_dinh = 1 WHERE ma_dia_chi = ? AND ma_kh = ?",
+      [ma_dia_chi, ma_kh]
     );
 
     await connection.commit();

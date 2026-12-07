@@ -17,6 +17,11 @@ interface SizeGuideSectionProps {
   onRemoveSizeGuide: (index: number) => void;
 }
 
+function isAccessorySizeName(sizeName?: string) {
+  const normalized = String(sizeName || "").trim().toUpperCase();
+  return /^(3[4-9]|4[0-5]|FREESIZE|\d{2}-\d{2}CM)$/.test(normalized);
+}
+
 export default function SizeGuideSection({
   options,
   sizeGuides,
@@ -65,7 +70,15 @@ export default function SizeGuideSection({
         </p>
       ) : (
         <div className="product-size-guide-list">
-          {sizeGuides.map((item, index) => (
+          {sizeGuides.map((item, index) => {
+            const accessorySize = isAccessorySizeName(item.ten_size);
+            const notePlaceholder = accessorySize
+              ? /^(3[4-9]|4[0-5])$/.test(String(item.ten_size || "").trim())
+                ? "Ví dụ: Dài bàn chân 23.0 - 23.5 cm"
+                : "Ví dụ: Vòng đầu 56 - 58 cm"
+              : "Ví dụ: Form rộng";
+
+            return (
             <div className="product-size-guide-row" key={index}>
               <div className="product-variant-number">{index + 1}</div>
 
@@ -104,122 +117,126 @@ export default function SizeGuideSection({
                 </select>
               </label>
 
-              <label className="product-form-field">
-                <span>Chiều cao từ (cm)</span>
-                <input
-                  type="number"
-                  min="0"
-                  step="0.1"
-                  value={item.chieu_cao_min ?? ""}
-                  onChange={(event) =>
-                    onUpdateSizeGuide(
-                      index,
-                      "chieu_cao_min",
-                      event.target.value === "" ? null : event.target.value
-                    )
-                  }
-                  placeholder="Ví dụ: 150"
-                />
-              </label>
+              {!accessorySize && (
+                <>
+                  <label className="product-form-field">
+                    <span>Chiều cao từ (cm)</span>
+                    <input
+                      type="number"
+                      min="0"
+                      step="0.1"
+                      value={item.chieu_cao_min ?? ""}
+                      onChange={(event) =>
+                        onUpdateSizeGuide(
+                          index,
+                          "chieu_cao_min",
+                          event.target.value === "" ? null : event.target.value
+                        )
+                      }
+                      placeholder="Ví dụ: 150"
+                    />
+                  </label>
+
+                  <label className="product-form-field">
+                    <span>Chiều cao đến (cm)</span>
+                    <input
+                      type="number"
+                      min="0"
+                      step="0.1"
+                      value={item.chieu_cao_max ?? ""}
+                      onChange={(event) =>
+                        onUpdateSizeGuide(
+                          index,
+                          "chieu_cao_max",
+                          event.target.value === "" ? null : event.target.value
+                        )
+                      }
+                      placeholder="Ví dụ: 160"
+                    />
+                  </label>
+
+                  <label className="product-form-field">
+                    <span>Cân nặng từ (kg)</span>
+                    <input
+                      type="number"
+                      min="0"
+                      step="0.1"
+                      value={item.can_nang_min ?? ""}
+                      onChange={(event) =>
+                        onUpdateSizeGuide(
+                          index,
+                          "can_nang_min",
+                          event.target.value === "" ? null : event.target.value
+                        )
+                      }
+                      placeholder="Ví dụ: 40"
+                    />
+                  </label>
+
+                  <label className="product-form-field">
+                    <span>Cân nặng đến (kg)</span>
+                    <input
+                      type="number"
+                      min="0"
+                      step="0.1"
+                      value={item.can_nang_max ?? ""}
+                      onChange={(event) =>
+                        onUpdateSizeGuide(
+                          index,
+                          "can_nang_max",
+                          event.target.value === "" ? null : event.target.value
+                        )
+                      }
+                      placeholder="Ví dụ: 50"
+                    />
+                  </label>
+
+                  <label className="product-form-field">
+                    <span>Vòng ngực (cm)</span>
+                    <input
+                      type="number"
+                      min="0"
+                      step="0.1"
+                      value={item.vong_nguc ?? ""}
+                      onChange={(event) =>
+                        onUpdateSizeGuide(
+                          index,
+                          "vong_nguc",
+                          event.target.value === "" ? null : event.target.value
+                        )
+                      }
+                      placeholder="Không bắt buộc"
+                    />
+                  </label>
+
+                  <label className="product-form-field">
+                    <span>Vòng eo (cm)</span>
+                    <input
+                      type="number"
+                      min="0"
+                      step="0.1"
+                      value={item.vong_eo ?? ""}
+                      onChange={(event) =>
+                        onUpdateSizeGuide(
+                          index,
+                          "vong_eo",
+                          event.target.value === "" ? null : event.target.value
+                        )
+                      }
+                      placeholder="Không bắt buộc"
+                    />
+                  </label>
+                </>
+              )}
 
               <label className="product-form-field">
-                <span>Chiều cao đến (cm)</span>
-                <input
-                  type="number"
-                  min="0"
-                  step="0.1"
-                  value={item.chieu_cao_max ?? ""}
-                  onChange={(event) =>
-                    onUpdateSizeGuide(
-                      index,
-                      "chieu_cao_max",
-                      event.target.value === "" ? null : event.target.value
-                    )
-                  }
-                  placeholder="Ví dụ: 160"
-                />
-              </label>
-
-              <label className="product-form-field">
-                <span>Cân nặng từ (kg)</span>
-                <input
-                  type="number"
-                  min="0"
-                  step="0.1"
-                  value={item.can_nang_min ?? ""}
-                  onChange={(event) =>
-                    onUpdateSizeGuide(
-                      index,
-                      "can_nang_min",
-                      event.target.value === "" ? null : event.target.value
-                    )
-                  }
-                  placeholder="Ví dụ: 40"
-                />
-              </label>
-
-              <label className="product-form-field">
-                <span>Cân nặng đến (kg)</span>
-                <input
-                  type="number"
-                  min="0"
-                  step="0.1"
-                  value={item.can_nang_max ?? ""}
-                  onChange={(event) =>
-                    onUpdateSizeGuide(
-                      index,
-                      "can_nang_max",
-                      event.target.value === "" ? null : event.target.value
-                    )
-                  }
-                  placeholder="Ví dụ: 50"
-                />
-              </label>
-
-              <label className="product-form-field">
-                <span>Vòng ngực (cm)</span>
-                <input
-                  type="number"
-                  min="0"
-                  step="0.1"
-                  value={item.vong_nguc ?? ""}
-                  onChange={(event) =>
-                    onUpdateSizeGuide(
-                      index,
-                      "vong_nguc",
-                      event.target.value === "" ? null : event.target.value
-                    )
-                  }
-                  placeholder="Không bắt buộc"
-                />
-              </label>
-
-              <label className="product-form-field">
-                <span>Vòng eo (cm)</span>
-                <input
-                  type="number"
-                  min="0"
-                  step="0.1"
-                  value={item.vong_eo ?? ""}
-                  onChange={(event) =>
-                    onUpdateSizeGuide(
-                      index,
-                      "vong_eo",
-                      event.target.value === "" ? null : event.target.value
-                    )
-                  }
-                  placeholder="Không bắt buộc"
-                />
-              </label>
-
-              <label className="product-form-field">
-                <span>Ghi chú</span>
+                <span>{accessorySize ? "Thông số / Ghi chú (cm)" : "Ghi chú"}</span>
                 <input
                   value={item.ghi_chu ?? ""}
                   onChange={(event) =>
                     onUpdateSizeGuide(index, "ghi_chu", event.target.value || null)
                   }
-                  placeholder="Ví dụ: Form rộng"
+                  placeholder={notePlaceholder}
                 />
               </label>
 
@@ -232,7 +249,8 @@ export default function SizeGuideSection({
                 <Trash2 size={17} />
               </button>
             </div>
-          ))}
+            );
+          })}
         </div>
       )}
     </section>

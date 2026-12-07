@@ -19,6 +19,7 @@ import {
   getOrderById,
   getOrderStats,
   updateOrderStatus,
+  refundOrder,
 } from "../../services/orderService";
 
 import type {
@@ -194,6 +195,40 @@ function AdminOrders() {
         err instanceof Error
           ? err.message
           : "Cập nhật trạng thái đơn hàng thất bại."
+      );
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleRefundOrder = async () => {
+    if (!selectedOrder) return;
+    const confirmed = window.confirm(
+      `Xác nhận bạn đã chuyển khoản hoàn tiền cho đơn #DH${selectedOrder.ma_dh}?`
+    );
+    if (!confirmed) return;
+
+    try {
+      setSaving(true);
+      setError("");
+      setMessage("");
+
+      const res = await refundOrder(selectedOrder.ma_dh);
+      setMessage(
+        res.message || `Đã xác nhận hoàn tiền cho đơn #DH${selectedOrder.ma_dh}.`
+      );
+
+      const updatedDetail = await getOrderById(selectedOrder.ma_dh);
+      setSelectedOrder(updatedDetail);
+      setSelectedStatus(updatedDetail.trang_thai);
+
+      await loadData();
+    } catch (err) {
+      console.error(err);
+      setError(
+        err instanceof Error
+          ? err.message
+          : "Không thể xác nhận hoàn tiền đơn hàng."
       );
     } finally {
       setSaving(false);
@@ -623,6 +658,21 @@ function AdminOrders() {
                     {selectedOrder.ma_giao_dich}
                   </p>
                 )}
+                {selectedOrder.trang_thai === "CANCELLED" &&
+                  selectedOrder.trang_thai_thanh_toan === "PAID" && (
+                    <div style={{ marginTop: "12px" }}>
+                      <button
+                        type="button"
+                        className="orders-update-button"
+                        onClick={handleRefundOrder}
+                        disabled={saving}
+                        style={{ backgroundColor: "#0f766e", color: "#fff" }}
+                      >
+                        <CheckCircle size={16} />
+                        {saving ? "Đang xử lý..." : "Xác nhận đã hoàn tiền"}
+                      </button>
+                    </div>
+                  )}
               </section>
 
               {selectedOrder.ghi_chu && (

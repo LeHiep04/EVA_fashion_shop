@@ -37,6 +37,7 @@ export interface ProductSizeGuide {
 export interface Product {
   ma_sp: number;
   ma_dm?: number;
+  ten_dm?: string | null;
   ten_sp: string;
   mo_ta: string | null;
   huong_dan_bao_quan?: string | null;

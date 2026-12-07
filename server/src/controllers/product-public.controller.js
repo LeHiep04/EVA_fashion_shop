@@ -56,6 +56,7 @@ export async function getProductById(req, res) {
       `
         SELECT
           sp.*,
+          dm.ten_dm,
           (
             SELECT ha.url_anh
             FROM hinh_anh_san_pham ha
@@ -67,6 +68,7 @@ export async function getProductById(req, res) {
             LIMIT 1
           ) AS hinh_anh
         FROM san_pham sp
+        LEFT JOIN danh_muc dm ON dm.ma_dm = sp.ma_dm
         WHERE sp.ma_sp = ?
           AND sp.trang_thai <> 'HIDDEN'
       `,
@@ -143,7 +145,7 @@ export async function getProductById(req, res) {
             b.vong_nguc,
             b.vong_eo,
             b.ghi_chu
-          FROM bang_kich_thuoc b
+          FROM bang_size_san_pham b
           INNER JOIN kich_thuoc k
             ON b.ma_size = k.ma_size
           WHERE b.ma_sp = ?
@@ -178,9 +180,9 @@ export async function getProductOptions(req, res) {
   try {
     const [
       [categories],
-      [brandRows],
-      [materialRows],
-      [styleRows],
+      [brands],
+      [materials],
+      [styles],
       [colors],
       [sizes],
     ] = await Promise.all([
@@ -191,24 +193,22 @@ export async function getProductOptions(req, res) {
       `),
 
       db.query(`
-        SELECT DISTINCT thuong_hieu
-        FROM san_pham
-        WHERE thuong_hieu IS NOT NULL AND thuong_hieu <> ''
-        ORDER BY thuong_hieu
+        SELECT ma_thuong_hieu, ten_thuong_hieu
+        FROM thuong_hieu
+        WHERE trang_thai = 1
+        ORDER BY ten_thuong_hieu
       `),
 
       db.query(`
-        SELECT DISTINCT chat_lieu
-        FROM san_pham
-        WHERE chat_lieu IS NOT NULL AND chat_lieu <> ''
-        ORDER BY chat_lieu
+        SELECT ma_chat_lieu, ten_chat_lieu
+        FROM chat_lieu
+        ORDER BY ten_chat_lieu
       `),
 
       db.query(`
-        SELECT DISTINCT phong_cach
-        FROM san_pham
-        WHERE phong_cach IS NOT NULL AND phong_cach <> ''
-        ORDER BY phong_cach
+        SELECT ma_phong_cach, ten_phong_cach
+        FROM phong_cach
+        ORDER BY ten_phong_cach
       `),
 
       db.query(`
@@ -223,19 +223,6 @@ export async function getProductOptions(req, res) {
         ORDER BY ma_size
       `),
     ]);
-
-    const brands = brandRows.map((r) => ({
-      ma_thuong_hieu: r.thuong_hieu,
-      ten_thuong_hieu: r.thuong_hieu,
-    }));
-    const materials = materialRows.map((r) => ({
-      ma_chat_lieu: r.chat_lieu,
-      ten_chat_lieu: r.chat_lieu,
-    }));
-    const styles = styleRows.map((r) => ({
-      ma_phong_cach: r.phong_cach,
-      ten_phong_cach: r.phong_cach,
-    }));
 
     res.json({
       success: true,

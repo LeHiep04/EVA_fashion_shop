@@ -151,3 +151,14 @@ export const updateOrderStatus = async (
 
   return response.data;
 };
+
+// ADMIN: Xác nhận đã hoàn tiền thủ công cho đơn hàng đã hủy
+export const refundOrder = async (id: number) => {
+  const response = await api.patch(`/orders/${id}/refund`);
+
+  if (!response.data.success) {
+    throw new Error(response.data.message || "Không thể xác nhận hoàn tiền.");
+  }
+
+  return response.data;
+};

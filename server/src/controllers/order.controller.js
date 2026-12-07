@@ -49,10 +49,9 @@ export const getOrders = async (req, res, next) => {
     let sql = `
       SELECT
         dh.ma_dh,
-        dh.ma_nd,
-        dh.ma_nd AS ma_kh,
-        nd.ho_ten,
-        nd.so_dien_thoai,
+        dh.ma_kh,
+        kh.ho_ten,
+        kh.so_dien_thoai,
         dh.ngay_dat,
         dh.tam_tinh,
         dh.tien_giam,
@@ -69,20 +68,21 @@ export const getOrders = async (req, res, next) => {
         dc.phuong_xa,
         dc.quan_huyen,
         dc.tinh_thanh,
-        dh.phuong_thuc_tt AS phuong_thuc,
-        dh.trang_thai_tt AS trang_thai_thanh_toan,
+        tt.phuong_thuc,
+        tt.trang_thai AS trang_thai_thanh_toan,
         (
           SELECT COUNT(*)
           FROM chi_tiet_don_hang ct
           WHERE ct.ma_dh = dh.ma_dh
         ) AS so_loai_san_pham
       FROM don_hang dh
-      INNER JOIN nguoi_dung nd ON dh.ma_nd = nd.ma_nd
+      INNER JOIN khach_hang kh ON dh.ma_kh = kh.ma_kh
       LEFT JOIN dia_chi dc ON dh.ma_dia_chi = dc.ma_dia_chi
+      LEFT JOIN thanh_toan tt ON dh.ma_dh = tt.ma_dh
       WHERE (
         CAST(dh.ma_dh AS CHAR) LIKE ?
-        OR nd.ho_ten LIKE ?
-        OR nd.so_dien_thoai LIKE ?
+        OR kh.ho_ten LIKE ?
+        OR kh.so_dien_thoai LIKE ?
       )
     `;
 
@@ -123,9 +123,8 @@ export const getOrderById = async (req, res, next) => {
       `
         SELECT
           dh.*,
-          dh.ma_nd AS ma_kh,
-          nd.ho_ten,
-          nd.so_dien_thoai,
+          kh.ho_ten,
+          kh.so_dien_thoai,
           (
           SELECT COUNT(*)
           FROM chi_tiet_don_hang ct
@@ -137,17 +136,18 @@ export const getOrderById = async (req, res, next) => {
           dc.phuong_xa,
           dc.quan_huyen,
           dc.tinh_thanh,
-          dh.phuong_thuc_tt AS phuong_thuc,
-          dh.ma_giao_dich_tt AS ma_giao_dich,
-          dh.tong_tien AS so_tien,
-          dh.trang_thai_tt AS trang_thai_thanh_toan,
-          dh.thoi_gian_tt AS thoi_gian_thanh_toan
+          tt.phuong_thuc,
+          tt.ma_giao_dich,
+          tt.so_tien,
+          tt.trang_thai AS trang_thai_thanh_toan,
+          tt.thoi_gian AS thoi_gian_thanh_toan
         FROM don_hang dh
-        INNER JOIN nguoi_dung nd ON dh.ma_nd = nd.ma_nd
+        INNER JOIN khach_hang kh ON dh.ma_kh = kh.ma_kh
         LEFT JOIN dia_chi dc ON dh.ma_dia_chi = dc.ma_dia_chi
+        LEFT JOIN thanh_toan tt ON dh.ma_dh = tt.ma_dh
         WHERE dh.ma_dh = ?
       `,
-
+      
       [id]
     );
 
@@ -351,9 +351,10 @@ export const updateOrderStatus = async (req, res, next) => {
     if (["CONFIRMED", "PACKING", "READY_TO_SHIP", "SHIPPING"].includes(trang_thai)) {
       try {
         const [existing] = await db.query(
-          `SELECT dh.ma_dh, dh.ma_van_don, dh.tong_tien, dh.phuong_thuc_tt AS phuong_thuc, dh.trang_thai_tt AS trang_thai_thanh_toan, dc.*
+          `SELECT dh.ma_dh, dh.ma_van_don, dh.tong_tien, tt.phuong_thuc, tt.trang_thai AS trang_thai_thanh_toan, dc.*
            FROM don_hang dh
            LEFT JOIN dia_chi dc ON dh.ma_dia_chi = dc.ma_dia_chi
+           LEFT JOIN thanh_toan tt ON dh.ma_dh = tt.ma_dh
            WHERE dh.ma_dh = ?`,
           [id]
         );
@@ -397,7 +398,7 @@ export const updateOrderStatus = async (req, res, next) => {
 // Lấy danh sách đơn hàng của khách hàng đang đăng nhập
 export const getMyOrders = async (req, res, next) => {
   try {
-    const ma_nd = req.user.ma_nd ?? req.user.ma_tk;
+    const ma_tk = req.user.ma_tk;
 
     const [rows] = await db.query(
       `
@@ -412,8 +413,8 @@ export const getMyOrders = async (req, res, next) => {
           dh.ma_van_don,
           dh.ngay_giao_du_kien,
           dh.trang_thai_ghn,
-          dh.phuong_thuc_tt AS phuong_thuc,
-          dh.trang_thai_tt AS trang_thai_thanh_toan,
+          tt.phuong_thuc,
+          tt.trang_thai AS trang_thai_thanh_toan,
           (
             SELECT COUNT(*)
             FROM chi_tiet_don_hang ct
@@ -425,10 +426,14 @@ export const getMyOrders = async (req, res, next) => {
             WHERE ct.ma_dh = dh.ma_dh
           ) AS tong_so_luong
         FROM don_hang dh
-        WHERE dh.ma_nd = ?
+        INNER JOIN khach_hang kh
+          ON dh.ma_kh = kh.ma_kh
+        LEFT JOIN thanh_toan tt
+          ON dh.ma_dh = tt.ma_dh
+        WHERE kh.ma_tk = ?
         ORDER BY dh.ngay_dat DESC
       `,
-      [ma_nd]
+      [ma_tk]
     );
 
     res.json({
@@ -444,7 +449,7 @@ export const getMyOrders = async (req, res, next) => {
 export const getMyOrderById = async (req, res, next) => {
   try {
     const id = Number(req.params.id);
-    const ma_nd = req.user.ma_nd ?? req.user.ma_tk;
+    const ma_tk = req.user.ma_tk;
 
     if (!Number.isSafeInteger(id) || id <= 0) {
       return res.status(400).json({
@@ -457,29 +462,30 @@ export const getMyOrderById = async (req, res, next) => {
       `
         SELECT
           dh.*,
-          dh.ma_nd AS ma_kh,
-          nd.ho_ten,
-          nd.so_dien_thoai,
+          kh.ho_ten,
+          kh.so_dien_thoai,
           dc.nguoi_nhan,
           dc.so_dien_thoai AS sdt_nguoi_nhan,
           dc.dia_chi_chi_tiet,
           dc.phuong_xa,
           dc.quan_huyen,
           dc.tinh_thanh,
-          dh.phuong_thuc_tt AS phuong_thuc,
-          dh.ma_giao_dich_tt AS ma_giao_dich,
-          dh.tong_tien AS so_tien,
-          dh.trang_thai_tt AS trang_thai_thanh_toan,
-          dh.thoi_gian_tt AS thoi_gian_thanh_toan
+          tt.phuong_thuc,
+          tt.ma_giao_dich,
+          tt.so_tien,
+          tt.trang_thai AS trang_thai_thanh_toan,
+          tt.thoi_gian AS thoi_gian_thanh_toan
         FROM don_hang dh
-        INNER JOIN nguoi_dung nd
-          ON dh.ma_nd = nd.ma_nd
+        INNER JOIN khach_hang kh
+          ON dh.ma_kh = kh.ma_kh
         LEFT JOIN dia_chi dc
           ON dh.ma_dia_chi = dc.ma_dia_chi
+        LEFT JOIN thanh_toan tt
+          ON dh.ma_dh = tt.ma_dh
         WHERE dh.ma_dh = ?
-          AND dh.ma_nd = ?
+          AND kh.ma_tk = ?
       `,
-      [id, ma_nd]
+      [id, ma_tk]
     );
 
     if (orders.length === 0) {
@@ -550,7 +556,7 @@ export const cancelMyOrder = async (req, res, next) => {
   try {
     await ensureOrderStatusSchema();
     const id = Number(req.params.id);
-    const ma_nd = req.user.ma_nd ?? req.user.ma_tk;
+    const ma_tk = req.user.ma_tk;
     const rawReason = String(req.body?.ly_do || req.body?.reason || "").trim();
 
     if (!Number.isSafeInteger(id) || id <= 0) {
@@ -570,13 +576,17 @@ export const cancelMyOrder = async (req, res, next) => {
           dh.ma_dh,
           dh.trang_thai,
           dh.ghi_chu,
-          dh.trang_thai_tt AS trang_thai_thanh_toan
+          tt.trang_thai AS trang_thai_thanh_toan
         FROM don_hang dh
+        INNER JOIN khach_hang kh
+          ON dh.ma_kh = kh.ma_kh
+        LEFT JOIN thanh_toan tt
+          ON dh.ma_dh = tt.ma_dh
         WHERE dh.ma_dh = ?
-          AND dh.ma_nd = ?
+          AND kh.ma_tk = ?
         FOR UPDATE
       `,
-      [id, ma_nd]
+      [id, ma_tk]
     );
 
     if (orders.length === 0) {
@@ -633,6 +643,103 @@ export const cancelMyOrder = async (req, res, next) => {
         order.trang_thai_thanh_toan === "PAID"
           ? "Đã hủy đơn hàng thành công. Cửa hàng sẽ liên hệ hoàn tiền giao dịch online cho bạn."
           : "Đã hủy đơn hàng thành công.",
+    });
+  } catch (error) {
+    if (connection && transactionStarted) {
+      await connection.rollback();
+    }
+    next(error);
+  } finally {
+    connection?.release();
+  }
+};
+
+/**
+ * ADMIN: Xác nhận đã hoàn tiền thủ công cho đơn hàng đã hủy thanh toán online
+ * PATCH /api/orders/:id/refund
+ */
+export const refundOrder = async (req, res, next) => {
+  let connection;
+  let transactionStarted = false;
+
+  try {
+    const { id } = req.params;
+
+    connection = await db.getConnection();
+    await connection.beginTransaction();
+    transactionStarted = true;
+
+    const [orders] = await connection.query(
+      `SELECT
+        dh.ma_dh,
+        dh.trang_thai,
+        dh.ghi_chu,
+        tt.ma_thanh_toan,
+        tt.trang_thai AS trang_thai_thanh_toan
+       FROM don_hang dh
+       LEFT JOIN thanh_toan tt ON tt.ma_dh = dh.ma_dh
+       WHERE dh.ma_dh = ?
+       LIMIT 1
+       FOR UPDATE`,
+      [id]
+    );
+
+    if (!orders.length) {
+      await connection.rollback();
+      return res.status(404).json({
+        success: false,
+        message: "Không tìm thấy đơn hàng.",
+      });
+    }
+
+    const order = orders[0];
+    if (order.trang_thai !== "CANCELLED") {
+      await connection.rollback();
+      return res.status(400).json({
+        success: false,
+        message: "Chỉ xác nhận hoàn tiền cho đơn hàng đã hủy.",
+      });
+    }
+
+    if (order.trang_thai_thanh_toan === "REFUNDED") {
+      await connection.rollback();
+      return res.status(400).json({
+        success: false,
+        message: "Đơn hàng này đã được đánh dấu hoàn tiền trước đó.",
+      });
+    }
+
+    if (order.trang_thai_thanh_toan !== "PAID") {
+      await connection.rollback();
+      return res.status(400).json({
+        success: false,
+        message: "Đơn hàng chưa có giao dịch thanh toán thành công (PAID) để hoàn tiền.",
+      });
+    }
+
+    await connection.query(
+      `UPDATE thanh_toan
+       SET trang_thai = 'REFUNDED'
+       WHERE ma_dh = ?`,
+      [id]
+    );
+
+    const nextNote = [order.ghi_chu?.trim(), "[Đã hoàn tiền thủ công]"]
+      .filter(Boolean)
+      .join("\n");
+
+    await connection.query(
+      `UPDATE don_hang
+       SET ghi_chu = ?
+       WHERE ma_dh = ?`,
+      [nextNote, id]
+    );
+
+    await connection.commit();
+
+    return res.json({
+      success: true,
+      message: `Đã xác nhận hoàn tiền cho đơn hàng #DH${id}.`,
     });
   } catch (error) {
     if (connection && transactionStarted) {

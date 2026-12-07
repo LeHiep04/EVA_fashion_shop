@@ -1,6 +1,7 @@
 import {
   deleteTryOnHistoryItem,
   generateVirtualTryOn,
+  getPrimaryProductImageUrl,
   getTryOnHistoryByAccount,
   saveTryOnHistory,
 } from "../services/tryon.service.js";
@@ -28,17 +29,22 @@ export async function handleVirtualTryOn(req, res) {
       });
     }
 
-    if (!garmentImageUrl) {
+    const primaryGarmentUrl = productId
+      ? await getPrimaryProductImageUrl(productId)
+      : null;
+    const resolvedGarmentInputUrl = primaryGarmentUrl || garmentImageUrl;
+
+    if (!resolvedGarmentInputUrl) {
       return res.status(400).json({
         success: false,
-        message: "Thiếu đường dẫn ảnh sản phẩm cần thử.",
+        message: "Thiếu đường dẫn ảnh đại diện sản phẩm cần thử.",
       });
     }
 
     const result = await generateVirtualTryOn({
       userFile,
       userImageUrl,
-      garmentImageUrl,
+      garmentImageUrl: resolvedGarmentInputUrl,
       category,
       garmentPhotoType,
       mode,
@@ -51,7 +57,7 @@ export async function handleVirtualTryOn(req, res) {
           ma_tk: req.user.ma_tk,
           productId,
           userImageUrl: result.modelImageUrl,
-          garmentImageUrl: result.garmentImageUrl || garmentImageUrl,
+          garmentImageUrl: result.garmentImageUrl || resolvedGarmentInputUrl,
           resultImageUrl: result.imageUrl,
         });
       } catch (saveErr) {

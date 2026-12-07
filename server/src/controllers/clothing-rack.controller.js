@@ -55,7 +55,7 @@ async function ensureClothingRackTable() {
   if (initialized) return;
 
   await db.query(`
-    CREATE TABLE IF NOT EXISTS gia_treo_trang_chu (
+    CREATE TABLE IF NOT EXISTS clothing_rack (
       ma_item INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
       ma_sp BIGINT UNSIGNED NULL,
       ten_hien_thi VARCHAR(160) NOT NULL,
@@ -69,7 +69,7 @@ async function ensureClothingRackTable() {
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
   `);
 
-  const [existing] = await db.query("SELECT COUNT(*) AS total FROM gia_treo_trang_chu");
+  const [existing] = await db.query("SELECT COUNT(*) AS total FROM clothing_rack");
   if ((existing[0]?.total || 0) === 0) {
     let products = [];
     try {
@@ -85,7 +85,7 @@ async function ensureClothingRackTable() {
       );
       await db.query(
         `
-          INSERT INTO gia_treo_trang_chu (ma_sp, ten_hien_thi, nhan_hien_thi, anh_truoc, anh_nghieng, thu_tu, trang_thai)
+          INSERT INTO clothing_rack (ma_sp, ten_hien_thi, nhan_hien_thi, anh_truoc, anh_nghieng, thu_tu, trang_thai)
           VALUES (?, ?, ?, ?, ?, ?, 1)
         `,
         [
@@ -118,7 +118,7 @@ export async function getClothingRack(req, res, next) {
         sp.gia,
         sp.gia_khuyen_mai,
         sp.trang_thai AS trang_thai_san_pham
-      FROM gia_treo_trang_chu cr
+      FROM clothing_rack cr
       LEFT JOIN san_pham sp ON cr.ma_sp = sp.ma_sp
     `;
 
@@ -181,12 +181,12 @@ export async function createClothingRackItem(req, res, next) {
       finalSide = finalFront;
     }
 
-    const [maxRows] = await db.query("SELECT COALESCE(MAX(thu_tu), 0) AS max_order FROM gia_treo_trang_chu");
+    const [maxRows] = await db.query("SELECT COALESCE(MAX(thu_tu), 0) AS max_order FROM clothing_rack");
     const nextOrder = Number(thu_tu) || (maxRows[0]?.max_order || 0) + 1;
 
     const [result] = await db.query(
       `
-        INSERT INTO gia_treo_trang_chu (ma_sp, ten_hien_thi, nhan_hien_thi, anh_truoc, anh_nghieng, thu_tu, trang_thai)
+        INSERT INTO clothing_rack (ma_sp, ten_hien_thi, nhan_hien_thi, anh_truoc, anh_nghieng, thu_tu, trang_thai)
         VALUES (?, ?, ?, ?, ?, ?, ?)
       `,
       [
@@ -221,7 +221,7 @@ export async function updateClothingRackItem(req, res, next) {
     const { ma_sp, ten_hien_thi, nhan_hien_thi, anh_truoc, anh_nghieng, thu_tu, trang_thai } =
       req.body;
 
-    const [existing] = await db.query("SELECT * FROM gia_treo_trang_chu WHERE ma_item = ?", [id]);
+    const [existing] = await db.query("SELECT * FROM clothing_rack WHERE ma_item = ?", [id]);
     if (existing.length === 0) {
       return res.status(404).json({
         success: false,
@@ -256,7 +256,7 @@ export async function updateClothingRackItem(req, res, next) {
 
     await db.query(
       `
-        UPDATE gia_treo_trang_chu
+        UPDATE clothing_rack
         SET ma_sp = ?,
             ten_hien_thi = ?,
             nhan_hien_thi = ?,
@@ -295,13 +295,13 @@ export async function toggleClothingRackItem(req, res, next) {
     await ensureClothingRackTable();
     const { id } = req.params;
 
-    const [existing] = await db.query("SELECT trang_thai FROM gia_treo_trang_chu WHERE ma_item = ?", [id]);
+    const [existing] = await db.query("SELECT trang_thai FROM clothing_rack WHERE ma_item = ?", [id]);
     if (existing.length === 0) {
       return res.status(404).json({ success: false, message: "Không tìm thấy trang phục." });
     }
 
     const nextStatus = existing[0].trang_thai ? 0 : 1;
-    await db.query("UPDATE gia_treo_trang_chu SET trang_thai = ? WHERE ma_item = ?", [nextStatus, id]);
+    await db.query("UPDATE clothing_rack SET trang_thai = ? WHERE ma_item = ?", [nextStatus, id]);
 
     res.json({
       success: true,
@@ -328,7 +328,7 @@ export async function reorderClothingRack(req, res, next) {
     }
 
     for (let i = 0; i < orderedIds.length; i += 1) {
-      await db.query("UPDATE gia_treo_trang_chu SET thu_tu = ? WHERE ma_item = ?", [
+      await db.query("UPDATE clothing_rack SET thu_tu = ? WHERE ma_item = ?", [
         i + 1,
         Number(orderedIds[i]),
       ]);
@@ -351,14 +351,14 @@ export async function deleteClothingRackItem(req, res, next) {
     await ensureClothingRackTable();
     const { id } = req.params;
 
-    await db.query("DELETE FROM gia_treo_trang_chu WHERE ma_item = ?", [id]);
+    await db.query("DELETE FROM clothing_rack WHERE ma_item = ?", [id]);
 
     // Chuẩn hóa lại số thứ tự 1..N
     const [remaining] = await db.query(
-      "SELECT ma_item FROM gia_treo_trang_chu ORDER BY thu_tu ASC, ma_item ASC"
+      "SELECT ma_item FROM clothing_rack ORDER BY thu_tu ASC, ma_item ASC"
     );
     for (let i = 0; i < remaining.length; i += 1) {
-      await db.query("UPDATE gia_treo_trang_chu SET thu_tu = ? WHERE ma_item = ?", [
+      await db.query("UPDATE clothing_rack SET thu_tu = ? WHERE ma_item = ?", [
         i + 1,
         remaining[i].ma_item,
       ]);

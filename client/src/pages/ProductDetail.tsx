@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import {
   ArrowLeft,
@@ -79,6 +79,19 @@ const STANDARD_SIZE_PRESETS: Record<
     vong_eo: 78,
     ghi_chu: "Phom rộng thoải mái",
   },
+  "35": { chieu_cao_min: null, chieu_cao_max: null, can_nang_min: null, can_nang_max: null, vong_nguc: null, vong_eo: null, ghi_chu: "Dài bàn chân 22.0 - 22.5 cm" },
+  "36": { chieu_cao_min: null, chieu_cao_max: null, can_nang_min: null, can_nang_max: null, vong_nguc: null, vong_eo: null, ghi_chu: "Dài bàn chân 22.5 - 23.0 cm" },
+  "37": { chieu_cao_min: null, chieu_cao_max: null, can_nang_min: null, can_nang_max: null, vong_nguc: null, vong_eo: null, ghi_chu: "Dài bàn chân 23.0 - 23.5 cm" },
+  "38": { chieu_cao_min: null, chieu_cao_max: null, can_nang_min: null, can_nang_max: null, vong_nguc: null, vong_eo: null, ghi_chu: "Dài bàn chân 23.5 - 24.0 cm" },
+  "39": { chieu_cao_min: null, chieu_cao_max: null, can_nang_min: null, can_nang_max: null, vong_nguc: null, vong_eo: null, ghi_chu: "Dài bàn chân 24.0 - 24.5 cm" },
+  "40": { chieu_cao_min: null, chieu_cao_max: null, can_nang_min: null, can_nang_max: null, vong_nguc: null, vong_eo: null, ghi_chu: "Dài bàn chân 24.5 - 25.0 cm" },
+  "41": { chieu_cao_min: null, chieu_cao_max: null, can_nang_min: null, can_nang_max: null, vong_nguc: null, vong_eo: null, ghi_chu: "Dài bàn chân 25.0 - 25.5 cm" },
+  "42": { chieu_cao_min: null, chieu_cao_max: null, can_nang_min: null, can_nang_max: null, vong_nguc: null, vong_eo: null, ghi_chu: "Dài bàn chân 25.5 - 26.0 cm" },
+  "43": { chieu_cao_min: null, chieu_cao_max: null, can_nang_min: null, can_nang_max: null, vong_nguc: null, vong_eo: null, ghi_chu: "Dài bàn chân 26.0 - 26.5 cm" },
+  FREESIZE: { chieu_cao_min: null, chieu_cao_max: null, can_nang_min: null, can_nang_max: null, vong_nguc: null, vong_eo: null, ghi_chu: "Vòng đầu 54 - 58 cm (có dây tăng giảm)" },
+  "54-56CM": { chieu_cao_min: null, chieu_cao_max: null, can_nang_min: null, can_nang_max: null, vong_nguc: null, vong_eo: null, ghi_chu: "Vòng đầu 54 - 56 cm" },
+  "56-58CM": { chieu_cao_min: null, chieu_cao_max: null, can_nang_min: null, can_nang_max: null, vong_nguc: null, vong_eo: null, ghi_chu: "Vòng đầu 56 - 58 cm" },
+  "58-60CM": { chieu_cao_min: null, chieu_cao_max: null, can_nang_min: null, can_nang_max: null, vong_nguc: null, vong_eo: null, ghi_chu: "Vòng đầu 58 - 60 cm" },
 };
 
 const formatRange = (
@@ -131,7 +144,11 @@ const ProductDetail = () => {
     productId: number | null;
     index: number;
   }>({ productId: null, index: 0 });
-  const [zoomState, setZoomState] = useState<ZoomState | null>(null);
+  const [isZooming, setIsZooming] = useState(false);
+  const lensRef = useRef<HTMLDivElement>(null);
+  const previewImgRef = useRef<HTMLImageElement>(null);
+  const zoomRafRef = useRef<number | null>(null);
+  const latestZoomRef = useRef<ZoomState | null>(null);
 
   const productId = Number(id);
   const selectedSizeId =
@@ -174,6 +191,33 @@ const ProductDetail = () => {
       isMounted = false;
     };
   }, [productId, isValidId]);
+
+  const applyZoomStyles = (state: ZoomState) => {
+    if (lensRef.current) {
+      lensRef.current.style.width = `${state.lensWidth}px`;
+      lensRef.current.style.height = `${state.lensHeight}px`;
+      lensRef.current.style.transform = `translate3d(${state.lensLeft}px, ${state.lensTop}px, 0)`;
+    }
+    if (previewImgRef.current) {
+      previewImgRef.current.style.width = `${state.imgWidth * ZOOM_FACTOR}px`;
+      previewImgRef.current.style.height = `${state.imgHeight * ZOOM_FACTOR}px`;
+      previewImgRef.current.style.transform = `translate3d(${-state.lensLeft * ZOOM_FACTOR}px, ${-state.lensTop * ZOOM_FACTOR}px, 0)`;
+    }
+  };
+
+  useEffect(() => {
+    if (isZooming && latestZoomRef.current) {
+      applyZoomStyles(latestZoomRef.current);
+    }
+  }, [isZooming]);
+
+  useEffect(() => {
+    return () => {
+      if (zoomRafRef.current !== null) {
+        cancelAnimationFrame(zoomRafRef.current);
+      }
+    };
+  }, []);
 
   if (!isValidId) {
     return (
@@ -314,6 +358,13 @@ const ProductDetail = () => {
   const activeImageUrl =
     galleryImages[activeImageIndex] || getProductImage(product);
 
+  const primaryImageObj =
+    product.images?.find((item) => Number(item.la_anh_chinh) === 1) ||
+    product.images?.[0];
+  const primaryImageUrl = primaryImageObj
+    ? resolveProductImageUrl(primaryImageObj.url_anh)
+    : getProductImage(product);
+
   const handleSelectImage = (index: number) => {
     setImageSelection({ productId, index });
   };
@@ -322,13 +373,13 @@ const ProductDetail = () => {
     const prevIndex =
       (activeImageIndex - 1 + galleryImages.length) % galleryImages.length;
     setImageSelection({ productId, index: prevIndex });
-    setZoomState(null);
+    setIsZooming(false);
   };
 
   const handleNextImage = () => {
     const nextIndex = (activeImageIndex + 1) % galleryImages.length;
     setImageSelection({ productId, index: nextIndex });
-    setZoomState(null);
+    setIsZooming(false);
   };
 
   const handleImageMouseMove = (event: React.MouseEvent<HTMLDivElement>) => {
@@ -363,18 +414,37 @@ const ProductDetail = () => {
       Math.min(cursorY - lensHeight / 2, imgHeight - lensHeight)
     );
 
-    setZoomState({
+    latestZoomRef.current = {
       imgWidth,
       imgHeight,
       lensWidth,
       lensHeight,
       lensLeft,
       lensTop,
+    };
+
+    if (!isZooming) {
+      setIsZooming(true);
+    }
+
+    if (zoomRafRef.current !== null) {
+      cancelAnimationFrame(zoomRafRef.current);
+    }
+    zoomRafRef.current = requestAnimationFrame(() => {
+      if (latestZoomRef.current) {
+        applyZoomStyles(latestZoomRef.current);
+      }
+      zoomRafRef.current = null;
     });
   };
 
   const handleImageMouseLeave = () => {
-    setZoomState(null);
+    if (zoomRafRef.current !== null) {
+      cancelAnimationFrame(zoomRafRef.current);
+      zoomRafRef.current = null;
+    }
+    latestZoomRef.current = null;
+    setIsZooming(false);
   };
 
   return (
@@ -391,22 +461,17 @@ const ProductDetail = () => {
           }`}
         >
           <div
-            className={`detail-image ${zoomState ? "is-zooming" : ""}`}
+            className={`detail-image ${isZooming ? "is-zooming" : ""}`}
             onMouseMove={handleImageMouseMove}
             onMouseLeave={handleImageMouseLeave}
           >
             <img src={activeImageUrl} alt={product.ten_sp} draggable={false} />
 
-            {zoomState && (
+            {isZooming && (
               <div
+                ref={lensRef}
                 className="detail-zoom-lens"
                 aria-hidden="true"
-                style={{
-                  width: `${zoomState.lensWidth}px`,
-                  height: `${zoomState.lensHeight}px`,
-                  left: `${zoomState.lensLeft}px`,
-                  top: `${zoomState.lensTop}px`,
-                }}
               />
             )}
 
@@ -441,7 +506,7 @@ const ProductDetail = () => {
             )}
           </div>
 
-          {zoomState && (
+          {isZooming && (
             <div
               className="detail-zoom-preview"
               aria-hidden="true"
@@ -451,14 +516,10 @@ const ProductDetail = () => {
               }}
             >
               <img
+                ref={previewImgRef}
                 src={activeImageUrl}
                 alt=""
                 draggable={false}
-                style={{
-                  width: `${zoomState.imgWidth * ZOOM_FACTOR}px`,
-                  height: `${zoomState.imgHeight * ZOOM_FACTOR}px`,
-                  transform: `translate(${-zoomState.lensLeft * ZOOM_FACTOR}px, ${-zoomState.lensTop * ZOOM_FACTOR}px)`,
-                }}
               />
             </div>
           )}
@@ -608,6 +669,15 @@ const ProductDetail = () => {
                     })
                     .filter((item): item is ProductSizeGuide => item !== null);
             const isFallbackSizeGuide = dbSizeGuides.length === 0;
+            const hasBodySpecs = fallbackSizeGuides.some(
+              (row) =>
+                row.chieu_cao_min != null ||
+                row.chieu_cao_max != null ||
+                row.can_nang_min != null ||
+                row.can_nang_max != null ||
+                row.vong_nguc != null ||
+                row.vong_eo != null
+            );
             const careText =
               product.huong_dan_bao_quan?.trim() || DEFAULT_CARE_INSTRUCTIONS;
 
@@ -640,19 +710,26 @@ const ProductDetail = () => {
                         <div className="detail-size-table-wrap">
                           <table className="detail-size-table">
                             <thead>
-                              <tr>
-                                <th>Size</th>
-                                <th>Chiều cao (cm)</th>
-                                <th>Cân nặng (kg)</th>
-                                <th>Ngực (cm)</th>
-                                <th>Eo (cm)</th>
-                              </tr>
+                              {hasBodySpecs ? (
+                                <tr>
+                                  <th>Size</th>
+                                  <th>Chiều cao (cm)</th>
+                                  <th>Cân nặng (kg)</th>
+                                  <th>Ngực (cm)</th>
+                                  <th>Eo (cm)</th>
+                                </tr>
+                              ) : (
+                                <tr>
+                                  <th>Size</th>
+                                  <th>Thông số / Ghi chú</th>
+                                </tr>
+                              )}
                             </thead>
                             <tbody>
                               {fallbackSizeGuides.map((row) => {
                                 const isActiveRow =
                                   selectedVariant?.ma_size === row.ma_size;
-                                return (
+                                return hasBodySpecs ? (
                                   <tr
                                     key={`${row.ma_size}-${row.ten_size}`}
                                     className={isActiveRow ? "active-size-row" : ""}
@@ -674,6 +751,16 @@ const ProductDetail = () => {
                                     </td>
                                     <td>{formatMeasure(row.vong_nguc)}</td>
                                     <td>{formatMeasure(row.vong_eo)}</td>
+                                  </tr>
+                                ) : (
+                                  <tr
+                                    key={`${row.ma_size}-${row.ten_size}`}
+                                    className={isActiveRow ? "active-size-row" : ""}
+                                  >
+                                    <td>
+                                      <strong>{row.ten_size}</strong>
+                                    </td>
+                                    <td>{row.ghi_chu || "—"}</td>
                                   </tr>
                                 );
                               })}
@@ -731,14 +818,20 @@ const ProductDetail = () => {
               : "THÊM VÀO GIỎ HÀNG"}
           </button>
 
-          <button
-            type="button"
-            className="tryon-trigger-btn"
-            onClick={() => setTryOnOpen(true)}
-          >
-            <Sparkles size={18} />
-            THỬ ĐỒ ẢO BẰNG AI
-          </button>
+          {!(/phụ kiện|phu kien/i.test(product.ten_dm || "") ||
+            Number(product.ma_dm) === 4 ||
+            /\b(mũ|nón|dép|giày|túi|ví|thắt lưng|khăn|kính)\b/i.test(
+              product.ten_sp || ""
+            )) && (
+            <button
+              type="button"
+              className="tryon-trigger-btn"
+              onClick={() => setTryOnOpen(true)}
+            >
+              <Sparkles size={18} />
+              THỬ ĐỒ ẢO BẰNG AI
+            </button>
+          )}
 
           {message && (
             <p className="variant-message">{message}</p>
@@ -755,7 +848,7 @@ const ProductDetail = () => {
         onClose={() => setTryOnOpen(false)}
         productId={product.ma_sp}
         productName={product.ten_sp}
-        garmentImageUrl={activeImageUrl}
+        garmentImageUrl={primaryImageUrl}
       />
     </div>
   );

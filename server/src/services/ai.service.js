@@ -125,7 +125,7 @@ QUY TẮC TƯ VẤN SIZE:
 - Không tự suy ra vòng ngực hoặc vòng eo từ chiều cao, cân nặng.
 
 ĐỐI VỚI PHỤ KIỆN:
-- Không tư vấn size quần áo cho phụ kiện.
+- Với nón, dép hoặc phụ kiện, hãy dựa vào cột Ghi chú (vòng đầu cm hoặc chiều dài bàn chân cm) trong bảng size nếu có; không tự suy ra size nón/dép từ chiều cao hoặc cân nặng.
 - Nếu phụ kiện có kích thước riêng, chỉ sử dụng thông số thực tế được cung cấp.
 
 QUY TẮC HỘI THOẠI:

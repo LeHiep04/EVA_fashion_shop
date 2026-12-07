@@ -6,6 +6,7 @@ import {
   getOrderById,
   getOrderStats,
   updateOrderStatus,
+  refundOrder,
   getMyOrders,
   getMyOrderById,
   cancelMyOrder,
@@ -67,6 +68,13 @@ router.patch(
   authenticateToken,
   authorizeRoles("ADMIN"),
   updateOrderStatus
+);
+
+router.patch(
+  "/:id/refund",
+  authenticateToken,
+  authorizeRoles("ADMIN"),
+  refundOrder
 );
 
 export default router;

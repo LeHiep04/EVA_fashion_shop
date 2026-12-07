@@ -30,7 +30,7 @@ export async function getDashboardStats(req, res, next) {
 
     // 3. Thống kê khách hàng
     const [[customerStats]] = await db.query(`
-      SELECT COUNT(*) AS total_customers FROM nguoi_dung WHERE vai_tro = 'CUSTOMER'
+      SELECT COUNT(*) AS total_customers FROM khach_hang
     `);
 
     // 4. Doanh thu theo 6 tháng gần nhất
@@ -52,10 +52,10 @@ export async function getDashboardStats(req, res, next) {
         dh.tong_tien,
         dh.trang_thai,
         dh.ngay_dat,
-        nd.ho_ten AS ten_khach_hang,
-        nd.so_dien_thoai
+        kh.ho_ten AS ten_khach_hang,
+        kh.so_dien_thoai
       FROM don_hang dh
-      INNER JOIN nguoi_dung nd ON dh.ma_nd = nd.ma_nd
+      INNER JOIN khach_hang kh ON dh.ma_kh = kh.ma_kh
       ORDER BY dh.ngay_dat DESC
       LIMIT 5
     `);

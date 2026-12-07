@@ -26,10 +26,17 @@ client/public/assets/
 # Logs
 *.log
 
-# Local files
+# Local files & IDE
 .postman/
 backup/
 postman/
 server.backup.js
 client_structure.txt
 test-db.js
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+*.docx
+*.pdf
+*.mwb

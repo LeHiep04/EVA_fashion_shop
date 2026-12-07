@@ -190,24 +190,24 @@ function ProductFormModal({
       // Cập nhật lại options trong form (giữ lại giá trị vừa tạo với brand/material/style do lưu trực tiếp trên san_pham)
       const updatedOptions = await getProductOptions();
 
-      if (type === "brand") {
-        const val = String(res.ma_thuong_hieu || cleanName);
-        if (!updatedOptions.brands.some((b) => String(b.ma_thuong_hieu) === val)) {
-          updatedOptions.brands = [...updatedOptions.brands, { ma_thuong_hieu: val, ten_thuong_hieu: cleanName }];
+      if (type === "brand" && res.ma_thuong_hieu) {
+        const numericId = Number(res.ma_thuong_hieu);
+        if (!updatedOptions.brands.some((b) => Number(b.ma_thuong_hieu) === numericId)) {
+          updatedOptions.brands = [...updatedOptions.brands, { ma_thuong_hieu: numericId, ten_thuong_hieu: cleanName }];
         }
-        setMaThuongHieu(val);
-      } else if (type === "material") {
-        const val = String(res.ma_chat_lieu || cleanName);
-        if (!updatedOptions.materials.some((m) => String(m.ma_chat_lieu) === val)) {
-          updatedOptions.materials = [...updatedOptions.materials, { ma_chat_lieu: val, ten_chat_lieu: cleanName }];
+        setMaThuongHieu(String(numericId));
+      } else if (type === "material" && res.ma_chat_lieu) {
+        const numericId = Number(res.ma_chat_lieu);
+        if (!updatedOptions.materials.some((m) => Number(m.ma_chat_lieu) === numericId)) {
+          updatedOptions.materials = [...updatedOptions.materials, { ma_chat_lieu: numericId, ten_chat_lieu: cleanName }];
         }
-        setMaChatLieu(val);
-      } else if (type === "style") {
-        const val = String(res.ma_phong_cach || cleanName);
-        if (!updatedOptions.styles.some((s) => String(s.ma_phong_cach) === val)) {
-          updatedOptions.styles = [...updatedOptions.styles, { ma_phong_cach: val, ten_phong_cach: cleanName }];
+        setMaChatLieu(String(numericId));
+      } else if (type === "style" && res.ma_phong_cach) {
+        const numericId = Number(res.ma_phong_cach);
+        if (!updatedOptions.styles.some((s) => Number(s.ma_phong_cach) === numericId)) {
+          updatedOptions.styles = [...updatedOptions.styles, { ma_phong_cach: numericId, ten_phong_cach: cleanName }];
         }
-        setMaPhongCach(val);
+        setMaPhongCach(String(numericId));
       } else if (type === "category" && res.ma_dm) {
         setMaDm(String(res.ma_dm));
       }
@@ -542,12 +542,12 @@ function ProductFormModal({
     const standardSpecs: Record<
       string,
       {
-        chieu_cao_min: number;
-        chieu_cao_max: number;
-        can_nang_min: number;
-        can_nang_max: number;
-        vong_nguc: number;
-        vong_eo: number;
+        chieu_cao_min: number | null;
+        chieu_cao_max: number | null;
+        can_nang_min: number | null;
+        can_nang_max: number | null;
+        vong_nguc: number | null;
+        vong_eo: number | null;
         ghi_chu: string;
       }
     > = {
@@ -556,12 +556,28 @@ function ProductFormModal({
       M: { chieu_cao_min: 158, chieu_cao_max: 166, can_nang_min: 49, can_nang_max: 56, vong_nguc: 88, vong_eo: 70, ghi_chu: "Form chuẩn vừa vặn" },
       L: { chieu_cao_min: 162, chieu_cao_max: 171, can_nang_min: 55, can_nang_max: 63, vong_nguc: 92, vong_eo: 74, ghi_chu: "Form thoải mái" },
       XL: { chieu_cao_min: 166, chieu_cao_max: 176, can_nang_min: 62, can_nang_max: 72, vong_nguc: 96, vong_eo: 78, ghi_chu: "Form rộng thoải mái" },
+      "35": { chieu_cao_min: null, chieu_cao_max: null, can_nang_min: null, can_nang_max: null, vong_nguc: null, vong_eo: null, ghi_chu: "Dài bàn chân 22.0 - 22.5 cm" },
+      "36": { chieu_cao_min: null, chieu_cao_max: null, can_nang_min: null, can_nang_max: null, vong_nguc: null, vong_eo: null, ghi_chu: "Dài bàn chân 22.5 - 23.0 cm" },
+      "37": { chieu_cao_min: null, chieu_cao_max: null, can_nang_min: null, can_nang_max: null, vong_nguc: null, vong_eo: null, ghi_chu: "Dài bàn chân 23.0 - 23.5 cm" },
+      "38": { chieu_cao_min: null, chieu_cao_max: null, can_nang_min: null, can_nang_max: null, vong_nguc: null, vong_eo: null, ghi_chu: "Dài bàn chân 23.5 - 24.0 cm" },
+      "39": { chieu_cao_min: null, chieu_cao_max: null, can_nang_min: null, can_nang_max: null, vong_nguc: null, vong_eo: null, ghi_chu: "Dài bàn chân 24.0 - 24.5 cm" },
+      "40": { chieu_cao_min: null, chieu_cao_max: null, can_nang_min: null, can_nang_max: null, vong_nguc: null, vong_eo: null, ghi_chu: "Dài bàn chân 24.5 - 25.0 cm" },
+      "41": { chieu_cao_min: null, chieu_cao_max: null, can_nang_min: null, can_nang_max: null, vong_nguc: null, vong_eo: null, ghi_chu: "Dài bàn chân 25.0 - 25.5 cm" },
+      "42": { chieu_cao_min: null, chieu_cao_max: null, can_nang_min: null, can_nang_max: null, vong_nguc: null, vong_eo: null, ghi_chu: "Dài bàn chân 25.5 - 26.0 cm" },
+      "43": { chieu_cao_min: null, chieu_cao_max: null, can_nang_min: null, can_nang_max: null, vong_nguc: null, vong_eo: null, ghi_chu: "Dài bàn chân 26.0 - 26.5 cm" },
+      FREESIZE: { chieu_cao_min: null, chieu_cao_max: null, can_nang_min: null, can_nang_max: null, vong_nguc: null, vong_eo: null, ghi_chu: "Vòng đầu 54 - 58 cm (có dây tăng giảm)" },
+      "54-56CM": { chieu_cao_min: null, chieu_cao_max: null, can_nang_min: null, can_nang_max: null, vong_nguc: null, vong_eo: null, ghi_chu: "Vòng đầu 54 - 56 cm (size S/M)" },
+      "56-58CM": { chieu_cao_min: null, chieu_cao_max: null, can_nang_min: null, can_nang_max: null, vong_nguc: null, vong_eo: null, ghi_chu: "Vòng đầu 56 - 58 cm (size M/L)" },
+      "58-60CM": { chieu_cao_min: null, chieu_cao_max: null, can_nang_min: null, can_nang_max: null, vong_nguc: null, vong_eo: null, ghi_chu: "Vòng đầu 58 - 60 cm (size L/XL)" },
     };
 
+    const clothingDefaultNames = new Set(["XS", "S", "M", "L", "XL"]);
     const targetSizeIds =
       selectedSizesForGen.length > 0
         ? selectedSizesForGen
-        : options.sizes.map((s) => Number(s.ma_size));
+        : options.sizes
+            .filter((s) => clothingDefaultNames.has(s.ten_size.trim().toUpperCase()))
+            .map((s) => Number(s.ma_size));
 
     const existingIds = new Set(sizeGuides.map((g) => Number(g.ma_size)));
     const additions: AdminProductSizeGuide[] = [];

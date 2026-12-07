@@ -19,10 +19,21 @@ import clothingRackRoutes from "./routes/clothing-rack.routes.js";
 import tryonRoutes from "./routes/tryon.routes.js";
 import paymentRoutes from "./routes/payment.routes.js";
 import { errorMiddleware } from "./middlewares/error.middleware.js";
+import { createRateLimiter } from "./middlewares/rate-limit.middleware.js";
 import path from "path";
 import { fileURLToPath } from "url";
 
 const app = express();
+app.disable("x-powered-by");
+
+// Thiết lập các HTTP security header cơ bản
+app.use((req, res, next) => {
+  res.setHeader("X-Content-Type-Options", "nosniff");
+  res.setHeader("X-Frame-Options", "DENY");
+  res.setHeader("Referrer-Policy", "strict-origin-when-cross-origin");
+  res.setHeader("Permissions-Policy", "camera=(), microphone=(), geolocation=(self)");
+  next();
+});
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
@@ -82,10 +93,30 @@ app.get("/", (req, res) => {
   });
 });
 
+const authLimiter = createRateLimiter({
+  windowMs: 15 * 60 * 1000,
+  max: 30,
+  message: "Quá nhiều yêu cầu xác thực. Vui lòng thử lại sau ít phút.",
+});
+const aiChatLimiter = createRateLimiter({
+  windowMs: 5 * 60 * 1000,
+  max: 40,
+  message: "Bạn gửi tin nhắn quá nhanh. Vui lòng chờ một lát rồi thử lại.",
+});
+const tryOnLimiter = createRateLimiter({
+  windowMs: 5 * 60 * 1000,
+  max: 20,
+  message: "Bạn gửi yêu cầu thử đồ quá nhanh. Vui lòng thử lại sau ít phút.",
+});
+
 // API AI và chatbot
+app.use("/api/ai/chat", aiChatLimiter);
 app.use("/api/ai", aiRoutes);
 
 // API xác thực tài khoản
+app.use("/api/auth/login", authLimiter);
+app.use("/api/auth/register", authLimiter);
+app.use("/api/auth/google", authLimiter);
 app.use("/api/auth", authRoutes);
 
 // API sản phẩm
@@ -119,7 +150,7 @@ app.use("/api", settingsRoutes);
 app.use("/api", clothingRackRoutes);
 
 // API Thử quần áo ảo (Fal.ai Virtual Try-On)
-app.use("/api/try-on", tryonRoutes);
+app.use("/api/try-on", tryOnLimiter, tryonRoutes);
 
 // API Thanh toán SePay (VietQR & Webhook)
 app.use("/api/payment", paymentRoutes);
