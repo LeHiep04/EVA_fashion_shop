@@ -1,4 +1,5 @@
 
+import axios from "axios";
 import api from "./api";
 
 export interface ShippingAddress {
@@ -82,17 +83,27 @@ export async function getMyAddresses() {
 }
 
 export async function createCheckoutOrder(data: CreateOrderData) {
-  const response = await api.post<{
-    success: boolean;
-    message: string;
-    data: CreatedOrder;
-  }>("/checkout", data);
+  try {
+    const response = await api.post<{
+      success: boolean;
+      message: string;
+      data: CreatedOrder;
+    }>("/checkout", data);
 
-  if (!response.data.success) {
-    throw new Error(response.data.message || "Đặt hàng thất bại.");
+    if (!response.data.success) {
+      throw new Error(response.data.message || "Đặt hàng thất bại.");
+    }
+
+    return response.data.data;
+  } catch (error) {
+    if (axios.isAxiosError(error)) {
+      const serverMessage = (error.response?.data as { message?: string } | undefined)?.message;
+      if (serverMessage) {
+        throw new Error(serverMessage, { cause: error });
+      }
+    }
+    throw error;
   }
-
-  return response.data.data;
 }
 
 export type AddressFormData = Omit<ShippingAddress, "ma_dia_chi" | "mac_dinh"> & {
