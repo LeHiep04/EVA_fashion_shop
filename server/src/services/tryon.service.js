@@ -295,7 +295,10 @@ export async function generateVirtualTryOn({
       30000
     );
 
-    // 3. Gọi model fal-ai/fashn/tryon/v1.6 với chế độ quality & segmentation_free để giữ chính xác từng chi tiết áo
+    // 3. Gọi model fal-ai/fashn/tryon/v1.6:
+    //    - Chỉ bật segmentation_free cho tops (áo) để giữ chi tiết tự nhiên.
+    //    - Với bottoms / one-pieces / auto phải tắt segmentation_free để AI xóa sạch váy/quần dài cũ khi thử váy ngắn.
+    const useSegmentationFree = normalizedCategory === "tops";
     const result = await withTimeout(
       fal.subscribe("fal-ai/fashn/tryon/v1.6", {
         input: {
@@ -304,7 +307,7 @@ export async function generateVirtualTryOn({
           category: normalizedCategory,
           mode: normalizedMode,
           garment_photo_type: normalizedPhotoType,
-          segmentation_free: true,
+          segmentation_free: useSegmentationFree,
           output_format: "png",
         },
       }),
