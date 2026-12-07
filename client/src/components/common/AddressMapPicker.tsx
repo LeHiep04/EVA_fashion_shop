@@ -251,27 +251,50 @@ export default function AddressMapPicker({
 
     const timer = setTimeout(async () => {
       try {
-        const res = await fetch(
-          `https://nominatim.openstreetmap.org/search?format=json&q=${encodeURIComponent(trimmed)}&countrycodes=vn&limit=1`,
-          {
-            headers: {
-              "Accept-Language": "vi,en;q=0.9",
-            },
-          }
-        );
-        if (!res.ok) return;
-        const data: NominatimPlace[] = await res.json();
-        const first = data[0];
-        if (!first) return;
+        const parts = trimmed.split(",").map((p) => p.trim()).filter(Boolean);
+        const streetRaw = parts[0] || "";
+        const streetNoNum = streetRaw.replace(/^\d+[A-Za-z0-9/\-\s]*\s+/, "").trim();
+        const cityPart = parts.length > 1 ? parts[parts.length - 1] : "";
 
-        const lat = parseFloat(first.lat);
-        const lng = parseFloat(first.lon);
+        const candidates = Array.from(
+          new Set(
+            [
+              trimmed,
+              streetNoNum && cityPart ? `${streetNoNum}, ${cityPart}` : "",
+              streetRaw && cityPart ? `${streetRaw}, ${cityPart}` : "",
+              parts.length >= 2 ? parts.slice(1).join(", ") : "",
+            ].filter((q) => q.length >= 4)
+          )
+        );
+
+        let found: NominatimPlace | undefined;
+        for (const query of candidates) {
+          const res = await fetch(
+            `https://nominatim.openstreetmap.org/search?format=json&q=${encodeURIComponent(query)}&countrycodes=vn&limit=1`,
+            {
+              headers: {
+                "Accept-Language": "vi,en;q=0.9",
+              },
+            }
+          );
+          if (!res.ok) continue;
+          const data: NominatimPlace[] = await res.json();
+          if (data[0]) {
+            found = data[0];
+            break;
+          }
+        }
+
+        if (!found) return;
+
+        const lat = parseFloat(found.lat);
+        const lng = parseFloat(found.lon);
         if (!Number.isFinite(lat) || !Number.isFinite(lng)) return;
 
         lastMapSyncedTextRef.current = trimmed;
         markerRef.current?.setLatLng([lat, lng]);
         mapInstanceRef.current?.flyTo([lat, lng], 16, { duration: 0.6 });
-        setCurrentAddressText(first.display_name || trimmed);
+        setCurrentAddressText(found.display_name || trimmed);
       } catch {
         // Bỏ qua lỗi mạng khi đang gõ
       }
