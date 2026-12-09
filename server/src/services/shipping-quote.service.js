@@ -1,5 +1,6 @@
 import { createHash, randomBytes } from "node:crypto";
 import db from "../config/database.js";
+import { GHN_STAGING_BASE_URL } from "./ghn.service.js";
 import { getCustomerId, hasShippingAddressSchema, isStandardizedAddress } from "./address.service.js";
 import { calculateOrderPricing, normalizeCartItems, readCartInteger } from "./cart-pricing.service.js";
 import { getGhnShippingQuote, readGhnShippingConfig } from "./ghn-shipping.service.js";
@@ -125,7 +126,10 @@ export function reserveShippingQuote(quoteId, context) {
   }
   record.state = "reserved";
   return {
-    snapshot: { ...quote, quoted_at: record.quotedAt, pickup: record.pickup },
+    snapshot: {
+      ...quote, quoted_at: record.quotedAt, pickup: record.pickup,
+      environment: record.baseUrl === GHN_STAGING_BASE_URL ? "STAGING" : "PRODUCTION",
+    },
     assertFresh() {
       if (record.expiresAt <= Date.now()) throw expiredQuote();
     },

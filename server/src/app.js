@@ -35,6 +35,15 @@ const allowedOrigins = [
   "https://eva-fashion-shop.vercel.app",
 ];
 
+app.use((req, res, next) => {
+  // Match the raw path before CORS, route parameter decoding or body parsing.
+  if (/^\/api\/orders\/[^/]+\/shipments(?:\/|$)/i.test(req.path)) {
+    res.locals.shipmentEndpoint = true;
+    res.set("Cache-Control", "no-store");
+  }
+  next();
+});
+
 app.use(
   cors({
     origin: (origin, callback) => {
@@ -55,12 +64,15 @@ app.use(
         return callback(null, true);
       }
 
-      callback(new Error("Không cho phép truy cập từ domain này."));
+      callback(Object.assign(new Error("Không cho phép truy cập từ domain này."), { status: 403 }));
     },
   })
 );
 
-app.use(express.json({ limit: "1mb" }));
+const parseJson = express.json({ limit: "1mb" });
+app.use((req, res, next) => {
+  return res.locals.shipmentEndpoint ? next() : parseJson(req, res, next);
+});
 
 app.get("/", (req, res) => {
   res.json({

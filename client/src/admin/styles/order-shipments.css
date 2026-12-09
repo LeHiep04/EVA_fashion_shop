@@ -1,0 +1,327 @@
+.shipment-panel {
+  padding: 16px;
+  border: 1px solid #e9e4e5;
+  border-radius: 10px;
+  background: #fbfafb;
+}
+
+.shipment-panel .shipment-header,
+.shipment-heading,
+.shipment-actions,
+.shipment-attempt-header,
+.shipment-confirm-header,
+.shipment-confirm-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.shipment-panel .shipment-header,
+.shipment-attempt-header,
+.shipment-confirm-header {
+  justify-content: space-between;
+}
+
+.shipment-icon {
+  display: grid;
+  flex: 0 0 39px;
+  height: 39px;
+  place-items: center;
+  color: #884d5b;
+  background: #f5e9ed;
+  border-radius: 8px;
+}
+
+.shipment-panel .shipment-heading h3,
+.shipment-panel .shipment-heading p,
+.shipment-attempt h4,
+.shipment-confirm h3 { margin: 0; }
+
+.shipment-panel .shipment-heading p,
+.shipment-environment { color: #696168; font-size: 12px; }
+
+.shipment-panel .shipment-cost {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 8px;
+  margin: 14px 0 0;
+  padding-top: 12px;
+  border-top: 1px solid #ece6e8;
+}
+
+.shipment-cost span { margin-left: auto; color: #696168; }
+
+.shipment-panel .shipment-note,
+.shipment-panel .shipment-empty { margin: 10px 0 0; }
+
+.shipment-panel .shipment-feedback {
+  margin: 10px 0 0;
+  padding: 9px 11px;
+  border-radius: 6px;
+  background: #f3f0f4;
+  color: #48414c;
+}
+
+.shipment-panel .shipment-feedback.success { background: #e7f4ec; color: #225b38; }
+.shipment-panel .shipment-feedback.warning { background: #fff3da; color: #754c09; }
+.shipment-panel .shipment-feedback.error { background: #fcebec; color: #852b37; }
+
+.shipment-history { display: grid; gap: 10px; padding: 0; margin: 13px 0 0; list-style: none; }
+
+.shipment-attempt {
+  min-width: 0;
+  padding: 13px;
+  border: 1px solid #e9e4e5;
+  border-radius: 8px;
+  background: white;
+}
+
+.shipment-attempt-header { align-items: flex-start; }
+.shipment-attempt-header h4 { font-size: 14px; }
+
+.shipment-badge {
+  display: inline-flex;
+  align-items: center;
+  min-height: 24px;
+  padding: 3px 8px;
+  border-radius: 12px;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.35;
+}
+
+.shipment-badge.confirmed { background: #e4f3e9; color: #235b39; }
+.shipment-badge.pending { background: #fff3da; color: #754c09; }
+.shipment-badge.failed { background: #fcebec; color: #852b37; }
+.shipment-badge.muted { background: #efedf0; color: #574e59; }
+
+.shipment-fields,
+.shipment-confirm-data {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px 16px;
+  margin: 12px 0;
+}
+
+.shipment-fields > div,
+.shipment-confirm-data > div { min-width: 0; }
+.shipment-fields dt,
+.shipment-confirm-data dt { font-size: 12px; color: #696168; }
+.shipment-fields dd,
+.shipment-confirm-data dd { margin: 4px 0 0; font-size: 13px; font-weight: 600; overflow-wrap: anywhere; }
+
+.shipment-panel .shipment-button,
+.shipment-confirm .shipment-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  min-height: 38px;
+  padding: 7px 11px;
+  border: 1px solid #ded7d9;
+  border-radius: 7px;
+  background: white;
+  color: #423940;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.shipment-panel .shipment-button:hover:not(:disabled),
+.shipment-confirm .shipment-button:hover:not(:disabled) { background: #f5f1f3; }
+.shipment-panel .shipment-button:disabled { cursor: not-allowed; opacity: 0.55; }
+.shipment-attempt .shipment-button { margin-top: 9px; }
+.shipment-button:focus-visible,
+.shipment-panel .orders-update-button:focus-visible,
+.shipment-confirm button:focus-visible { outline: 2px solid #884d5b; outline-offset: 2px; }
+
+.shipment-confirm {
+  width: min(460px, calc(100% - 24px));
+  padding: 20px;
+  border: 0;
+  border-radius: 12px;
+  color: #252525;
+  box-shadow: 0 15px 45px #0003;
+}
+
+.shipment-confirm::backdrop { background: #1c14226b; }
+.shipment-confirm h3 { font-size: 17px; }
+.shipment-confirm p { color: #504b50; font-size: 13px; line-height: 1.6; }
+.shipment-confirm-actions { justify-content: flex-end; flex-wrap: wrap; }
+.shipment-confirm-data { padding: 12px; background: #f7f3f5; border-radius: 7px; }
+
+@media (max-width: 640px) {
+  .shipment-panel .shipment-header { align-items: stretch; flex-direction: column; }
+  .shipment-actions { flex-wrap: wrap; }
+  .shipment-panel .shipment-cost span { flex-basis: 100%; margin-left: 0; }
+  .shipment-fields { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
+@media (max-width: 360px) {
+  .shipment-fields,
+  .shipment-confirm-data { grid-template-columns: 1fr; }
+}
+
+/* ================================
+   SHIPMENT ACTIONS
+================================ */
+
+.shipment-attempt-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.shipment-attempt-actions .shipment-button {
+  margin-top: 0;
+}
+
+/* ================================
+   CANCEL SHIPMENT BUTTON
+================================ */
+
+.shipment-panel .shipment-danger-button,
+.shipment-confirm .shipment-danger-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+
+  min-height: 38px;
+  padding: 7px 12px;
+
+  border: 1px solid #b33c48;
+  border-radius: 7px;
+
+  background: #b33c48;
+  color: #fff;
+
+  font-size: 12px;
+  font-weight: 600;
+
+  cursor: pointer;
+
+  transition:
+    background-color 0.2s ease,
+    border-color 0.2s ease;
+}
+
+.shipment-panel
+.shipment-danger-button:hover:not(:disabled),
+
+.shipment-confirm
+.shipment-danger-button:hover:not(:disabled) {
+  background: #942d38;
+  border-color: #942d38;
+}
+
+.shipment-panel .shipment-danger-outline {
+  background: #fff;
+  color: #a63440;
+  border-color: #e4b9be;
+}
+
+.shipment-panel
+.shipment-danger-outline:hover:not(:disabled) {
+  background: #fcebed;
+  color: #942d38;
+  border-color: #c97680;
+}
+
+.shipment-panel .shipment-danger-button:disabled,
+.shipment-confirm .shipment-danger-button:disabled,
+.shipment-cancel-confirm button:disabled {
+  cursor: not-allowed;
+  opacity: 0.55;
+}
+
+.shipment-panel
+.shipment-danger-button:focus-visible,
+
+.shipment-confirm
+.shipment-danger-button:focus-visible {
+  outline: 2px solid #b33c48;
+  outline-offset: 2px;
+}
+
+/* ================================
+   CANCEL CONFIRM MODAL
+================================ */
+
+.shipment-cancel-confirm {
+  box-sizing: border-box;
+  max-height: calc(100dvh - 24px);
+  overflow-y: auto;
+}
+
+.shipment-cancel-confirm
+.shipment-confirm-header h3 {
+  color: #852b37;
+}
+
+.shipment-cancel-warning {
+  margin: 14px 0;
+  padding: 12px;
+
+  border: 1px solid #efd0d4;
+  border-radius: 8px;
+
+  background: #fff2f3;
+}
+
+.shipment-cancel-warning-title {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+
+  color: #852b37;
+  font-size: 13px;
+}
+
+.shipment-cancel-warning-title svg {
+  flex-shrink: 0;
+}
+
+.shipment-cancel-confirm
+.shipment-cancel-warning p {
+  margin: 8px 0 0;
+
+  color: #73434a;
+  font-size: 12px;
+  line-height: 1.6;
+}
+
+/* ================================
+   RESPONSIVE
+================================ */
+
+@media (max-width: 640px) {
+  .shipment-attempt-actions {
+    align-items: stretch;
+  }
+
+  .shipment-attempt-actions > button {
+    flex: 1 1 150px;
+  }
+
+  .shipment-cancel-confirm
+  .shipment-confirm-data {
+    grid-template-columns:
+      repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 360px) {
+  .shipment-cancel-confirm
+  .shipment-confirm-data {
+    grid-template-columns: 1fr;
+  }
+
+  .shipment-cancel-confirm
+  .shipment-confirm-actions > button {
+    flex: 1 1 100%;
+  }
+}

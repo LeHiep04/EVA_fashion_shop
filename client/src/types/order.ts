@@ -1,5 +1,8 @@
 
 import type { ShippingAddress, ShippingQuote } from "../services/checkoutService";
+import type { ShipmentEnvironment } from "./shipment";
+
+export type AdminOrderId = number | string;
 
 export type OrderStatus =
   | "PENDING"
@@ -21,7 +24,7 @@ export interface OrderItem {
 }
 
 export interface Order {
-  ma_dh: number;
+  ma_dh: AdminOrderId;
   ma_kh: number;
   ho_ten: string;
   so_dien_thoai: string | null;
@@ -57,6 +60,7 @@ export interface OrderShippingFields {
   shipping_quote_snapshot?: (ShippingQuote & {
     quoted_at: string;
     pickup: { shop_id: number; district_id: number; ward_code: string };
+    environment?: ShipmentEnvironment;
   }) | null;
   estimated_delivery_at?: string | null;
 }
@@ -70,7 +74,7 @@ export interface OrderDetail extends Order, OrderShippingFields {
 }
 
 export interface OrderStatusChange {
-  ma_dh: number;
+  ma_dh: AdminOrderId;
   trang_thai: OrderStatus;
   trang_thai_truoc: OrderStatus;
   trang_thai_tiep_theo: OrderStatus[];

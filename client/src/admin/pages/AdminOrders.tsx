@@ -24,16 +24,25 @@ import {
 } from "../../services/orderService";
 
 import type {
+  AdminOrderId,
   Order,
   OrderDetail,
   OrderStats,
   OrderStatus,
   OrderStatusChange,
 } from "../../types/order";
+
 import { getOrderPaymentStatusLabel, getOrderStatusLabel, orderStatusLabels } from "../../utils/orderStatus";
 import { notifyFlashSaleChanged } from "../../hooks/useFlashSale";
 
 import OrderShippingInfo from "../../components/common/OrderShippingInfo";
+import { orderIdentifier } from "../../services/shipmentService";
+import OrderShipmentPanel from "../components/OrderShipmentPanel";
+import { isShipmentBusy, useOrderShipments } from "../hooks/useOrderShipments";
+import {
+  shipmentStatusBlock,
+  shipmentReturnToPackingBlock,
+} from "../utils/shipmentPresentation";
 
 import "../styles/orders.css";
 
@@ -95,8 +104,11 @@ function AdminOrders() {
   const [message, setMessage] = useState("");
   const listRequest = useRef<AbortController | null>(null);
   const detailRequest = useRef<AbortController | null>(null);
+  const visibleOrderId = useRef<string | null>(null);
+  const statusSaving = useRef(false);
   const stats = loadedStats ?? emptyStats;
   const nextStatuses = selectedOrder?.trang_thai_tiep_theo ?? [];
+  const selectedOrderId = orderIdentifier(selectedOrder?.ma_dh);
 
   const loadData = useCallback(async () => {
     listRequest.current?.abort();
@@ -134,9 +146,12 @@ function AdminOrders() {
     };
   }, [loadData]);
 
-  useEffect(() => () => detailRequest.current?.abort(), []);
+  useEffect(() => () => {
+    visibleOrderId.current = null;
+    detailRequest.current?.abort();
+  }, []);
 
-  const loadDetail = async (id: number) => {
+  const loadDetail = async (id: string) => {
     detailRequest.current?.abort();
     const controller = new AbortController();
     detailRequest.current = controller;
@@ -145,7 +160,8 @@ function AdminOrders() {
 
     try {
       const detail = await getOrderById(id, controller.signal);
-      if (controller.signal.aborted) return;
+      if (controller.signal.aborted || visibleOrderId.current !== id) return;
+      if (orderIdentifier(detail.ma_dh) !== id) throw new Error("Mã đơn trong phản hồi không khớp với đơn đã chọn.");
       setSelectedOrder(detail);
       setSelectedStatus("");
       setUpdateError((error) => error?.status === 409 ? null : error);
@@ -159,7 +175,73 @@ function AdminOrders() {
     }
   };
 
-  const handleViewDetail = (id: number) => {
+  const shipments = useOrderShipments(selectedOrderId, id => {
+    if (visibleOrderId.current === id) void loadDetail(id);
+  });
+  const legacyWithoutShipmentSchema = selectedOrder && selectedOrder.shipping_quote_snapshot?.provider !== "GHN"
+    && shipments.error?.code === "SHIPMENT_SCHEMA_NOT_READY";
+  const historyForStatus = shipments.rows ?? (legacyWithoutShipmentSchema ? [] : undefined);
+  const statusBlock = (next: OrderStatus) => {
+    if (shipments.busy) {
+      return "Đang xử lý vận đơn GHN. Vui lòng chờ kết quả trước khi cập nhật đơn hàng.";
+    }
+
+    if (shipments.cancelUncertain) {
+      return "Kết quả hủy vận đơn chưa được xác minh. Hãy đối soát trước khi cập nhật đơn hàng.";
+    }
+
+    if (detailError) {
+      return "Cần làm mới chi tiết đơn hàng trước khi cập nhật trạng thái.";
+    }
+    if (
+      selectedOrder?.trang_thai === "SHIPPING" &&
+      next === "PACKING"
+    ) {
+      return shipmentReturnToPackingBlock(
+        shipments.rows,
+        shipments.uncertain,
+        Boolean(shipments.busy)
+      );
+    }
+    const shipmentBlock = shipmentStatusBlock(
+      next,
+      historyForStatus,
+      shipments.uncertain,
+      Boolean(shipments.busy)
+    );
+
+    if (shipmentBlock) {
+      return shipmentBlock;
+    }
+
+    const usesGhn =
+      selectedOrder?.shipping_quote_snapshot?.provider === "GHN";
+
+    const hasActiveShipment =
+      shipments.rows?.some(
+        row => row.is_active === 1
+      );
+
+    if (
+      usesGhn &&
+      (next === "SHIPPING" || next === "COMPLETED") &&
+      !hasActiveShipment
+    ) {
+      return "Đơn có báo giá GHN cần vận đơn đang hoạt động và đã được xác minh.";
+    }
+
+    return null;
+  };
+  const blockedStatuses = nextStatuses.map(value => ({ value, reason: statusBlock(value) }));
+  const selectedStatusBlocked = Boolean(selectedStatus && statusBlock(selectedStatus));
+
+  const handleViewDetail = (value: AdminOrderId) => {
+    const id = orderIdentifier(value);
+    if (!id) {
+      setDetailError("Mã đơn hàng chưa được cung cấp ở dạng chính xác. Không thể mở chi tiết đơn này.");
+      return;
+    }
+    visibleOrderId.current = id;
     setSelectedOrder(null);
     setSelectedStatus("");
     setUpdateError(null);
@@ -168,7 +250,8 @@ function AdminOrders() {
   };
 
   const closeDetail = () => {
-    if (saving) return;
+    if (statusSaving.current) return;
+    visibleOrderId.current = null;
     detailRequest.current?.abort();
     setDetailLoading(false);
     setSelectedOrder(null);
@@ -177,21 +260,39 @@ function AdminOrders() {
   };
 
   const handleUpdateStatus = async () => {
-    if (!selectedOrder || !selectedStatus || !nextStatuses.includes(selectedStatus) || saving || detailLoading || updateError?.status === 409) return;
+    if (
+      !selectedOrder ||
+      !selectedOrderId ||
+      !selectedStatus ||
+      !nextStatuses.includes(selectedStatus) ||
+      statusSaving.current ||
+      detailLoading ||
+      Boolean(detailError) ||
+      selectedStatusBlocked ||
+      updateError?.status === 409 ||
+      shipments.cancelUncertain ||
+      isShipmentBusy(selectedOrderId)
+    ) {
+      return;
+    }
     const statsBeforeSave = loadedStats;
+    statusSaving.current = true;
     setSaving(true);
     setUpdateError(null);
     setMessage("");
     let saved: OrderStatusChange;
     try {
-      saved = await updateOrderStatus(selectedOrder.ma_dh, selectedStatus, selectedOrder.trang_thai);
+      saved = await updateOrderStatus(selectedOrderId, selectedStatus, selectedOrder.trang_thai);
+      if (orderIdentifier(saved.ma_dh) !== selectedOrderId) throw new Error("Mã đơn trong phản hồi cập nhật không khớp.");
     } catch (error) {
       setUpdateError(getOrderApiError(error, "Không thể cập nhật trạng thái đơn hàng."));
       return;
     } finally {
+      statusSaving.current = false;
       setSaving(false);
     }
 
+    if (visibleOrderId.current !== selectedOrderId) return;
     listRequest.current?.abort();
     setSelectedOrder({
       ...selectedOrder,
@@ -200,7 +301,7 @@ function AdminOrders() {
     });
     setSelectedStatus("");
     setOrders((rows) => rows.flatMap((order) => {
-      if (order.ma_dh !== saved.ma_dh) return [order];
+      if (orderIdentifier(order.ma_dh) !== selectedOrderId) return [order];
       return status === "ALL" || status === saved.trang_thai ? [{ ...order, trang_thai: saved.trang_thai }] : [];
     }));
     if (statsBeforeSave && saved.trang_thai !== saved.trang_thai_truoc) {
@@ -221,7 +322,8 @@ function AdminOrders() {
       setMessage("Cập nhật trạng thái đơn hàng thành công.");
     }
 
-    void loadDetail(saved.ma_dh);
+    void loadDetail(selectedOrderId);
+    shipments.reload();
     void loadData();
   };
 
@@ -487,6 +589,9 @@ function AdminOrders() {
                 <OrderShippingInfo order={selectedOrder} />
               </section>
 
+              {selectedOrderId && <OrderShipmentPanel key={selectedOrderId} order={selectedOrder}
+                orderId={selectedOrderId} state={shipments} orderBusy={saving || detailLoading || Boolean(detailError)} />}
+
               <section className="orders-detail-section">
                 <h3>Sản phẩm trong đơn</h3>
 
@@ -582,7 +687,8 @@ function AdminOrders() {
                     {detailError && <div role="alert">{detailError}</div>}
                     {message && loadError && <div role="alert">{loadError}</div>}
                     <button type="button" className="orders-refresh" disabled={detailLoading || loading || saving} onClick={() => {
-                      void loadDetail(selectedOrder.ma_dh);
+                      if (selectedOrderId) void loadDetail(selectedOrderId);
+                      shipments.reload();
                       void loadData();
                     }}>Thử làm mới dữ liệu</button>
                   </div>
@@ -593,11 +699,20 @@ function AdminOrders() {
                     <select
                       aria-label="Chọn trạng thái tiếp theo"
                       value={selectedStatus}
-                      disabled={saving || detailLoading || updateError?.status === 409}
+                      disabled={
+                        saving ||
+                        detailLoading ||
+                        Boolean(detailError) ||
+                        Boolean(shipments.busy) ||
+                        shipments.cancelUncertain ||
+                        updateError?.status === 409
+                      }
                       onChange={(event) => setSelectedStatus(event.target.value as OrderStatus | "")}
                     >
                       <option value="" disabled>Chọn trạng thái tiếp theo</option>
-                      {nextStatuses.map((value) => <option key={value} value={value}>{getOrderStatusLabel(value)}</option>)}
+                      {blockedStatuses.map(({ value, reason }) => (
+                        <option key={value} value={value} disabled={Boolean(reason)}>{getOrderStatusLabel(value)}</option>
+                      ))}
                     </select>
                   ) : (
                     <p>{selectedOrder.trang_thai === "COMPLETED" || selectedOrder.trang_thai === "CANCELLED"
@@ -609,12 +724,25 @@ function AdminOrders() {
                     type="button"
                     className="orders-update-button"
                     onClick={handleUpdateStatus}
-                    disabled={saving || detailLoading || !selectedStatus || !nextStatuses.includes(selectedStatus) || updateError?.status === 409}
+                    disabled={
+                      saving ||
+                      detailLoading ||
+                      Boolean(detailError) ||
+                      Boolean(shipments.busy) ||
+                      shipments.cancelUncertain ||
+                      !selectedStatus ||
+                      !nextStatuses.includes(selectedStatus) ||
+                      selectedStatusBlocked ||
+                      updateError?.status === 409
+                    }
                   >
                     <Save size={16} />
                     {saving ? "Đang lưu..." : "Cập nhật"}
                   </button>
                 </div>
+                {blockedStatuses.filter(({ reason }) => reason).map(({ value, reason }) => (
+                  <p key={value}><strong>{getOrderStatusLabel(value)}</strong> · {reason}</p>
+                ))}
               </section>
             </div>
           </div>

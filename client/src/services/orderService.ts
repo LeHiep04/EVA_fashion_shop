@@ -1,7 +1,7 @@
 
 import { isAxiosError } from "axios";
 import api from "./api";
-import type { Order, OrderDetail as AdminOrderDetail, OrderStats, OrderStatus, OrderStatusChange, OrderShippingFields } from "../types/order";
+import type { AdminOrderId, Order, OrderDetail as AdminOrderDetail, OrderStats, OrderStatus, OrderStatusChange, OrderShippingFields } from "../types/order";
 
 export interface MyOrder {
   ma_dh: number;
@@ -106,7 +106,7 @@ export const getOrders = async (params?: {
 };
 
 // ADMIN: Lấy chi tiết đơn hàng
-export const getOrderById = async (id: number, signal?: AbortSignal) => {
+export const getOrderById = async (id: AdminOrderId, signal?: AbortSignal) => {
   const response = await api.get<ApiResponse<AdminOrderDetail>>(`/orders/${id}`, { signal });
 
   if (!response.data.success) {
@@ -129,7 +129,7 @@ export const getOrderStats = async (signal?: AbortSignal) => {
 
 // ADMIN: Cập nhật trạng thái đơn hàng
 export const updateOrderStatus = async (
-  id: number,
+  id: AdminOrderId,
   trang_thai: OrderStatus,
   trang_thai_hien_tai: OrderStatus,
 ) => {

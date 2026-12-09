@@ -1,6 +1,12 @@
 
 import db from "../config/database.js";
+import { readOrderId, serializeOrderId } from "../utils/order-id.js";
 import { allowedTransitions, cancelOrder } from "../services/order.service.js";
+import {
+  assertShipmentAllowsOrderStatus,
+  assertShipmentAllowsReturnToPacking,
+  withShipmentTransaction,
+} from "../services/shipment.service.js";
 
 const ORDER_STATUSES = Object.keys(allowedTransitions);
 const statusLabels = {
@@ -81,7 +87,7 @@ export const getOrders = async (req, res, next) => {
 
     sql += " ORDER BY dh.ngay_dat DESC";
 
-    const [rows] = await db.query(sql, params);
+    const [rows] = await queryOrderDetail(sql, params);
 
     res.set("Cache-Control", "no-store").json({
       success: true,
@@ -97,6 +103,7 @@ function queryOrderDetail(sql, parameters) {
   return db.query({
     sql,
     typeCast(field, next) {
+      if (field.name === "ma_dh" && field.type === "LONGLONG") return serializeOrderId(field.string());
       return field.name === "estimated_delivery_at" ? field.string() : next();
     },
   }, parameters);
@@ -112,7 +119,8 @@ function serializeOrderDetail(order) {
 
 export const getOrderById = async (req, res, next) => {
   try {
-    const { id } = req.params;
+    const id = readOrderId(req.params.id);
+    if (!id) return res.status(400).json({ success: false, message: "Mã đơn hàng không hợp lệ." });
 
     const [orders] = await queryOrderDetail(
       `
@@ -140,7 +148,7 @@ export const getOrderById = async (req, res, next) => {
         INNER JOIN khach_hang kh ON dh.ma_kh = kh.ma_kh
         LEFT JOIN dia_chi dc ON dh.ma_dia_chi = dc.ma_dia_chi
         LEFT JOIN thanh_toan tt ON dh.ma_dh = tt.ma_dh
-        WHERE dh.ma_dh = ?
+        WHERE dh.ma_dh = CAST(? AS UNSIGNED)
       `,
       
       [id]
@@ -169,7 +177,7 @@ export const getOrderById = async (req, res, next) => {
           ON ct.ma_bien_the = bt.ma_bien_the
         INNER JOIN mau_sac ms ON bt.ma_mau = ms.ma_mau
         INNER JOIN kich_thuoc ks ON bt.ma_size = ks.ma_size
-        WHERE ct.ma_dh = ?
+        WHERE ct.ma_dh = CAST(? AS UNSIGNED)
       `,
       [id]
     );
@@ -214,10 +222,10 @@ export const getOrderStats = async (req, res, next) => {
 // Cập nhật trạng thái đơn hàng
 export const updateOrderStatus = async (req, res, next) => {
   try {
-    const id = Number(req.params.id);
+    const id = readOrderId(req.params.id);
     const { trang_thai, trang_thai_hien_tai } = req.body ?? {};
 
-    if (!Number.isSafeInteger(id) || id <= 0) {
+    if (!id) {
       return res.status(400).json({
         success: false,
         message: "Mã đơn hàng không hợp lệ.",
@@ -253,7 +261,7 @@ export const updateOrderStatus = async (req, res, next) => {
     }
 
     const [orders] = await db.query(
-      `SELECT trang_thai FROM don_hang WHERE ma_dh = ?`,
+      `SELECT trang_thai FROM don_hang WHERE ma_dh = CAST(? AS UNSIGNED)`,
       [id]
     );
 
@@ -270,7 +278,7 @@ export const updateOrderStatus = async (req, res, next) => {
     }
 
     const data = {
-      ma_dh: id,
+      ma_dh: serializeOrderId(id),
       trang_thai,
       trang_thai_truoc: currentStatus,
       trang_thai_tiep_theo: allowedTransitions[trang_thai],
@@ -291,14 +299,62 @@ export const updateOrderStatus = async (req, res, next) => {
       });
     }
 
-    const [result] = await db.query(
-      `UPDATE don_hang
-       SET trang_thai = ?
-       WHERE ma_dh = ? AND trang_thai = ?`,
-      [trang_thai, id, currentStatus]
-    );
+    const updateStatus = async (connection) => {
+      const [result] = await connection.query(
+        "UPDATE don_hang SET trang_thai = ? WHERE ma_dh = CAST(? AS UNSIGNED) AND trang_thai = ?",
+        [trang_thai, id, currentStatus],
+      );
+      return result.affectedRows === 1;
+    };
 
-    if (result.affectedRows === 0) return statusChangeConflict(res);
+    const returningToPacking =
+      currentStatus === "SHIPPING" &&
+      trang_thai === "PACKING";
+
+    const requiresShipmentTransaction =
+      returningToPacking ||
+      ["SHIPPING", "COMPLETED"].includes(
+        trang_thai
+      );
+
+    const updated = requiresShipmentTransaction
+      ? await withShipmentTransaction(
+          async connection => {
+            const [[locked]] =
+              await connection.query(
+                `SELECT trang_thai
+                FROM don_hang
+                WHERE ma_dh = CAST(? AS UNSIGNED)
+                FOR UPDATE`,
+                [id]
+              );
+
+            if (
+              locked?.trang_thai !== currentStatus
+            ) {
+              return false;
+            }
+
+            if (returningToPacking) {
+              await assertShipmentAllowsReturnToPacking(
+                connection,
+                id
+              );
+            } else {
+              await assertShipmentAllowsOrderStatus(
+                connection,
+                id,
+                trang_thai
+              );
+            }
+
+            return updateStatus(connection);
+          }
+        )
+      : await updateStatus(db);
+
+
+    if (!updated) return statusChangeConflict(res);
 
     res.json({
       success: true,

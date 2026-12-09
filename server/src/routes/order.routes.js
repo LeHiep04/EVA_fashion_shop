@@ -9,6 +9,10 @@ import {
   getMyOrders,
   getMyOrderById,
 } from "../controllers/order.controller.js";
+import {
+  cancelOrderShipment, createOrderShipment, getOrderShipment, getOrderShipmentCancelAttempt,
+  listOrderShipments, reconcileOrderShipment, reconcileOrderShipmentCancelAttempt,
+} from "../controllers/shipment.controller.js";
 
 import {
   authenticateToken,
@@ -53,6 +57,16 @@ router.get(
   authorizeRoles("ADMIN"),
   getOrderById
 );
+
+router.use("/:id/shipments", authenticateToken, authorizeRoles("ADMIN"), express.json({ limit: "1mb" }));
+
+router.post("/:id/shipments", createOrderShipment);
+router.get("/:id/shipments", listOrderShipments);
+router.get("/:id/shipments/:shipmentId", getOrderShipment);
+router.post("/:id/shipments/:shipmentId/reconcile", reconcileOrderShipment);
+router.post("/:id/shipments/:shipmentId/cancel", cancelOrderShipment);
+router.get("/:id/shipments/:shipmentId/cancel-attempts/:requestId", getOrderShipmentCancelAttempt);
+router.post("/:id/shipments/:shipmentId/cancel-attempts/:requestId/reconcile", reconcileOrderShipmentCancelAttempt);
 
 router.patch(
   "/:id/status",

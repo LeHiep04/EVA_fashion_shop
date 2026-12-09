@@ -1,13 +1,14 @@
 
 import { ShippingAddressError } from "../utils/shipping-address-error.js";
+import { ShipmentError } from "../utils/shipment-error.js";
 
 export function errorMiddleware(error, req, res, next) {
-  const isShippingAddressError = error instanceof ShippingAddressError;
+  const hasPublicErrorCode = error instanceof ShippingAddressError || error instanceof ShipmentError;
 
   const statusCode = error.status || error.statusCode || 500;
 
   // Chỉ ghi thông tin kỹ thuật an toàn, không ghi toàn bộ error.
-  if (!isShippingAddressError) {
+  if (!hasPublicErrorCode) {
     const errorCode =
       typeof error.code === "string" &&
       /^[A-Z][A-Z0-9_]{0,63}$/.test(error.code)
@@ -24,11 +25,19 @@ export function errorMiddleware(error, req, res, next) {
     return next(error);
   }
 
-  if (isShippingAddressError) {
+  if (hasPublicErrorCode) {
     return res.status(error.status).json({
       success: false,
       code: error.code,
       message: error.message,
+    });
+  }
+
+  if (res.locals.shipmentEndpoint) {
+    return res.status(statusCode).json({
+      success: false,
+      code: "SHIPMENT_REQUEST_FAILED",
+      message: statusCode >= 500 ? "Không thể xử lý vận đơn lúc này." : "Yêu cầu vận đơn không hợp lệ.",
     });
   }
 

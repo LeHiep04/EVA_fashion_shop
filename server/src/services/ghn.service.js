@@ -2,7 +2,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import { ShippingAddressError } from "../utils/shipping-address-error.js";
 
 const GHN_ROOT = "/shiip/public-api";
-const STAGING_BASE_URL = `https://dev-online-gateway.ghn.vn${GHN_ROOT}`;
+export const GHN_STAGING_BASE_URL = `https://dev-online-gateway.ghn.vn${GHN_ROOT}`;
 const PRODUCTION_BASE_URL = `https://online-gateway.ghn.vn${GHN_ROOT}`;
 const PAGE_SIZE = 200;
 const TTL_MS = 60 * 60 * 1000;
@@ -26,8 +26,8 @@ export function invalidLocation(message) {
 export function readGhnConfig() {
   const token = process.env.GHN_TOKEN?.trim();
   const shopId = readGhnId(process.env.GHN_SHOP_ID);
-  const baseUrl = (process.env.GHN_API_URL?.trim() || STAGING_BASE_URL).replace(/\/+$/, "");
-  if (!token || !shopId || (baseUrl !== STAGING_BASE_URL && baseUrl !== PRODUCTION_BASE_URL)) {
+  const baseUrl = (process.env.GHN_API_URL?.trim() || GHN_STAGING_BASE_URL).replace(/\/+$/, "");
+  if (!token || !shopId || (baseUrl !== GHN_STAGING_BASE_URL && baseUrl !== PRODUCTION_BASE_URL)) {
     return null;
   }
   return { token, shopId, baseUrl };

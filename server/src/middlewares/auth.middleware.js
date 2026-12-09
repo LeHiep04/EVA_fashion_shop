@@ -11,6 +11,7 @@ export const authenticateToken = (req, res, next) => {
   if (!token) {
     return res.status(401).json({
       success: false,
+      ...(res.locals.shipmentEndpoint && { code: "AUTH_REQUIRED" }),
       message: "Vui lòng đăng nhập.",
     });
   }
@@ -24,6 +25,7 @@ export const authenticateToken = (req, res, next) => {
   } catch {
     return res.status(401).json({
       success: false,
+      ...(res.locals.shipmentEndpoint && { code: "AUTH_INVALID" }),
       message: "Token không hợp lệ hoặc đã hết hạn.",
     });
   }
@@ -34,6 +36,7 @@ export const authorizeRoles = (...roles) => {
     if (!req.user || !roles.includes(req.user.vai_tro)) {
       return res.status(403).json({
         success: false,
+        ...(res.locals.shipmentEndpoint && { code: "AUTH_FORBIDDEN" }),
         message: "Bạn không có quyền truy cập.",
       });
     }

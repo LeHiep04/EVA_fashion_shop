@@ -1,11 +1,13 @@
 import db from "../config/database.js";
+import { serializeOrderId } from "../utils/order-id.js";
 import { groupFlashSaleQuantities, lockVoucherRows } from "./product-sale.service.js";
+import { assertShipmentAllowsOrderStatus } from "./shipment.service.js";
 
 export const allowedTransitions = {
   PENDING: ["CONFIRMED", "CANCELLED"],
   CONFIRMED: ["PACKING", "CANCELLED"],
   PACKING: ["SHIPPING", "CANCELLED"],
-  SHIPPING: ["COMPLETED"],
+  SHIPPING: ["COMPLETED", "PACKING"],
   COMPLETED: [],
   CANCELLED: [],
 };
@@ -26,7 +28,7 @@ export async function cancelOrder(id, { role, expectedStatus }) {
 
     const [[order]] = await connection.query(
       `SELECT trang_thai, ma_voucher, da_ghi_nhan_kho_va_luot
-       FROM don_hang WHERE ma_dh = ? FOR UPDATE`,
+       FROM don_hang WHERE ma_dh = CAST(? AS UNSIGNED) FOR UPDATE`,
       [id]
     );
     if (!order) throw orderError("Không tìm thấy đơn hàng.", 404);
@@ -40,12 +42,13 @@ export async function cancelOrder(id, { role, expectedStatus }) {
       if (!allowedTransitions[currentStatus]?.includes("CANCELLED")) {
         throw orderError("Trạng thái hiện tại không cho phép hủy đơn hàng.", 400);
       }
+      await assertShipmentAllowsOrderStatus(connection, id, "CANCELLED");
       if (order.da_ghi_nhan_kho_va_luot !== 1) {
         throw orderError("Đơn cũ cần được đối soát tồn kho và lượt khuyến mãi trước khi hủy.", 409);
       }
 
       const [[payment]] = await connection.query(
-        "SELECT phuong_thuc, trang_thai FROM thanh_toan WHERE ma_dh = ? FOR UPDATE",
+        "SELECT phuong_thuc, trang_thai FROM thanh_toan WHERE ma_dh = CAST(? AS UNSIGNED) FOR UPDATE",
         [id]
       );
       if (payment?.phuong_thuc !== "COD" || !["PENDING", "FAILED"].includes(payment.trang_thai)) {
@@ -54,7 +57,7 @@ export async function cancelOrder(id, { role, expectedStatus }) {
 
       const [items] = await connection.query(
         `SELECT ma_bien_the, ma_flash_sale, so_luong
-         FROM chi_tiet_don_hang WHERE ma_dh = ? ORDER BY ma_bien_the`,
+         FROM chi_tiet_don_hang WHERE ma_dh = CAST(? AS UNSIGNED) ORDER BY ma_bien_the`,
         [id]
       );
       if (!items.length || items.some(({ so_luong }) => !Number.isSafeInteger(so_luong) || so_luong <= 0)) {
@@ -85,7 +88,7 @@ export async function cancelOrder(id, { role, expectedStatus }) {
 
       if (payment.trang_thai === "PENDING") {
         const [result] = await connection.query(
-          "UPDATE thanh_toan SET trang_thai = 'FAILED' WHERE ma_dh = ? AND trang_thai = 'PENDING'",
+          "UPDATE thanh_toan SET trang_thai = 'FAILED' WHERE ma_dh = CAST(? AS UNSIGNED) AND trang_thai = 'PENDING'",
           [id]
         );
         if (result.affectedRows !== 1) {
@@ -93,7 +96,7 @@ export async function cancelOrder(id, { role, expectedStatus }) {
         }
       }
       const [result] = await connection.query(
-        "UPDATE don_hang SET trang_thai = 'CANCELLED' WHERE ma_dh = ? AND trang_thai = ?",
+        "UPDATE don_hang SET trang_thai = 'CANCELLED' WHERE ma_dh = CAST(? AS UNSIGNED) AND trang_thai = ?",
         [id, currentStatus]
       );
       if (result.affectedRows !== 1) {
@@ -103,7 +106,7 @@ export async function cancelOrder(id, { role, expectedStatus }) {
 
     await connection.commit();
     return {
-      ma_dh: id,
+      ma_dh: serializeOrderId(id),
       trang_thai: "CANCELLED",
       trang_thai_truoc: currentStatus,
       trang_thai_tiep_theo: allowedTransitions.CANCELLED,
