@@ -10,6 +10,7 @@ import {
   readWardCode,
 } from "./ghn.service.js";
 import { ShippingAddressError } from "../utils/shipping-address-error.js";
+import { readOrderId } from "../utils/order-id.js";
 
 const administrativeColumns = [
   "ghn_province_id", "ghn_district_id", "ghn_ward_code", "ghn_ward_id_v2", "ghn_address_version",
@@ -40,10 +41,13 @@ export async function hasShippingAddressSchema() {
 
 const customerNotFound = () => new ShippingAddressError(404, "CUSTOMER_NOT_FOUND", "Không tìm thấy thông tin khách hàng.");
 
-export const getCustomerId = async (ma_tk) => {
+export const getCustomerId = async (ma_tk, exact = false) => {
+  const accountId = exact ? readOrderId(ma_tk) : ma_tk;
+  if (exact && !accountId) throw new ShippingAddressError(401, "AUTH_INVALID", "Thông tin xác thực không hợp lệ.");
   const [rows] = await db.query(
-    "SELECT ma_kh FROM khach_hang WHERE ma_tk = ? LIMIT 1",
-    [ma_tk]
+    exact ? "SELECT CAST(ma_kh AS CHAR) AS ma_kh FROM khach_hang WHERE ma_tk = CAST(? AS UNSIGNED) LIMIT 1"
+      : "SELECT ma_kh FROM khach_hang WHERE ma_tk = ? LIMIT 1",
+    [accountId]
   );
   if (!rows.length) throw customerNotFound();
   return rows[0].ma_kh;
@@ -51,7 +55,7 @@ export const getCustomerId = async (ma_tk) => {
 
 export async function lockCustomerForAddressWrites(connection, ma_kh) {
   // Checkout also takes this lock before locking an address or inserting an order.
-  const [rows] = await connection.query("SELECT ma_kh FROM khach_hang WHERE ma_kh = ? FOR UPDATE", [ma_kh]);
+  const [rows] = await connection.query("SELECT ma_kh FROM khach_hang WHERE ma_kh = CAST(? AS UNSIGNED) FOR UPDATE", [ma_kh]);
   if (!rows.length) throw customerNotFound();
 }
 

@@ -27,6 +27,7 @@ const menuGroups = [
       { label: "Danh mục", path: "/admin/categories", icon: Tags },
       { label: "Kho hàng", path: "/admin/inventory", icon: Warehouse },
       { label: "Đơn hàng", path: "/admin/orders", icon: ShoppingBag },
+      { label: "Đối soát SePay", path: "/admin/sepay", icon: ShoppingBag },
       { label: "Khách hàng", path: "/admin/customers", icon: Users },
       { label: "Flash Sale & Voucher", path: "/admin/sales", icon: Percent },
     ],

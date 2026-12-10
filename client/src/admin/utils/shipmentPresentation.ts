@@ -239,6 +239,9 @@ function minorUnits(value: string | number | null) {
 }
 
 export function getShipmentPayment(order: OrderDetail): { cod: string | number | null; reason?: string } {
+  if (order.phuong_thuc === "BANKING" && order.trang_thai_thanh_toan === "PAID" && !order.banking?.verified) {
+    return { cod: null, reason: "Thanh toán chuyển khoản chưa được xác minh." };
+  }
   const total = minorUnits(order.tong_tien);
   if (total === null || total !== minorUnits(order.so_tien)) {
     return { cod: null, reason: "Số tiền thanh toán thiếu hoặc chưa khớp tổng đơn hàng." };

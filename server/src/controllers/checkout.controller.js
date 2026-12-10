@@ -88,6 +88,7 @@ export const chooseDefaultAddress = async (req, res, next) => {
 
 export const quoteShipping = async (req, res, next) => {
   try {
+    if (req.body?.phuong_thuc === "BANKING") res.set("Cache-Control", "private, no-store").vary("Authorization");
     const data = await createShippingQuote(req.user.ma_tk, req.body);
     res.json({ success: true, data });
   } catch (error) {
@@ -96,10 +97,12 @@ export const quoteShipping = async (req, res, next) => {
 };
 
 export const createOrder = async (req, res, next) => {
+  const banking = req.body?.phuong_thuc === "BANKING";
   try {
-    const order = await createCheckoutOrder(req.user.ma_tk, req.body);
+    if (banking) res.set("Cache-Control", "private, no-store").vary("Authorization");
+    const order = await createCheckoutOrder(req.user.ma_tk, req.body, req.get("Idempotency-Key"));
 
-    return res.status(201).json({
+    return res.status(order.payment?.replayed ? 200 : 201).json({
       success: true,
       message: "Đặt hàng thành công.",
       data: order,
@@ -110,6 +113,7 @@ export const createOrder = async (req, res, next) => {
         success: false,
         message: error.message,
         pricing: error.pricing,
+        ...(banking && error.pricing && { pricing_exact: error.pricing }),
         ...(error.code === "SHIPPING_QUOTE_CHANGED" && { code: error.code }),
         ...(error.shippingQuoteRequired && { shipping_quote_required: true }),
       });

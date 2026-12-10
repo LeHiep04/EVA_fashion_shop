@@ -1,4 +1,5 @@
 import db from "../config/database.js";
+import { requireSepayCheckout } from "../config/sepay.js";
 import {
   normalizeCartItems,
   calculateOrderPricing,
@@ -12,27 +13,21 @@ import {
   hasShippingAddressSchema,
   isStandardizedAddress,
   lockCustomerForAddressWrites,
+  getCustomerId,
 } from "./address.service.js";
 import { ShippingAddressError } from "../utils/shipping-address-error.js";
 import { readGhnShippingConfig } from "./ghn-shipping.service.js";
 import { calculateShippingParcel, readShippingParcelConfig } from "./shipping-parcel.service.js";
-import { assertShippingQuoteAvailable, getQuoteAddress, pricingWithShipping, reserveShippingQuote } from "./shipping-quote.service.js";
+import { assertShippingQuoteAvailable, getQuoteAddress, hasShippingOrderSchema, pricingWithShipping, reserveShippingQuote } from "./shipping-quote.service.js";
+import { checkoutMethod, readBankingInput } from "../utils/banking-checkout.js";
+import { readOrderId } from "../utils/order-id.js";
+import { createPaymentRequest, duplicateOn, findBankingCheckout, requirePaymentRequestSchema } from "./payment-request.service.js";
 
 const createError = (message, status = 400) => {
   const error = new Error(message);
   error.status = status;
   return error;
 };
-
-async function hasShippingOrderSchema() {
-  const [[row]] = await db.query(
-    `SELECT COUNT(*) AS matched FROM information_schema.COLUMNS
-     WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'don_hang' AND IS_NULLABLE = 'YES'
-       AND ((COLUMN_NAME IN ('shipping_address_snapshot', 'shipping_quote_snapshot') AND DATA_TYPE = 'json')
-         OR (COLUMN_NAME = 'estimated_delivery_at' AND DATA_TYPE = 'datetime'))`,
-  );
-  return Number(row.matched) === 3;
-}
 
 function hasFlashSaleConflict(expected, pricing) {
   if (pricing.flash_sale_shortages.length) return true;
@@ -66,12 +61,26 @@ export async function getShippingCheckoutCapabilities(addressSchemaReady) {
   return { shipping_checkout_enabled: enabled, shipping_checkout_ready: ready };
 }
 
-export const createCheckoutOrder = async (ma_tk, data) => {
+export const createCheckoutOrder = async (ma_tk, data, idempotencyKey) => {
+  const method = checkoutMethod(data?.phuong_thuc);
+  const exact = method === "BANKING";
+  let banking, customerId, profile;
+  if (exact) {
+    const accountId = readOrderId(ma_tk);
+    if (!accountId) throw new ShippingAddressError(401, "AUTH_INVALID", "Thông tin xác thực không hợp lệ.");
+    banking = readBankingInput(accountId, data, idempotencyKey);
+    await requirePaymentRequestSchema();
+    customerId = await getCustomerId(accountId, true);
+    const replay = await findBankingCheckout(db, customerId, banking);
+    if (replay) return replay;
+    profile = requireSepayCheckout();
+  }
   const { ma_dia_chi, ghi_chu, items, ma_voucher, expected_pricing, quote_id } = data ?? {};
-  const addressId = readCartInteger(ma_dia_chi);
-  const voucherId = ma_voucher == null ? null : readCartInteger(ma_voucher);
+  const addressId = exact ? banking.addressId : readCartInteger(ma_dia_chi);
+  const voucherId = exact ? banking.voucherId : ma_voucher == null ? null : readCartInteger(ma_voucher);
+  const expected = exact ? banking.pricing : expected_pricing;
 
-  if (!Number.isSafeInteger(addressId) || addressId <= 0) {
+  if (!exact && (!Number.isSafeInteger(addressId) || addressId <= 0)) {
     throw createError("Vui lòng chọn địa chỉ nhận hàng.");
   }
 
@@ -79,12 +88,12 @@ export const createCheckoutOrder = async (ma_tk, data) => {
     throw createError("Ghi chú không hợp lệ.");
   }
 
-  if (voucherId != null && (!Number.isSafeInteger(voucherId) || voucherId <= 0)) {
+  if (!exact && voucherId != null && (!Number.isSafeInteger(voucherId) || voucherId <= 0)) {
     throw createError("Mã voucher không hợp lệ.");
   }
 
   const shippingEnabled = shippingCheckoutEnabled();
-  let normalizedItems, parcelConfig;
+  let normalizedItems = banking?.normalizedItems, parcelConfig;
   if (shippingEnabled) {
     const [addressSchemaReady, orderSchemaReady] = await Promise.all([hasShippingAddressSchema(), hasShippingOrderSchema()]);
     if (!addressSchemaReady || !orderSchemaReady) {
@@ -111,23 +120,26 @@ export const createCheckoutOrder = async (ma_tk, data) => {
     await connection.query("SET TRANSACTION ISOLATION LEVEL READ COMMITTED");
     await connection.beginTransaction();
 
-    const [customers] = await connection.query(
-      `SELECT ma_kh FROM khach_hang WHERE ma_tk = ? LIMIT 1`,
-      [ma_tk]
-    );
-
-    if (!customers.length) {
-      throw createError("Không tìm thấy thông tin khách hàng.", 404);
+    let ma_kh = customerId;
+    if (!exact) {
+      const [[customer]] = await connection.query("SELECT ma_kh FROM khach_hang WHERE ma_tk = ? LIMIT 1", [ma_tk]);
+      if (!customer) throw createError("Không tìm thấy thông tin khách hàng.", 404);
+      ma_kh = customer.ma_kh;
     }
-
-    const ma_kh = customers[0].ma_kh;
     await lockCustomerForAddressWrites(connection, ma_kh);
+    if (exact) {
+      const replay = await findBankingCheckout(connection, ma_kh, banking);
+      if (replay) {
+        await connection.rollback();
+        return replay;
+      }
+    }
 
     let address;
     if (shippingEnabled) {
-      address = await getQuoteAddress(ma_kh, addressId, connection, { lockRows: true });
-      assertShippingQuoteAvailable(quote_id, ma_kh);
-      normalizedItems = normalizeCartItems(items);
+      address = await getQuoteAddress(ma_kh, addressId, connection, { lockRows: true, exact });
+      assertShippingQuoteAvailable(quote_id, ma_kh, banking);
+      normalizedItems ??= normalizeCartItems(items);
     } else {
       const [[selected]] = await connection.query(
         `SELECT ${addressProjection} FROM dia_chi WHERE ma_dia_chi = ? AND ma_kh = ? FOR UPDATE`,
@@ -141,20 +153,20 @@ export const createCheckoutOrder = async (ma_tk, data) => {
       }
     }
 
-    let pricing = await calculateOrderPricing(normalizedItems, { connection, lockRows: true, voucherId });
+    let pricing = await calculateOrderPricing(normalizedItems, { connection, lockRows: true, voucherId, exact });
     if (shippingEnabled) {
       const parcel = calculateShippingParcel(normalizedItems, pricing.tam_tinh, parcelConfig);
       try {
-        reservation = reserveShippingQuote(quote_id, { customerId: ma_kh, address, normalizedItems, pricing, parcel });
+        reservation = reserveShippingQuote(quote_id, { customerId: ma_kh, address, normalizedItems, pricing, parcel, method }, banking);
       } catch (error) {
         if (error.code !== "SHIPPING_QUOTE_CHANGED") throw error;
-        const conflict = hasFlashSaleConflict(expected_pricing, pricing) ? createFlashSaleConflict(pricing) : error;
+        const conflict = hasFlashSaleConflict(expected, pricing) ? createFlashSaleConflict(pricing) : error;
         throw requireNewShippingQuote(conflict, pricing);
       }
-      pricing = pricingWithShipping(pricing, reservation.snapshot.fee);
+      pricing = pricingWithShipping(pricing, reservation.snapshot.fee, exact);
     }
-    if (!matchesOrderPricing(expected_pricing, pricing)) {
-      if (hasFlashSaleConflict(expected_pricing, pricing)) throw createFlashSaleConflict(pricing);
+    if (!matchesOrderPricing(expected, pricing)) {
+      if (hasFlashSaleConflict(expected, pricing)) throw createFlashSaleConflict(pricing);
       const error = createError("Giá đơn hàng đã thay đổi. Vui lòng kiểm tra và xác nhận lại.", 409);
       error.pricing = pricing;
       throw error;
@@ -167,7 +179,7 @@ export const createCheckoutOrder = async (ma_tk, data) => {
       const [result] = await connection.query(
         `UPDATE voucher
          SET da_su_dung = da_su_dung + ?
-         WHERE ma_voucher = ? AND is_flash_sale = 1 AND trang_thai = 1
+         WHERE ma_voucher = CAST(? AS UNSIGNED) AND is_flash_sale = 1 AND trang_thai = 1
            AND da_su_dung + ? <= so_luong
            AND ngay_bat_dau <= NOW() AND ngay_ket_thuc > NOW()`,
         [quantity, campaignId, quantity]
@@ -179,7 +191,7 @@ export const createCheckoutOrder = async (ma_tk, data) => {
       const [voucherResult] = await connection.query(
         `UPDATE voucher
         SET da_su_dung = da_su_dung + 1
-        WHERE ma_voucher = ?
+        WHERE ma_voucher = CAST(? AS UNSIGNED)
           AND trang_thai = 1
           AND is_flash_sale = 0
           AND da_su_dung < so_luong
@@ -220,7 +232,10 @@ export const createCheckoutOrder = async (ma_tk, data) => {
       ]
     );
 
-    const ma_dh = orderResult.insertId;
+    // mysql2's insertId may be rounded by the legacy pool configuration.
+    const ma_dh = exact
+      ? (await connection.query("SELECT CAST(LAST_INSERT_ID() AS CHAR) AS id"))[0][0].id
+      : orderResult.insertId;
 
     for (const item of chi_tiet) {
       await connection.query(
@@ -243,7 +258,7 @@ export const createCheckoutOrder = async (ma_tk, data) => {
       const [stockResult] = await connection.query(
         `UPDATE bien_the_san_pham
          SET so_luong_ton = so_luong_ton - ?
-         WHERE ma_bien_the = ?
+         WHERE ma_bien_the = CAST(? AS UNSIGNED)
            AND trang_thai = 1
            AND so_luong_ton >= ?`,
         [item.so_luong, item.ma_bien_the, item.so_luong]
@@ -257,14 +272,21 @@ export const createCheckoutOrder = async (ma_tk, data) => {
     await connection.query(
       `INSERT INTO thanh_toan
        (ma_dh, phuong_thuc, so_tien, trang_thai)
-       VALUES (?, 'COD', ?, 'PENDING')`,
-      [ma_dh, tong_tien]
+       VALUES (?, ?, ?, 'PENDING')`,
+      [ma_dh, method, tong_tien]
     );
 
+    let bankingResponse;
+    if (exact) {
+      await createPaymentRequest(connection, { orderId: ma_dh, profile, input: banking });
+      bankingResponse = await findBankingCheckout(connection, ma_kh, banking, false);
+      if (!bankingResponse) throw new Error("Missing stored payment request before checkout commit");
+    }
     reservation?.assertFresh();
     commitStarted = true;
     await connection.commit();
     reservation?.consume();
+    if (bankingResponse) return bankingResponse;
 
     return {
       ma_dh,
@@ -275,24 +297,36 @@ export const createCheckoutOrder = async (ma_tk, data) => {
     };
   } catch (error) {
     if (reservation && commitStarted) {
-      reservation.quarantine();
+      reservation.quarantine(banking);
       discardConnection = true;
       connection.destroy();
+      if (exact) {
+        const replay = await recoverBankingCheckout(customerId, banking);
+        if (replay) {
+          reservation.consume();
+          return replay;
+        }
+      }
       throw new ShippingAddressError(503, "CHECKOUT_COMMIT_UNKNOWN", "Chưa xác định được kết quả đặt hàng. Vui lòng kiểm tra lịch sử đơn hàng.");
     }
     try {
       await connection.rollback();
     } catch (rollbackError) {
       if (!reservation) throw rollbackError;
-      reservation.quarantine();
+      reservation.quarantine(banking);
       discardConnection = true;
       connection.destroy();
       throw new ShippingAddressError(503, "CHECKOUT_ROLLBACK_UNKNOWN", "Chưa xác định được trạng thái giao dịch. Vui lòng kiểm tra lịch sử đơn hàng.");
     }
     reservation?.reopen();
+    if (exact && duplicateOn(error, "uq_yctt_checkout_key")) {
+      const replay = await recoverBankingCheckout(customerId, banking, connection);
+      if (replay) return replay;
+      throw new ShippingAddressError(503, "CHECKOUT_COMMIT_UNKNOWN", "Chưa xác định được kết quả đặt hàng. Vui lòng gửi lại cùng mã yêu cầu.");
+    }
     if (error.refreshPricing) {
       try {
-        error.pricing = await calculateOrderPricing(normalizedItems, { connection, voucherId });
+        error.pricing = await calculateOrderPricing(normalizedItems, { connection, voucherId, exact });
       } catch (quoteError) {
         if (quoteError.status == null || quoteError.status >= 500) throw quoteError;
         // Nếu giỏ hoặc voucher cũng đã đổi, giao diện tải lại và hiển thị lỗi tương ứng.
@@ -310,3 +344,12 @@ export const createCheckoutOrder = async (ma_tk, data) => {
     if (!discardConnection) connection.release();
   }
 };
+
+async function recoverBankingCheckout(customerId, banking, connection = db) {
+  try {
+    return await findBankingCheckout(connection, customerId, banking);
+  } catch (error) {
+    if (error.code === "CHECKOUT_IDEMPOTENCY_CONFLICT") throw error;
+    return null;
+  }
+}

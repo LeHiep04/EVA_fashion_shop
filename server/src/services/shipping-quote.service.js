@@ -6,6 +6,11 @@ import { calculateOrderPricing, normalizeCartItems, readCartInteger } from "./ca
 import { getGhnShippingQuote, readGhnShippingConfig } from "./ghn-shipping.service.js";
 import { calculateShippingParcel, readShippingParcelConfig } from "./shipping-parcel.service.js";
 import { ShippingAddressError } from "../utils/shipping-address-error.js";
+import { bankingAddressAndVoucher, checkoutMethod } from "../utils/banking-checkout.js";
+import { bankingAmount, formatCents, MAX_ORDER_CENTS as MAX_EXACT_CENTS, readCents } from "../utils/banking-money.js";
+import { compareUnsignedIds } from "../utils/order-id.js";
+import { requireSepayCheckout } from "../config/sepay.js";
+import { requirePaymentRequestSchema } from "./payment-request.service.js";
 
 const MAX_QUOTES = 1000;
 const quotes = new Map();
@@ -15,9 +20,21 @@ const addressFields = [
   "ghn_ward_code", "ghn_ward_id_v2", "ghn_address_version", "latitude", "longitude",
 ];
 
-export async function getQuoteAddress(customerId, addressId, connection = db, { lockRows = false } = {}) {
+export async function hasShippingOrderSchema() {
+  const [[row]] = await db.query(
+    `SELECT COUNT(*) AS matched FROM information_schema.COLUMNS
+     WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'don_hang' AND IS_NULLABLE = 'YES'
+       AND ((COLUMN_NAME IN ('shipping_address_snapshot', 'shipping_quote_snapshot') AND DATA_TYPE = 'json')
+         OR (COLUMN_NAME = 'estimated_delivery_at' AND DATA_TYPE = 'datetime'))`,
+  );
+  return Number(row.matched) === 3;
+}
+
+export async function getQuoteAddress(customerId, addressId, connection = db, { lockRows = false, exact = false } = {}) {
+  const fields = exact ? ["CAST(ma_dia_chi AS CHAR) AS ma_dia_chi", ...addressFields.slice(1)] : addressFields;
   const [rows] = await connection.query(
-    "SELECT " + addressFields.join(", ") + " FROM dia_chi WHERE ma_dia_chi = ? AND ma_kh = ? LIMIT 1" + (lockRows ? " FOR UPDATE" : ""),
+    "SELECT " + fields.join(", ") + " FROM dia_chi WHERE ma_dia_chi = CAST(? AS UNSIGNED) AND ma_kh = CAST(? AS UNSIGNED) LIMIT 1"
+      + (lockRows ? " FOR UPDATE" : ""),
     [addressId, customerId],
   );
   const address = rows[0];
@@ -30,13 +47,13 @@ export async function getQuoteAddress(customerId, addressId, connection = db, { 
   return address;
 }
 
-function fingerprint({ address, normalizedItems, pricing, parcel }) {
-  const items = [...normalizedItems].sort(([left], [right]) => left - right);
+function fingerprint({ address, normalizedItems, pricing, parcel, method = "COD" }) {
+  const items = [...normalizedItems].sort(([left], [right]) => method === "BANKING" ? compareUnsignedIds(left, right) : left - right);
   const details = pricing.chi_tiet.map(item => [
     item.ma_bien_the, item.so_luong, item.don_gia, item.thanh_tien, item.ma_flash_sale,
   ]);
   return createHash("sha256").update(JSON.stringify([
-    addressFields.map(field => address[field]),
+    method, addressFields.map(field => address[field]),
     items,
     pricing.ma_voucher, pricing.voucher, pricing.tam_tinh, pricing.tien_giam, details, pricing.flash_sale_shortages,
     parcel.quantity, parcel.weight, parcel.length, parcel.width, parcel.height, parcel.insurance_value,
@@ -75,7 +92,7 @@ function expiredQuote() {
   return new ShippingAddressError(409, "SHIPPING_QUOTE_EXPIRED", "Báo giá vận chuyển đã hết hạn.");
 }
 
-function findAvailableQuote(quoteId, customerId) {
+function findAvailableQuote(quoteId, customerId, checkout) {
   const record = quotes.get(quoteId);
   if (!record || record.customerId !== customerId) {
     throw new ShippingAddressError(404, "SHIPPING_QUOTE_NOT_FOUND", "Không tìm thấy báo giá vận chuyển.");
@@ -83,7 +100,12 @@ function findAvailableQuote(quoteId, customerId) {
   if (record.state === "used") {
     throw new ShippingAddressError(409, "SHIPPING_QUOTE_ALREADY_USED", "Báo giá vận chuyển đã được dùng.");
   }
-  if (record.state !== "ready") {
+  // A BANKING retry reaches this point only after taking the customer lock and finding no committed intent.
+  const recoverable = record.state === "unknown" && checkout && record.checkout?.key.equals(checkout.key);
+  if (recoverable && !record.checkout.fingerprint.equals(checkout.fingerprint)) {
+    throw new ShippingAddressError(409, "CHECKOUT_IDEMPOTENCY_CONFLICT", "Mã yêu cầu đặt hàng đã được sử dụng.");
+  }
+  if (record.state !== "ready" && !recoverable) {
     throw new ShippingAddressError(409, "SHIPPING_QUOTE_IN_USE", "Báo giá đang được xử lý. Vui lòng kiểm tra lịch sử đơn hàng.");
   }
   if (record.expiresAt <= Date.now()) {
@@ -93,9 +115,9 @@ function findAvailableQuote(quoteId, customerId) {
   return record;
 }
 
-export function assertShippingQuoteAvailable(quoteId, customerId) {
+export function assertShippingQuoteAvailable(quoteId, customerId, checkout) {
   try {
-    findAvailableQuote(quoteId, customerId);
+    findAvailableQuote(quoteId, customerId, checkout);
   } catch (error) {
     if (error.code === "SHIPPING_QUOTE_NOT_FOUND") {
       throw new ShippingAddressError(409, "SHIPPING_QUOTE_INVALID", "Báo giá vận chuyển không hợp lệ.");
@@ -104,8 +126,8 @@ export function assertShippingQuoteAvailable(quoteId, customerId) {
   }
 }
 
-export function validateShippingQuote(quoteId, { customerId, ...context }) {
-  const record = findAvailableQuote(quoteId, customerId);
+export function validateShippingQuote(quoteId, { customerId, ...context }, checkout) {
+  const record = findAvailableQuote(quoteId, customerId, checkout);
   const { baseUrl, shopId, district, ward } = readGhnShippingConfig();
   if (record.fingerprint !== fingerprint(context) || record.baseUrl !== baseUrl
       || record.pickup.shop_id !== shopId || record.pickup.district_id !== district || record.pickup.ward_code !== ward) {
@@ -115,9 +137,9 @@ export function validateShippingQuote(quoteId, { customerId, ...context }) {
 }
 
 // Callers settle the reservation only when they know the transaction outcome.
-export function reserveShippingQuote(quoteId, context) {
-  assertShippingQuoteAvailable(quoteId, context.customerId);
-  const quote = validateShippingQuote(quoteId, context);
+export function reserveShippingQuote(quoteId, context, checkout) {
+  assertShippingQuoteAvailable(quoteId, context.customerId, checkout);
+  const quote = validateShippingQuote(quoteId, context, checkout);
   const record = quotes.get(quoteId);
   const { estimated_delivery_at: eta, service_id: service, service_type_id: type, fee } = quote;
   if (quote.provider !== "GHN" || !Number.isSafeInteger(service) || service <= 0 || type !== 2
@@ -133,15 +155,31 @@ export function reserveShippingQuote(quoteId, context) {
     assertFresh() {
       if (record.expiresAt <= Date.now()) throw expiredQuote();
     },
-    consume() { record.state = "used"; },
-    reopen() { record.state = "ready"; },
-    quarantine() { record.state = "unknown"; },
+    consume() { record.state = "used"; delete record.checkout; },
+    reopen() { record.state = "ready"; delete record.checkout; },
+    quarantine(input) {
+      record.state = "unknown";
+      if (input) record.checkout = { key: input.key, fingerprint: input.fingerprint };
+    },
   };
 }
 
 const MAX_ORDER_CENTS = 999_999_999_999_999;
 
-export function pricingWithShipping(pricing, fee) {
+export function pricingWithShipping(pricing, fee, exact = false) {
+  if (exact) {
+    const subtotal = readCents(pricing.tam_tinh), discount = readCents(pricing.tien_giam);
+    if (subtotal !== null && discount !== null && discount <= subtotal && Number.isSafeInteger(fee) && fee >= 0) {
+      const shipping = BigInt(fee) * 100n;
+      const total = subtotal - discount + shipping;
+      if (total <= MAX_EXACT_CENTS && shipping <= MAX_EXACT_CENTS) {
+        const amount = formatCents(total);
+        bankingAmount(amount);
+        return { ...pricing, phi_van_chuyen: formatCents(shipping), tong_tien: amount };
+      }
+    }
+    throw new ShippingAddressError(422, "BANKING_AMOUNT_NOT_SUPPORTED", "Tổng tiền hoặc phí vận chuyển vượt phạm vi hỗ trợ.");
+  }
   const subtotal = Math.round(pricing.tam_tinh * 100);
   const discount = Math.round(pricing.tien_giam * 100);
   const shipping = fee * 100;
@@ -157,28 +195,39 @@ export function pricingWithShipping(pricing, fee) {
 }
 
 export async function createShippingQuote(accountId, data) {
-  const addressId = readCartInteger(data?.ma_dia_chi);
-  const voucherId = data?.ma_voucher == null ? null : readCartInteger(data.ma_voucher);
-  if (!Number.isSafeInteger(addressId) || addressId <= 0) {
+  const method = checkoutMethod(data?.phuong_thuc);
+  const exact = method === "BANKING";
+  if (exact) {
+    requireSepayCheckout();
+    await requirePaymentRequestSchema();
+    if (!await hasShippingOrderSchema()) {
+      throw new ShippingAddressError(503, "SHIPPING_CHECKOUT_SCHEMA_NOT_READY", "Hệ thống chưa hỗ trợ lưu thông tin vận chuyển.");
+    }
+  }
+  const { addressId, voucherId } = exact ? bankingAddressAndVoucher(data) : {
+    addressId: readCartInteger(data?.ma_dia_chi), voucherId: data?.ma_voucher == null ? null : readCartInteger(data.ma_voucher),
+  };
+  if (!exact && (!Number.isSafeInteger(addressId) || addressId <= 0)) {
     throw new ShippingAddressError(400, "INVALID_ADDRESS", "Vui lòng chọn địa chỉ nhận hàng.");
   }
-  if (voucherId !== null && (!Number.isSafeInteger(voucherId) || voucherId <= 0)) {
+  if (!exact && voucherId !== null && (!Number.isSafeInteger(voucherId) || voucherId <= 0)) {
     throw new ShippingAddressError(400, "INVALID_VOUCHER", "Mã voucher không hợp lệ.");
   }
 
-  const normalizedItems = normalizeCartItems(data?.items);
-  const customerId = await getCustomerId(accountId);
+  const normalizedItems = normalizeCartItems(data?.items, exact);
+  const customerId = await getCustomerId(accountId, exact);
   if (!await hasShippingAddressSchema()) {
     throw new ShippingAddressError(409, "ADDRESS_SCHEMA_NOT_READY", "Hệ thống chưa hỗ trợ địa chỉ chuẩn hóa.");
   }
-  const address = await getQuoteAddress(customerId, addressId);
+  const address = await getQuoteAddress(customerId, addressId, db, { exact });
   const config = readShippingParcelConfig();
-  const pricing = await calculateOrderPricing(normalizedItems, { voucherId });
+  const pricing = await calculateOrderPricing(normalizedItems, { voucherId, exact });
   const parcel = calculateShippingParcel(normalizedItems, pricing.tam_tinh, config);
 
   const result = await getGhnShippingQuote(address, parcel);
-  const shippingPricing = pricingWithShipping(pricing, result.fee);
-  const shipping_quote = storeQuote(customerId, { address, normalizedItems, pricing, parcel }, result, config.ttlSeconds);
+  const shippingPricing = pricingWithShipping(pricing, result.fee, exact);
+  const shipping_quote = storeQuote(customerId, { address, normalizedItems, pricing, parcel, method }, result, config.ttlSeconds);
+  if (exact) return { pricing: shippingPricing, pricing_exact: shippingPricing, shipping_quote };
   return {
     pricing: shippingPricing,
     shipping_quote,

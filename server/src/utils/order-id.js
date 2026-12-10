@@ -8,3 +8,9 @@ export function serializeOrderId(id) {
   const numeric = Number(id);
   return Number.isSafeInteger(numeric) ? numeric : id;
 }
+
+export function compareUnsignedIds(left, right) {
+  left = String(left);
+  right = String(right);
+  return left.length - right.length || (left < right ? -1 : Number(left > right));
+}

@@ -13,6 +13,9 @@ import inventoryRoutes from "./routes/inventory.routes.js";
 import orderRoutes from "./routes/order.routes.js";
 import customerRoutes from "./routes/customer.routes.js";
 import checkoutRoutes from "./routes/checkout.routes.js";
+import paymentRoutes from "./routes/payment.routes.js";
+import sepayWebhookRoutes from "./routes/sepay-webhook.routes.js";
+import adminSepayRoutes from "./routes/admin-sepay.routes.js";
 import voucherRoutes from "./routes/voucher.routes.js";
 import dashboardRoutes from "./routes/dashboard.routes.js";
 import { errorMiddleware } from "./middlewares/error.middleware.js";
@@ -35,11 +38,17 @@ const allowedOrigins = [
   "https://eva-fashion-shop.vercel.app",
 ];
 
+app.use("/api/payment/sepay", sepayWebhookRoutes);
+
 app.use((req, res, next) => {
   // Match the raw path before CORS, route parameter decoding or body parsing.
   if (/^\/api\/orders\/[^/]+\/shipments(?:\/|$)/i.test(req.path)) {
     res.locals.shipmentEndpoint = true;
     res.set("Cache-Control", "no-store");
+  }
+  if (/^\/api\/payment(?:\/|$)/i.test(req.path)) {
+    res.locals.paymentEndpoint = true;
+    res.set("Cache-Control", "private, no-store").vary("Authorization");
   }
   next();
 });
@@ -107,6 +116,8 @@ app.use("/api/dashboard", dashboardRoutes);
 
 // API đặt hàng dành cho khách hàng
 app.use("/api/checkout", checkoutRoutes);
+app.use("/api/payment", paymentRoutes);
+app.use("/api/admin/payments/sepay", adminSepayRoutes);
 app.use("/api/vouchers", voucherRoutes);
 
 // Xử lý lỗi chung

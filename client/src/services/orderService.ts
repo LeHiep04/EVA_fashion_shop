@@ -4,7 +4,7 @@ import api from "./api";
 import type { AdminOrderId, Order, OrderDetail as AdminOrderDetail, OrderStats, OrderStatus, OrderStatusChange, OrderShippingFields } from "../types/order";
 
 export interface MyOrder {
-  ma_dh: number;
+  ma_dh: AdminOrderId;
   ngay_dat: string;
   tam_tinh: number;
   tien_giam: number;
@@ -29,6 +29,7 @@ export interface OrderDetailItem {
 }
 
 export interface OrderDetail extends MyOrder, OrderShippingFields {
+  banking_payable_until?: string | null;
   ho_ten: string;
   so_dien_thoai: string | null;
   ghi_chu: string | null;
@@ -80,7 +81,7 @@ export const getMyOrders = async (signal?: AbortSignal) => {
   return response.data.data;
 };
 
-export const getMyOrderById = async (id: number, signal?: AbortSignal) => {
+export const getMyOrderById = async (id: number | string, signal?: AbortSignal) => {
   const response = await api.get<ApiResponse<OrderDetail>>(
     `/orders/my/${id}`, { signal }
   );

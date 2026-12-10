@@ -1,13 +1,15 @@
 import db from "../config/database.js";
+import { compareUnsignedIds } from "../utils/order-id.js";
+import { formatCents, readCents, roundDiscountCents } from "../utils/banking-money.js";
 
 /**
  * Lấy danh sách các chương trình Sale đang có hiệu lực trong thời điểm hiện tại
  */
-async function getSaleCampaigns(connection, includeUpcoming = false) {
+async function getSaleCampaigns(connection, includeUpcoming = false, exact = false) {
   const [campaigns] = await connection.query(
     `
       SELECT
-        v.ma_voucher, ma_code, ten_voucher, loai_giam, gia_tri_giam,
+        ${exact ? "CAST(v.ma_voucher AS CHAR) AS ma_voucher" : "v.ma_voucher"}, ma_code, ten_voucher, loai_giam, gia_tri_giam,
         don_toi_thieu, giam_toi_da, is_flash_sale, pham_vi_ap_dung, ma_dm_ap_dung,
         so_luong, da_su_dung,
         dm.ten_dm,
@@ -21,14 +23,14 @@ async function getSaleCampaigns(connection, includeUpcoming = false) {
         ${includeUpcoming ? "AND ngay_bat_dau < ngay_ket_thuc" : "AND ngay_bat_dau <= NOW()"}
         AND ngay_ket_thuc > NOW()
         AND da_su_dung < so_luong
-      ORDER BY gia_tri_giam DESC, ma_voucher ASC
+      ORDER BY gia_tri_giam DESC, v.ma_voucher ASC
     `
   );
   return campaigns;
 }
 
-export function getActiveSaleCampaigns(connection = db) {
-  return getSaleCampaigns(connection);
+export function getActiveSaleCampaigns(connection = db, exact = false) {
+  return getSaleCampaigns(connection, false, exact);
 }
 
 export async function getFlashSaleSchedule() {
@@ -77,15 +79,19 @@ export function groupFlashSaleQuantities(items) {
   return quantities;
 }
 
-export async function lockVoucherRows(connection, ids) {
+export async function lockVoucherRows(connection, ids, exact = false) {
   // Dùng cùng thứ tự khóa cho Flash Sale và voucher thường ở checkout/hủy đơn.
-  const sortedIds = [...new Set(ids)].sort((a, b) => a - b);
+  const sortedIds = [...new Set(ids)].sort(exact ? compareUnsignedIds : (a, b) => a - b);
   for (const id of sortedIds) {
-    await connection.query("SELECT ma_voucher FROM voucher WHERE ma_voucher = ? FOR UPDATE", [id]);
+    await connection.query("SELECT ma_voucher FROM voucher WHERE ma_voucher = CAST(? AS UNSIGNED) FOR UPDATE", [id]);
   }
 }
 
-export function hasProductPromotion(product) {
+export function hasProductPromotion(product, exact = false) {
+  if (exact) {
+    const price = readCents(product.gia), promo = readCents(product.gia_khuyen_mai);
+    return price !== null && promo !== null && promo > 0n && promo < price;
+  }
   return Number(product.gia_khuyen_mai) > 0 && Number(product.gia_khuyen_mai) < Number(product.gia);
 }
 
@@ -97,15 +103,15 @@ export function hasProductPromotion(product) {
  * 3. Nếu tìm thấy chiến dịch, tính giá sale = gia - discount.
  * 4. Nếu không có chiến dịch nào, gia_khuyen_mai = null.
  */
-export function applyActiveSaleToProduct(product, activeCampaigns) {
+export function applyActiveSaleToProduct(product, activeCampaigns, exact = false) {
   if (!product) return product;
 
   // Nếu sản phẩm đã có gia_khuyen_mai hợp lệ (nhỏ hơn giá gốc) được set riêng
-  const originalPrice = Number(product.gia);
-  if (hasProductPromotion(product)) {
+  const originalPrice = exact ? readCents(product.gia) : Number(product.gia);
+  if (hasProductPromotion(product, exact)) {
     return {
       ...product,
-      gia_khuyen_mai: Number(product.gia_khuyen_mai),
+      gia_khuyen_mai: exact ? product.gia_khuyen_mai : Number(product.gia_khuyen_mai),
       sale_campaign: null,
     };
   }
@@ -132,6 +138,15 @@ export function applyActiveSaleToProduct(product, activeCampaigns) {
       ...product,
       gia_khuyen_mai: null,
       sale_campaign: null,
+    };
+  }
+
+  if (exact) {
+    const sale = exactSalePrice(originalPrice, matchedCampaign);
+    return {
+      ...product,
+      gia_khuyen_mai: sale === null ? null : formatCents(sale),
+      sale_campaign: sale === null ? null : saleCampaignDetails(matchedCampaign, matchedCampaign.gia_tri_giam),
     };
   }
 
@@ -171,14 +186,33 @@ export function applyActiveSaleToProduct(product, activeCampaigns) {
   return {
     ...product,
     gia_khuyen_mai: salePrice < originalPrice ? salePrice : null,
-    sale_campaign: salePrice < originalPrice ? {
-      ma_voucher: matchedCampaign.ma_voucher,
-      ma_code: matchedCampaign.ma_code,
-      ten_voucher: matchedCampaign.ten_voucher,
-      loai_giam: matchedCampaign.loai_giam,
-      gia_tri_giam: discountVal,
-    } : null,
+    sale_campaign: salePrice < originalPrice ? saleCampaignDetails(matchedCampaign, discountVal) : null,
   };
+}
+
+function saleCampaignDetails(campaign, discountValue) {
+  return {
+    ma_voucher: campaign.ma_voucher,
+    ma_code: campaign.ma_code,
+    ten_voucher: campaign.ten_voucher,
+    loai_giam: campaign.loai_giam,
+    gia_tri_giam: discountValue,
+  };
+}
+
+function exactSalePrice(price, campaign) {
+  const value = readCents(campaign.gia_tri_giam);
+  const max = readCents(campaign.giam_toi_da);
+  if (price === null || price <= 0n || value === null || value <= 0n || (campaign.giam_toi_da != null && max === null)) return null;
+  let discount;
+  if (campaign.loai_giam === "PERCENT" && value <= 10_000n) {
+    discount = roundDiscountCents(price, value);
+    if (max !== null && discount > max) discount = max;
+  } else if (campaign.loai_giam === "FIXED") {
+    discount = roundDiscountCents(value);
+  } else return null;
+  if (discount === 0n) return null;
+  return discount > price ? 0n : price - discount;
 }
 
 /**

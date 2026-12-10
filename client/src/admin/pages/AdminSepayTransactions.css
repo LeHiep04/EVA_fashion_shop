@@ -1,0 +1,15 @@
+.sepay-admin { padding: 1.25rem; min-width: 0; }
+.sepay-admin h1 { margin: 0 0 1rem; }
+.sepay-admin-summary, .sepay-admin-filters { display: flex; flex-wrap: wrap; gap: .75rem; margin-bottom: 1rem; }
+.sepay-admin-summary > div, .sepay-admin-filters { border: 1px solid #dfdad2; background: #fff; border-radius: 10px; padding: .75rem; }
+.sepay-admin-summary strong { display: block; font-size: 1.35rem; }
+.sepay-admin-filters label { display: grid; align-content: center; gap: .25rem; }
+.sepay-admin button, .sepay-admin input, .sepay-admin select { border: 1px solid #bdb6ac; border-radius: 6px; padding: .45rem; background: white; }
+.sepay-admin button:disabled { opacity: .5; }
+.sepay-ledger-table { overflow-x: auto; }
+.sepay-ledger-table table { width: 100%; border-collapse: collapse; background: white; }
+.sepay-ledger-table td, .sepay-ledger-table th { text-align: left; padding: .65rem; border-bottom: 1px solid #dfdad2; }
+.sepay-admin nav { display: flex; gap: .5rem; padding-block: .75rem; }
+.sepay-ledger-detail { display: grid; grid-template-columns: max-content 1fr; gap: .5rem; }
+.sepay-ledger-detail dd { margin: 0; overflow-wrap: anywhere; }
+@media (max-width: 580px) { .sepay-admin { padding: .65rem; } .sepay-admin-filters { display: grid; } }

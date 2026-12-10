@@ -1,5 +1,6 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { Link } from "react-router-dom";
 import {
   Search,
   RefreshCw,
@@ -182,6 +183,14 @@ function AdminOrders() {
     && shipments.error?.code === "SHIPMENT_SCHEMA_NOT_READY";
   const historyForStatus = shipments.rows ?? (legacyWithoutShipmentSchema ? [] : undefined);
   const statusBlock = (next: OrderStatus) => {
+    if (selectedOrder?.phuong_thuc === "BANKING") {
+      if (next === "CANCELLED" && !selectedOrder.banking?.cancellable) {
+        return "Đơn chuyển khoản cần đối soát trước khi hủy.";
+      }
+      if (next !== "CANCELLED" && !selectedOrder.banking?.verified) {
+        return "Thanh toán chuyển khoản chưa được xác minh.";
+      }
+    }
     if (shipments.busy) {
       return "Đang xử lý vận đơn GHN. Vui lòng chờ kết quả trước khi cập nhật đơn hàng.";
     }
@@ -662,6 +671,23 @@ function AdminOrders() {
                   <strong>Trạng thái:</strong>{" "}
                   {getOrderPaymentStatusLabel(selectedOrder) ?? "Chưa có thông tin"}
                 </p>
+                {selectedOrder.phuong_thuc === "BANKING" && (
+                  <>
+                    {selectedOrder.banking?.expires_at && (
+                      <p><strong>Hạn thanh toán</strong> {formatDate(selectedOrder.banking.expires_at)}</p>
+                    )}
+                    {!selectedOrder.banking?.verified && <p>Thanh toán chuyển khoản chưa được xác minh.</p>}
+                    {selectedOrder.banking?.has_review && <p>Có giao dịch cần đối soát.</p>}
+                    <Link to="/admin/sepay">Mở đối soát SePay</Link>
+                    <p>
+                      <button type="button" className="orders-refresh"
+                        disabled={!selectedOrderId || detailLoading || saving || Boolean(shipments.busy)}
+                        onClick={() => selectedOrderId && void loadDetail(selectedOrderId)}>
+                        Làm mới thanh toán
+                      </button>
+                    </p>
+                  </>
+                )}
                 {selectedOrder.ma_giao_dich && (
                   <p>
                     <strong>Mã giao dịch:</strong>{" "}

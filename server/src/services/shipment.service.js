@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import db from "../config/database.js";
+import { getBankingLifecycle } from "./order-payment.service.js";
 import { ShipmentError } from "../utils/shipment-error.js";
 import {
   cancelAttemptConflict, findOpenCancelAttempt, insertCancelAttempt, openCancelStates,
@@ -226,6 +227,10 @@ async function reserve(orderId, creatorId, config) {
     // A random reference separates independent EVA databases that may share a staging shop.
     const clientCode = `EVA-${randomUUID().replaceAll("-", "")}`;
     const payload = buildGhnShipmentPayload(config, order, details, payments, clientCode);
+    if (payments[0]?.phuong_thuc === "BANKING"
+      && !(await getBankingLifecycle(connection, orderId))?.verified) {
+      throw new ShipmentError(422, "SHIPMENT_PAYMENT_INVALID", "Thanh toán chuyển khoản chưa có bằng chứng SePay hợp lệ.");
+    }
     await connection.execute(
       `INSERT INTO van_don (
         ma_dh, attempt_no, client_order_code, ghn_shop_id, environment, trang_thai_xu_ly, is_active,

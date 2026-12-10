@@ -66,6 +66,12 @@ export interface OrderShippingFields {
 }
 
 export interface OrderDetail extends Order, OrderShippingFields {
+  banking?: {
+    verified: boolean;
+    expires_at: string | null;
+    has_review: boolean;
+    cancellable: boolean;
+  } | null;
   trang_thai_tiep_theo: OrderStatus[];
   ma_giao_dich: string | null;
   so_tien: number | string | null;

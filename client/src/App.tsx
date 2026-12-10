@@ -13,6 +13,7 @@ import Login from "./pages/Login";
 import Register from "./pages/Register";
 import Addresses from "./pages/Addresses";
 import Checkout from "./pages/Checkout";
+import SepayPayment from "./pages/SepayPayment";
 import OrderSuccess from "./pages/OrderSuccess";
 import MyOrders from "./pages/MyOrders";
 import OrderDetail from "./pages/OrderDetail";
@@ -31,6 +32,7 @@ const AdminDashboard = lazy(() => import("./admin/pages/AdminDashboard"));
 const AdminBanners = lazy(() => import("./admin/pages/AdminBanners"));
 const AdminSales = lazy(() => import("./admin/pages/AdminSales"));
 const AdminStoreSettings = lazy(() => import("./admin/pages/AdminStoreSettings"));
+const AdminSepayTransactions = lazy(() => import("./admin/pages/AdminSepayTransactions"));
 const adminLoading = <p role="status">Đang tải trang quản trị…</p>;
 
 function App() {
@@ -63,6 +65,7 @@ function App() {
                 <Route path="settings" element={<Suspense fallback={adminLoading}><AdminStoreSettings /></Suspense>} />
                 <Route path="inventory" element={<AdminInventory />} />
                 <Route path="orders" element={<AdminOrders />} />
+                <Route path="sepay" element={<Suspense fallback={adminLoading}><AdminSepayTransactions /></Suspense>} />
                 <Route path="customers" element={<AdminCustomers />} />
                 <Route path="sales" element={<Suspense fallback={adminLoading}><AdminSales /></Suspense>} />
               </Route>
@@ -72,6 +75,7 @@ function App() {
             <Route element={<ProtectedRoute allowedRoles={["CUSTOMER"]} />}>
               <Route element={<MainLayout />}>
                 <Route path="/checkout" element={<Checkout />} />
+                <Route path="/checkout/sepay/:id" element={<SepayPayment />} />
                 <Route path="/checkout/success" element={<OrderSuccess />} />
                 <Route path="/addresses" element={<Addresses />} />
                 <Route path="/my-orders" element={<MyOrders />} />

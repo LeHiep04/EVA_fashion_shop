@@ -5,6 +5,7 @@ import { ArrowLeft, MapPin, ShoppingBag, Truck, Plus } from "lucide-react";
 import ShippingAddressForm from "../components/common/ShippingAddressForm";
 import CheckoutShippingPanel from "../components/checkout/CheckoutShippingPanel";
 import { useCheckoutShippingQuote } from "../hooks/useCheckoutShippingQuote";
+import { useBankingCheckout } from "../hooks/useBankingCheckout";
 import { useCart } from "../contexts/useCart";
 import { useAuth } from "../contexts/useAuth";
 import { formatPrice, getProductPrice } from "../services/productService";
@@ -152,6 +153,14 @@ function CheckoutContent() {
       items: [...checkoutItems].sort((a, b) => a.ma_bien_the - b.ma_bien_the) };
   }, [shippingReady, orderHold, loading, checkingPrice, chosenAddress, preview, checkoutItems]);
   const { state: shippingState, refresh: refreshShipping } = useCheckoutShippingQuote(shippingRequest);
+  const banking = useBankingCheckout(shippingRequest, String(user?.ma_tk));
+  const [wantsBanking, setWantsBanking] = useState(false);
+  const usingBanking = wantsBanking && Boolean(banking.quote);
+  const bankPricing = usingBanking ? banking.quote?.pricing : undefined;
+  const formatExact = (value: string) => {
+    const [whole, fraction] = value.split(".");
+    return BigInt(whole).toLocaleString("vi-VN") + (fraction === "00" ? "" : "," + fraction) + " ₫";
+  };
   const activeQuote = shippingState.status === "ready" ? shippingState.data : undefined;
   const pricing = shippingEnabled ? activeQuote?.pricing : legacyPricing;
   const displayPricing = pricing ?? legacyPricing;
@@ -175,7 +184,30 @@ function CheckoutContent() {
     reloadAddresses();
   };
 
+  const submitBanking = async (recovering: boolean) => {
+    if (submittingRef.current) return;
+    submittingRef.current = true;
+    setSubmitting(true);
+    setError("");
+    try {
+      const payment = await banking.submit(note, recovering);
+      if (!recovering) clearCart();
+      notifyFlashSaleChanged();
+      navigate(`/checkout/sepay/${payment.orderId}`, { replace: true });
+    } catch (failure) {
+      setError(failure instanceof Error ? failure.message : "Chưa thể đặt hàng chuyển khoản.");
+    } finally {
+      submittingRef.current = false;
+      setSubmitting(false);
+    }
+  };
+
   const handleSubmit = async () => {
+    if (banking.holding) return;
+    if (wantsBanking) {
+      if (usingBanking) await submitBanking(false);
+      return;
+    }
     if (submittingRef.current || orderHoldRef.current) return;
     if (!selectedAddress) {
       setError("Vui lòng chọn địa chỉ giao hàng.");
@@ -379,13 +411,24 @@ function CheckoutContent() {
                   <h2>Phương thức thanh toán</h2>
                 </div>
 
-                <div className="checkout-payment-card selected">
-                  <span className="checkout-payment-radio" />
+                <label className={`checkout-payment-card ${!wantsBanking && !banking.holding ? "selected" : ""}`}>
+                  <input type="radio" name="payment-method" checked={!wantsBanking && !banking.holding}
+                    disabled={submitting || banking.holding} onChange={() => setWantsBanking(false)} />
                   <div>
                     <strong>Thanh toán khi nhận hàng (COD)</strong>
                     <p>Thanh toán bằng tiền mặt khi nhận được sản phẩm.</p>
                   </div>
-                </div>
+                </label>
+                {(banking.quote || banking.holding || wantsBanking) && (
+                  <label className={`checkout-payment-card ${usingBanking || banking.holding ? "selected" : ""}`}>
+                    <input type="radio" name="payment-method" checked={wantsBanking || banking.holding}
+                      disabled={submitting || banking.holding || !banking.quote} onChange={() => setWantsBanking(true)} />
+                    <div><strong>Chuyển khoản VietQR</strong><p>Nhận mã thanh toán riêng sau khi đặt hàng.</p></div>
+                  </label>
+                )}
+                {banking.holding && <div role="status"><p>Có lượt đặt chuyển khoản đang chờ kiểm tra.</p>
+                  <button type="button" disabled={submitting || !banking.canRecover} onClick={() => void submitBanking(true)}>Kiểm tra lại lượt đặt</button>
+                  {!banking.canRecover && <p>Chưa có dữ liệu để gửi lại. Bạn có thể kiểm tra <Link to="/my-orders">lịch sử đơn hàng</Link>.</p>}</div>}
               </section>
 
               <section className="checkout-section">
@@ -487,22 +530,22 @@ function CheckoutContent() {
 
               <div className="checkout-summary-row">
                 <span>Tạm tính ({totalItems} sản phẩm)</span>
-                <strong>{displayPricing ? formatPrice(displayPricing.tam_tinh) : "—"}</strong>
+                <strong>{bankPricing ? formatExact(bankPricing.tam_tinh) : displayPricing ? formatPrice(displayPricing.tam_tinh) : "—"}</strong>
               </div>
 
               <div className="checkout-summary-row">
                 <span>Tiền giảm từ voucher</span>
-                <strong>{displayPricing ? (displayPricing.tien_giam ? "−" + formatPrice(displayPricing.tien_giam) : formatPrice(0)) : "—"}</strong>
+                <strong>{bankPricing ? formatExact(bankPricing.tien_giam) : displayPricing ? (displayPricing.tien_giam ? "−" + formatPrice(displayPricing.tien_giam) : formatPrice(0)) : "—"}</strong>
               </div>
 
               <div className="checkout-summary-row">
                 <span>Phí vận chuyển</span>
-                <strong>{pricing ? (pricing.phi_van_chuyen === 0 ? "Miễn phí" : formatPrice(pricing.phi_van_chuyen)) : "—"}</strong>
+                <strong>{bankPricing ? formatExact(bankPricing.phi_van_chuyen) : pricing ? (pricing.phi_van_chuyen === 0 ? "Miễn phí" : formatPrice(pricing.phi_van_chuyen)) : "—"}</strong>
               </div>
 
               <div className="checkout-summary-total">
                 <span>Tổng thanh toán</span>
-                <strong>{pricing ? formatPrice(pricing.tong_tien) : "—"}</strong>
+                <strong>{bankPricing ? formatExact(bankPricing.tong_tien) : wantsBanking || banking.holding ? "—" : pricing ? formatPrice(pricing.tong_tien) : "—"}</strong>
               </div>
 
               <button
@@ -513,7 +556,8 @@ function CheckoutContent() {
                   submitting ||
                   !!orderHold ||
                   checkingPrice ||
-                  !pricing ||
+                  banking.holding ||
+                  (wantsBanking ? !bankPricing : !pricing) ||
                   addresses.length === 0 ||
                   !selectedAddress ||
                   requiresAddressUpdate

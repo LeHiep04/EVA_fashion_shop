@@ -2,6 +2,8 @@
 import db from "../config/database.js";
 import { readOrderId, serializeOrderId } from "../utils/order-id.js";
 import { allowedTransitions, cancelOrder } from "../services/order.service.js";
+import { getBankingLifecycle } from "../services/order-payment.service.js";
+import { getPaymentRequest } from "../services/payment-request.service.js";
 import {
   assertShipmentAllowsOrderStatus,
   assertShipmentAllowsReturnToPacking,
@@ -186,6 +188,9 @@ export const getOrderById = async (req, res, next) => {
       success: true,
       data: {
         ...serializeOrderDetail(orders[0]),
+        ...(orders[0].phuong_thuc === "BANKING" && {
+          banking: await getBankingLifecycle(db, id),
+        }),
         chi_tiet: details,
         trang_thai_tiep_theo: allowedTransitions[orders[0].trang_thai] ?? [],
       },
@@ -260,8 +265,12 @@ export const updateOrderStatus = async (req, res, next) => {
       });
     }
 
+    const hasBanking = `EXISTS (SELECT 1 FROM thanh_toan tt WHERE tt.ma_dh = don_hang.ma_dh
+       AND tt.phuong_thuc = 'BANKING')`;
     const [orders] = await db.query(
-      `SELECT trang_thai FROM don_hang WHERE ma_dh = CAST(? AS UNSIGNED)`,
+      `SELECT dh.trang_thai, tt.phuong_thuc, tt.trang_thai AS payment_status
+       FROM don_hang dh LEFT JOIN thanh_toan tt ON tt.ma_dh = dh.ma_dh
+       WHERE dh.ma_dh = CAST(? AS UNSIGNED)`,
       [id]
     );
 
@@ -299,10 +308,17 @@ export const updateOrderStatus = async (req, res, next) => {
       });
     }
 
-    const updateStatus = async (connection) => {
+    const banking = orders[0].phuong_thuc === "BANKING";
+    const unverified = () => res.status(409).json({
+      success: false, code: "BANKING_NOT_VERIFIED", message: "Thanh toán chuyển khoản chưa được xác minh.",
+    });
+    // A pending read can reject early while a webhook is committing. PAID still requires locked proof.
+    if (banking && orders[0].payment_status !== "PAID") return unverified();
+
+    const updateStatus = async (connection, bankingVerified = false) => {
       const [result] = await connection.query(
-        "UPDATE don_hang SET trang_thai = ? WHERE ma_dh = CAST(? AS UNSIGNED) AND trang_thai = ?",
-        [trang_thai, id, currentStatus],
+        `UPDATE don_hang SET trang_thai = ? WHERE ma_dh = CAST(? AS UNSIGNED) AND trang_thai = ? AND (? OR NOT ${hasBanking})`,
+        [trang_thai, id, currentStatus, bankingVerified],
       );
       return result.affectedRows === 1;
     };
@@ -312,7 +328,7 @@ export const updateOrderStatus = async (req, res, next) => {
       trang_thai === "PACKING";
 
     const requiresShipmentTransaction =
-      returningToPacking ||
+      banking || returningToPacking ||
       ["SHIPPING", "COMPLETED"].includes(
         trang_thai
       );
@@ -322,7 +338,7 @@ export const updateOrderStatus = async (req, res, next) => {
           async connection => {
             const [[locked]] =
               await connection.query(
-                `SELECT trang_thai
+                `SELECT trang_thai, ${hasBanking} AS banking
                 FROM don_hang
                 WHERE ma_dh = CAST(? AS UNSIGNED)
                 FOR UPDATE`,
@@ -340,7 +356,7 @@ export const updateOrderStatus = async (req, res, next) => {
                 connection,
                 id
               );
-            } else {
+            } else if (["SHIPPING", "COMPLETED"].includes(trang_thai)) {
               await assertShipmentAllowsOrderStatus(
                 connection,
                 id,
@@ -348,12 +364,17 @@ export const updateOrderStatus = async (req, res, next) => {
               );
             }
 
-            return updateStatus(connection);
+            if (locked.banking) {
+              await connection.execute("SELECT 1 FROM thanh_toan WHERE ma_dh = CAST(? AS UNSIGNED) FOR UPDATE", [id]);
+              if (!(await getBankingLifecycle(connection, id))?.verified) return "BANKING_NOT_VERIFIED";
+            }
+            return updateStatus(connection, Boolean(locked.banking));
           }
         )
       : await updateStatus(db);
 
 
+    if (updated === "BANKING_NOT_VERIFIED") return unverified();
     if (!updated) return statusChangeConflict(res);
 
     res.json({
@@ -371,7 +392,7 @@ export const getMyOrders = async (req, res, next) => {
   try {
     const ma_tk = req.user.ma_tk;
 
-    const [rows] = await db.query(
+    const [rows] = await queryOrderDetail(
       `
         SELECT
           dh.ma_dh,
@@ -398,7 +419,7 @@ export const getMyOrders = async (req, res, next) => {
           ON dh.ma_kh = kh.ma_kh
         LEFT JOIN thanh_toan tt
           ON dh.ma_dh = tt.ma_dh
-        WHERE kh.ma_tk = ?
+        WHERE kh.ma_tk = CAST(? AS UNSIGNED)
         ORDER BY dh.ngay_dat DESC
       `,
       [ma_tk]
@@ -416,10 +437,10 @@ export const getMyOrders = async (req, res, next) => {
 // Khách hàng xem chi tiết đơn hàng của chính mình
 export const getMyOrderById = async (req, res, next) => {
   try {
-    const id = Number(req.params.id);
+    const id = readOrderId(req.params.id);
     const ma_tk = req.user.ma_tk;
 
-    if (!Number.isSafeInteger(id) || id <= 0) {
+    if (!id) {
       return res.status(400).json({
         success: false,
         message: "Mã đơn hàng không hợp lệ.",
@@ -450,8 +471,8 @@ export const getMyOrderById = async (req, res, next) => {
           ON dh.ma_dia_chi = dc.ma_dia_chi
         LEFT JOIN thanh_toan tt
           ON dh.ma_dh = tt.ma_dh
-        WHERE dh.ma_dh = ?
-          AND kh.ma_tk = ?
+        WHERE dh.ma_dh = CAST(? AS UNSIGNED)
+          AND kh.ma_tk = CAST(? AS UNSIGNED)
       `,
       [id, ma_tk]
     );
@@ -481,7 +502,7 @@ export const getMyOrderById = async (req, res, next) => {
           ON bt.ma_mau = ms.ma_mau
         INNER JOIN kich_thuoc ks
           ON bt.ma_size = ks.ma_size
-        WHERE ct.ma_dh = ?
+        WHERE ct.ma_dh = CAST(? AS UNSIGNED)
       `,
       [id]
     );
@@ -490,6 +511,14 @@ export const getMyOrderById = async (req, res, next) => {
       success: true,
       data: {
         ...serializeOrderDetail(orders[0]),
+        ...(orders[0].phuong_thuc === "BANKING" && {
+          banking_payable_until: await getPaymentRequest(ma_tk, id, false)
+            .then(payment => payment.display_status === "PAYABLE" ? payment.expires_at : null)
+            .catch(error => {
+              if ([404, 503].includes(error.status)) return null;
+              throw error;
+            }),
+        }),
         chi_tiet: details,
       },
     });

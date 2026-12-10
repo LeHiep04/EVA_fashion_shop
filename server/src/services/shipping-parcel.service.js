@@ -1,4 +1,5 @@
 import { ShippingAddressError } from "../utils/shipping-address-error.js";
+import { readCents } from "../utils/banking-money.js";
 
 const MAX_LIGHT_WEIGHT_GRAMS = 19_999;
 const MAX_DIMENSION_CM = 200;
@@ -43,8 +44,10 @@ export function calculateShippingParcel(normalizedItems, subtotal, config = read
     throw new ShippingAddressError(422, "SHIPPING_PARCEL_LIMIT_EXCEEDED", "Kiện hàng vượt giới hạn dịch vụ hàng nhẹ của GHN.");
   }
 
-  const insuranceValue = Math.ceil(subtotal);
-  if (!Number.isFinite(subtotal) || subtotal < 0 || insuranceValue > MAX_INSURANCE_VALUE) {
+  const exact = typeof subtotal === "string";
+  const cents = exact ? readCents(subtotal) : null;
+  const insuranceValue = exact ? (cents === null ? 0n : (cents + 99n) / 100n) : Math.ceil(subtotal);
+  if ((exact ? cents === null : !Number.isFinite(subtotal) || subtotal < 0) || insuranceValue > MAX_INSURANCE_VALUE) {
     throw new ShippingAddressError(422, "SHIPPING_INSURANCE_LIMIT_EXCEEDED", "Giá trị khai báo vượt phạm vi GHN hỗ trợ.");
   }
   return {
@@ -53,6 +56,6 @@ export function calculateShippingParcel(normalizedItems, subtotal, config = read
     length: config.length,
     width: config.width,
     height,
-    insurance_value: insuranceValue,
+    insurance_value: Number(insuranceValue),
   };
 }

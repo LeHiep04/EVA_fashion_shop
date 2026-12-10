@@ -1,9 +1,10 @@
 
-import { useCallback } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { ArrowLeft, MapPin, Package, CreditCard, RefreshCw } from "lucide-react";
 
 import { getMyOrderById } from "../services/orderService";
+import { orderIdentifier } from "../services/shipmentService";
 import OrderShippingInfo from "../components/common/OrderShippingInfo";
 import { formatPrice } from "../services/productService";
 import { useOrderQuery } from "../hooks/useOrderQuery";
@@ -14,13 +15,26 @@ import "../styles/order-detail.css";
 
 function OrderDetail() {
   const { id } = useParams<{ id: string }>();
-  const orderId = Number(id);
-  const validId = /^\d+$/.test(id ?? "") && Number.isSafeInteger(orderId) && orderId > 0;
+  const orderId = orderIdentifier(id ?? "");
   const loadOrder = useCallback(async (signal: AbortSignal) => {
-    if (!validId) throw new Error("Mã đơn hàng không hợp lệ.");
+    if (!orderId) throw new Error("Mã đơn hàng không hợp lệ.");
     return getMyOrderById(orderId, signal);
-  }, [orderId, validId]);
+  }, [orderId]);
   const { data: order, loading, error, reload } = useOrderQuery(loadOrder, "Không thể tải chi tiết đơn hàng.");
+  const [activePaymentDeadline, setActivePaymentDeadline] = useState<string | null>(null);
+  const paymentDeadline = order?.banking_payable_until;
+  useEffect(() => {
+    if (!paymentDeadline) return;
+    const show = window.setTimeout(() => {
+      setActivePaymentDeadline(Date.parse(paymentDeadline) > Date.now() ? paymentDeadline : null);
+    }, 0);
+    const hide = window.setTimeout(() => setActivePaymentDeadline(null),
+      Math.max(0, Date.parse(paymentDeadline) - Date.now()));
+    return () => {
+      window.clearTimeout(show);
+      window.clearTimeout(hide);
+    };
+  }, [paymentDeadline]);
 
   const formatDate = (date: string) =>
     new Date(date).toLocaleString("vi-VN");
@@ -38,7 +52,7 @@ function OrderDetail() {
       <main className="order-detail-page">
         <div className="order-detail-message error">
           <p role="alert">{error || "Không tìm thấy đơn hàng."}</p>
-          {validId && <button type="button" className="order-query-refresh" onClick={reload}><RefreshCw size={16} /> Thử lại</button>}
+          {orderId && <button type="button" className="order-query-refresh" onClick={reload}><RefreshCw size={16} /> Thử lại</button>}
           <Link to="/orders">Quay lại đơn hàng</Link>
         </div>
       </main>
@@ -152,7 +166,7 @@ function OrderDetail() {
                 <strong>
                   {order.phuong_thuc === "COD"
                     ? "Thanh toán khi nhận hàng"
-                    : order.phuong_thuc || "Chưa xác định"}
+                    : order.phuong_thuc === "BANKING" ? "Chuyển khoản ngân hàng" : order.phuong_thuc || "Chưa xác định"}
                 </strong>
               </div>
 
@@ -162,6 +176,11 @@ function OrderDetail() {
                   {getOrderPaymentStatusLabel(order) ?? "Chưa xác định"}
                 </strong>
               </div>
+              {order.phuong_thuc === "BANKING" && order.trang_thai === "PENDING"
+                && order.trang_thai_thanh_toan === "PENDING" && paymentDeadline
+                && paymentDeadline === activePaymentDeadline && (
+                  <Link to={`/checkout/sepay/${orderId}`}>Mở trang thanh toán VietQR</Link>
+                )}
 
               <div className="order-payment-row">
                 <span>Tạm tính</span>

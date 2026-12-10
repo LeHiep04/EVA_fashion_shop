@@ -1,0 +1,16 @@
+.vietqr-payment { max-width: 56rem; margin: 3rem auto; padding: clamp(1rem, 4vw, 2.5rem); border: 1px solid #dedbd6; border-radius: 16px; color: #29241f; }
+.vietqr-order { color: #6d6259; overflow-wrap: anywhere; }
+.vietqr-total { font-size: clamp(1.5rem, 4vw, 2.4rem); font-weight: 700; }
+.vietqr-time { font-variant-numeric: tabular-nums; }
+.vietqr-instructions { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr); gap: 2rem; align-items: start; background: #f8f5f0; padding: 1.25rem; border-radius: 12px; }
+.vietqr-instructions img { width: 100%; max-width: 280px; background: white; }
+.vietqr-instructions dt { margin-top: .6rem; color: #5e554d; }
+.vietqr-instructions dd { display: flex; gap: .6rem; align-items: baseline; justify-content: space-between; margin: .15rem 0; overflow-wrap: anywhere; }
+.vietqr-payment button { border: 1px solid #876c54; border-radius: 6px; padding: .45rem .75rem; background: white; cursor: pointer; }
+.vietqr-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 1rem; margin-top: 1.25rem; }
+@media (max-width: 600px) {
+  .vietqr-payment { margin: 1rem; }
+  .vietqr-instructions { grid-template-columns: 1fr; gap: .5rem; }
+  .vietqr-instructions img { justify-self: center; }
+  .vietqr-instructions dd { flex-direction: column; align-items: flex-start; gap: .25rem; }
+}
