@@ -1,3 +1,4 @@
+import { Link } from "react-router-dom";
 import { useStoreSettings } from "../../contexts/storeSettingsContext";
 import StoreBrand from "./StoreBrand";
 
@@ -17,16 +18,16 @@ const Footer = () => {
 
         <div>
           <h3>Hỗ trợ khách hàng</h3>
-          <p>Hướng dẫn mua hàng</p>
-          <p>Chính sách đổi trả</p>
-          <p>Chính sách vận chuyển</p>
+          <p><Link to="/huong-dan-mua-hang">Hướng dẫn mua hàng</Link></p>
+          <p><Link to="/chinh-sach-doi-tra">Chính sách đổi trả</Link></p>
+          <p><Link to="/chinh-sach-van-chuyen">Chính sách vận chuyển</Link></p>
         </div>
 
         <div>
           <h3>Về {settings.brand_name}</h3>
-          <p>Giới thiệu</p>
-          <p>Liên hệ</p>
-          <p>Điều khoản sử dụng</p>
+          <p><Link to="/about">Giới thiệu</Link></p>
+          <p><Link to="/lien-he">Liên hệ</Link></p>
+          <p><Link to="/dieu-khoan-su-dung">Điều khoản sử dụng</Link></p>
         </div>
 
         {(settings.contact_email || settings.contact_phone || settings.address) && (
