@@ -1,0 +1,183 @@
+/* The product preview and two-column modal follow the layout from the Try-On stash. */
+.tryon-trigger-btn {
+  width: 100%;
+  margin-top: 12px;
+  padding: 14px 20px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 9px;
+  border: 1px solid var(--navy, #202a3d);
+  border-radius: 4px;
+  background: #fdfaf7;
+  color: var(--navy, #202a3d);
+  font: inherit;
+  font-weight: 650;
+  cursor: pointer;
+}
+
+.tryon-trigger-btn:hover { background: #f4ebe3; }
+
+.tryon-modal, .tryon-history-page {
+  --tryon-ink: #242b37;
+  --tryon-muted: #605955;
+  --tryon-line: #e9ded3;
+  --tryon-paper: #fbf7f1;
+  --tryon-accent: #824753;
+  color: var(--tryon-ink);
+}
+
+.tryon-modal {
+  width: min(880px, calc(100% - 36px));
+  max-width: unset;
+  max-height: min(90dvh, 860px);
+  padding: 0;
+  margin: auto;
+  border: 1px solid var(--tryon-line);
+  border-radius: 16px;
+  background: #fffdfb;
+  box-shadow: 0 26px 80px #261e304d;
+  overscroll-behavior: contain;
+}
+
+.tryon-modal::backdrop { background: #221c27a8; backdrop-filter: blur(3px); }
+
+.tryon-modal-header {
+  position: sticky;
+  z-index: 1;
+  top: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 18px clamp(16px, 3vw, 28px);
+  border-bottom: 1px solid var(--tryon-line);
+  background: #fffdfb;
+}
+
+.tryon-modal-header h2, .tryon-history-heading h1 {
+  margin: 0;
+  font-family: var(--eva-heading-font, "Playfair Display", Georgia, serif);
+  font-weight: 600;
+  line-height: 1.1;
+}
+
+.tryon-modal-header h2 { font-size: 1.7rem; }
+.tryon-modal-body { padding: clamp(14px, 3vw, 28px); }
+
+.tryon-close-btn {
+  display: grid;
+  place-items: center;
+  flex: 0 0 40px;
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  border: 1px solid var(--tryon-line);
+  color: var(--tryon-ink);
+  background: #fff;
+  cursor: pointer;
+}
+
+.tryon-grid { display: grid; grid-template-columns: minmax(0, 0.66fr) minmax(0, 1.34fr); gap: clamp(14px, 3vw, 25px); align-items: start; }
+.tryon-stage { min-width: 0; display: grid; gap: 13px; }
+.tryon-stage p, .tryon-job-status p { margin: 0; font-size: .9rem; line-height: 1.5; }
+
+.tryon-garment-panel {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+  padding: 13px;
+  background: var(--tryon-paper);
+  border: 1px solid var(--tryon-line);
+  border-radius: 12px;
+  overflow-wrap: anywhere;
+}
+
+.tryon-garment-thumb, .tryon-history-image { aspect-ratio: 4 / 5; overflow: hidden; background: #eee5dc; border-radius: 8px; }
+.tryon-garment-thumb img, .tryon-history-image img { width: 100%; height: 100%; display: block; object-fit: cover; }
+.tryon-quota { display: grid; gap: 3px; font-size: .87rem; }
+.tryon-quota small, .tryon-dropzone small { color: var(--tryon-muted); }
+.tryon-history-link, .tryon-history-page a { color: var(--tryon-accent); font-weight: 650; }
+
+.tryon-dropzone {
+  position: relative;
+  min-height: 178px;
+  display: grid;
+  place-items: center;
+  align-content: center;
+  gap: 7px;
+  padding: 16px;
+  text-align: center;
+  border: 1px dashed #a88787;
+  border-radius: 12px;
+  background: var(--tryon-paper);
+  cursor: pointer;
+}
+
+.tryon-dropzone:hover, .tryon-dropzone:focus-within { border-color: var(--tryon-accent); background: #f9efe8; }
+.tryon-dropzone input { position: absolute; inset: 0; opacity: 0; cursor: pointer; width: 100%; }
+.tryon-dropzone img { max-width: 100%; max-height: 180px; object-fit: contain; border-radius: 6px; }
+.tryon-tip-banner { display: flex; gap: 8px; background: #f4eee9; color: #4b4144; padding: 10px 12px; border-radius: 9px; font-size: .84rem; line-height: 1.45; }
+.tryon-tip-banner svg { flex-shrink: 0; color: var(--tryon-accent); }
+.tryon-consent { display: flex; align-items: flex-start; gap: 8px; font-size: .88rem; cursor: pointer; }
+.tryon-consent input { accent-color: var(--tryon-accent); margin-top: 3px; }
+
+.tryon-primary, .tryon-secondary, .tryon-text-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  min-height: 40px;
+  border: 1px solid var(--tryon-accent);
+  border-radius: 6px;
+  padding: 9px 13px;
+  background: var(--tryon-accent);
+  color: #fff;
+  font: inherit;
+  font-size: .88rem;
+  font-weight: 650;
+  cursor: pointer;
+}
+
+.tryon-secondary { border-color: var(--tryon-line); background: #fffdf9; color: var(--tryon-ink); }
+.tryon-text-btn { justify-self: start; min-height: 32px; border-color: transparent; padding: 3px 4px; background: transparent; color: var(--tryon-accent); }
+.tryon-primary:disabled, .tryon-secondary:disabled, .tryon-text-btn:disabled { opacity: .55; cursor: not-allowed; }
+.tryon-modal button:focus-visible, .tryon-history-page button:focus-visible, .tryon-trigger-btn:focus-visible, .tryon-dropzone:focus-within { outline: 2px solid #824753; outline-offset: 3px; }
+.tryon-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+.tryon-job-status { display: flex; align-items: center; gap: 10px; min-height: 54px; padding: 12px; background: #f7ede8; border-radius: 9px; overflow-wrap: anywhere; }
+.tryon-job-status.is-finished { background: #f2eee9; }
+.tryon-spinner { flex: 0 0 20px; height: 20px; border: 2px solid #dbc2c4; border-top-color: var(--tryon-accent); border-radius: 50%; animation: tryon-spin .8s linear infinite; }
+@keyframes tryon-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .tryon-spinner { animation: none; } }
+.tryon-comparison { display: flex; gap: 10px; }
+.tryon-comparison figure { flex: 1 1 0; min-width: 0; margin: 0; background: var(--tryon-paper); border-radius: 9px; overflow: hidden; }
+.tryon-comparison img { display: block; width: 100%; aspect-ratio: 3 / 4; max-height: 345px; object-fit: contain; background: #eee5dc; }
+.tryon-comparison figcaption { padding: 8px; text-align: center; font-size: .86rem; }
+.tryon-error { padding: 9px 12px; background: #fff0ed; color: #823335; border-radius: 7px; overflow-wrap: anywhere; }
+
+.tryon-history-page { padding-block: clamp(22px, 5vw, 56px); }
+.tryon-history-heading { display: flex; align-items: end; justify-content: space-between; flex-wrap: wrap; gap: 12px; margin-bottom: 22px; }
+.tryon-history-heading h1 { font-size: clamp(2rem, 5vw, 3.2rem); }
+.tryon-history-heading p { margin: 8px 0 0; color: var(--tryon-muted); }
+.tryon-history-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 218px), 1fr)); gap: 16px; }
+.tryon-history-card { overflow: hidden; min-width: 0; border: 1px solid var(--tryon-line); border-radius: 12px; background: #fffdfb; }
+.tryon-history-card .tryon-history-image { border-radius: 0; }
+.tryon-history-card-body { padding: 12px; }
+.tryon-history-card h2 { margin: 0 0 4px; font-size: 1rem; overflow-wrap: anywhere; }
+.tryon-history-card time { color: var(--tryon-muted); font-size: .79rem; }
+.tryon-image-empty, .tryon-history-empty { height: 100%; display: flex; flex-direction: column; justify-content: center; align-items: center; gap: 10px; text-align: center; padding: 15px; }
+.tryon-history-empty { min-height: 200px; background: var(--tryon-paper); border-radius: 12px; }
+.tryon-more { margin-top: 17px; }
+.tryon-history-detail { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: start; gap: 15px; }
+.tryon-history-detail img { object-fit: contain; }
+
+@media (max-width: 640px) {
+  .tryon-modal { width: calc(100% - 16px); max-height: 94dvh; border-radius: 12px; }
+  .tryon-grid { grid-template-columns: 1fr; }
+  .tryon-garment-panel { grid-template-columns: 62px minmax(0, 1fr); align-items: center; gap: 5px 10px; }
+  .tryon-garment-thumb { grid-row: span 3; }
+  .tryon-garment-panel > :not(.tryon-garment-thumb) { grid-column: 2; }
+  .tryon-dropzone { min-height: 147px; }
+  .tryon-history-detail { grid-template-columns: 1fr; }
+  .tryon-history-image.is-large { max-height: 46dvh; }
+}

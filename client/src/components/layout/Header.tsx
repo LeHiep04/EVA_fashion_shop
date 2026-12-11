@@ -10,6 +10,7 @@ import {
   LogOut,
   ChevronDown,
   MapPin,
+  Sparkles,
 } from "lucide-react";
 
 import { useCart } from "../../contexts/useCart";
@@ -17,6 +18,7 @@ import { useAuth } from "../../contexts/useAuth";
 import { shopCategories } from "../../data/shopCategories";
 import { useStoreSettings } from "../../contexts/storeSettingsContext";
 import StoreBrand from "./StoreBrand";
+import { tryOnVisible } from "../../services/tryOnService";
 
 const Header = () => {
   const { totalItems } = useCart();
@@ -222,7 +224,10 @@ const Header = () => {
                     <ShoppingBag size={16} />
                     Đơn hàng của tôi
                   </Link>
-                  
+                  {tryOnVisible && user.vai_tro === "CUSTOMER" && <Link to="/try-on/history" className="account-dropdown-link"
+                    onClick={() => { setAccountMenuOpen(false); closeMenu(); }}>
+                    <Sparkles size={16} /> Lịch sử thử đồ
+                  </Link>}
 
                   <div className="account-dropdown-divider" />
 

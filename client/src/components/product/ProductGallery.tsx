@@ -19,8 +19,9 @@ function GalleryImage({ src, alt }: { src: string | null; alt: string }) {
   return <img src={src} alt={alt} loading={alt ? "eager" : "lazy"} onError={() => setFailed(true)} />;
 }
 
-export default function ProductGallery({ product }: { product: Product }) {
-  const [selectedId, setSelectedId] = useState<number | null>(null);
+export default function ProductGallery({ product, selectedId, onSelect }: {
+  product: Product; selectedId: number | null; onSelect: (id: number | null) => void;
+}) {
   const thumbnailStrip = useRef<HTMLDivElement>(null);
   const activeThumbnail = useRef<HTMLButtonElement>(null);
   const savedImages = product.images ?? [];
@@ -47,7 +48,7 @@ export default function ProductGallery({ product }: { product: Product }) {
 
   const move = (direction: number) => {
     const index = (activeIndex + direction + count) % count;
-    setSelectedId(images[index].id);
+    onSelect(images[index].id);
   };
 
   return (
@@ -78,7 +79,7 @@ export default function ProductGallery({ product }: { product: Product }) {
               ref={index === activeIndex ? activeThumbnail : undefined}
               aria-label={`Xem ảnh ${index + 1}`}
               aria-pressed={index === activeIndex}
-              onClick={() => setSelectedId(image.id)}
+              onClick={() => onSelect(image.id)}
             >
               <GalleryImage key={image.src} src={image.src} alt="" />
             </button>

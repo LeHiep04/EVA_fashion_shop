@@ -14,6 +14,7 @@ import orderRoutes from "./routes/order.routes.js";
 import customerRoutes from "./routes/customer.routes.js";
 import checkoutRoutes from "./routes/checkout.routes.js";
 import paymentRoutes from "./routes/payment.routes.js";
+import tryOnRoutes from "./routes/tryon.routes.js";
 import sepayWebhookRoutes from "./routes/sepay-webhook.routes.js";
 import adminSepayRoutes from "./routes/admin-sepay.routes.js";
 import voucherRoutes from "./routes/voucher.routes.js";
@@ -50,6 +51,10 @@ app.use((req, res, next) => {
     res.locals.paymentEndpoint = true;
     res.set("Cache-Control", "private, no-store").vary("Authorization");
   }
+  if (/^\/api\/try-on(?:\/|$)/i.test(req.path)) {
+    res.locals.tryOnEndpoint = true;
+    res.set("Cache-Control", "private, no-store").vary("Authorization");
+  }
   next();
 });
 
@@ -77,6 +82,8 @@ app.use(
     },
   })
 );
+
+app.use("/api/try-on", tryOnRoutes);
 
 const parseJson = express.json({ limit: "1mb" });
 app.use((req, res, next) => {

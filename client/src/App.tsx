@@ -28,6 +28,7 @@ import { CartProvider } from "./contexts/CartContext";
 
 const Products = lazy(() => import("./pages/Products"));
 const ProductDetail = lazy(() => import("./pages/ProductDetail"));
+const TryOnHistory = lazy(() => import("./pages/TryOnHistory"));
 const AdminDashboard = lazy(() => import("./admin/pages/AdminDashboard"));
 const AdminBanners = lazy(() => import("./admin/pages/AdminBanners"));
 const AdminSales = lazy(() => import("./admin/pages/AdminSales"));
@@ -79,6 +80,7 @@ function App() {
                 <Route path="/checkout/success" element={<OrderSuccess />} />
                 <Route path="/addresses" element={<Addresses />} />
                 <Route path="/my-orders" element={<MyOrders />} />
+                <Route path="/try-on/history" element={<TryOnHistory />} />
                 <Route path="/orders" element={<MyOrders />} />
                 <Route path="/orders/:id" element={<OrderDetail />} />
               </Route>

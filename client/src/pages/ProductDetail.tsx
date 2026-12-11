@@ -1,21 +1,26 @@
 import { useCallback, useState } from "react";
-import { Link, useParams } from "react-router-dom";
-import { ArrowLeft, Minus, Plus, ShoppingBag } from "lucide-react";
+import { Link, useParams, useSearchParams } from "react-router-dom";
+import { ArrowLeft, Minus, Plus, ShoppingBag, Sparkles } from "lucide-react";
 
 import {
   getProductById,
   getProductPrice,
   formatPrice,
+  getProductImage,
+  resolveProductImageUrl,
 } from "../services/productService";
 
 import type { ProductVariant } from "../types/product";
 
 import { useCart } from "../contexts/useCart";
+import { useAuth } from "../contexts/useAuth";
 import ProductGallery from "../components/product/ProductGallery";
 import ProductDetailSkeleton from "../components/product/ProductDetailSkeleton";
 import ProductLoadError from "../components/product/ProductLoadError";
 import { useProductQuery } from "../hooks/useProductQuery";
 import { useFlashSale } from "../hooks/useFlashSale";
+import VirtualTryOnModal from "../components/tryon/VirtualTryOnModal";
+import { tryOnVisible } from "../services/tryOnService";
 import "../styles/product-detail-quantity.css";
 
 const ProductDetail = () => {
@@ -35,11 +40,14 @@ const ProductDetail = () => {
 
 function ProductDetailContent({ productId }: { productId: number }) {
   const { addToCart } = useCart();
+  const { user } = useAuth();
+  const [searchParams, setSearchParams] = useSearchParams();
   const { priceVersion } = useFlashSale();
 
   const loadProduct = useCallback((signal: AbortSignal) => getProductById(productId, signal), [productId]);
   const { data: product, loading, error, retry } = useProductQuery(loadProduct, "Không thể tải thông tin sản phẩm.", priceVersion);
   const [selectedVariantId, setSelectedVariantId] = useState<number | null>(null);
+  const [selectedImageId, setSelectedImageId] = useState<number | null>(null);
   const [requestedQuantity, setRequestedQuantity] = useState(1);
   const [message, setMessage] = useState("");
 
@@ -87,6 +95,18 @@ function ProductDetailContent({ productId }: { productId: number }) {
 
   const price = getProductPrice(product, selectedVariant);
   const showsPromotion = selectedVariant?.gia_rieng == null && product.gia_khuyen_mai != null;
+  const canTryOn = tryOnVisible && user?.vai_tro === "CUSTOMER";
+  const selectedImage = product.images?.find(image => image.ma_anh === selectedImageId)
+    ?? product.images?.find(image => Number(image.la_anh_chinh) === 1) ?? product.images?.[0];
+  const modalImage = product.images?.find(image => String(image.ma_anh) === searchParams.get("tryOnImage")) ?? selectedImage;
+  const setTryOnOpen = (open: boolean) => setSearchParams(current => {
+    const next = new URLSearchParams(current);
+    if (open) {
+      next.set("tryOn", "1");
+      if (selectedImage) next.set("tryOnImage", String(selectedImage.ma_anh));
+    } else { next.delete("tryOn"); next.delete("tryOnImage"); }
+    return next;
+  }, { replace: true, preventScrollReset: true });
 
   const handleSelectVariant = (variant: ProductVariant) => {
     setSelectedVariantId(variant.ma_bien_the);
@@ -125,7 +145,7 @@ function ProductDetailContent({ productId }: { productId: number }) {
       </Link>
 
       <div className="product-detail">
-        <ProductGallery product={product} />
+        <ProductGallery product={product} selectedId={selectedImageId} onSelect={setSelectedImageId} />
 
         <div className="detail-content">
           <span className="section-eyebrow">BỘ SƯU TẬP EVA</span>
@@ -286,6 +306,10 @@ function ProductDetailContent({ productId }: { productId: number }) {
             {stock <= 0 ? "TẠM HẾT HÀNG" : "THÊM VÀO GIỎ HÀNG"}
           </button>
 
+          {canTryOn && <button type="button" className="tryon-trigger-btn" onClick={() => setTryOnOpen(true)}>
+            <Sparkles size={18} aria-hidden="true" /> Thử đồ AI
+          </button>}
+
           {message && (
             <p className="variant-message" role="status">{message}</p>
           )}
@@ -295,6 +319,13 @@ function ProductDetailContent({ productId }: { productId: number }) {
           </p>
         </div>
       </div>
+      {canTryOn && user && searchParams.get("tryOn") === "1" && <VirtualTryOnModal key={`${user.ma_tk}:${productId}`}
+        ownerId={String(user.ma_tk)} onClose={() => setTryOnOpen(false)} product={{
+          id: String(product.ma_sp), name: product.ten_sp,
+          imageId: modalImage ? String(modalImage.ma_anh) : undefined,
+          imageUrl: modalImage ? resolveProductImageUrl(modalImage.url_anh) : getProductImage(product),
+          variantId: selectedVariant ? String(selectedVariant.ma_bien_the) : undefined,
+        }} />}
     </div>
   );
 }
