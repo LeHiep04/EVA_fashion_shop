@@ -2,6 +2,7 @@
 import { isAxiosError } from "axios";
 import api from "./api";
 import type { AdminOrderId, Order, OrderDetail as AdminOrderDetail, OrderStats, OrderStatus, OrderStatusChange, OrderShippingFields } from "../types/order";
+import type { ShipmentProcessingStatus } from "../types/shipment";
 
 export interface MyOrder {
   ma_dh: AdminOrderId;
@@ -24,12 +25,17 @@ export interface OrderDetailItem {
   don_gia: number;
   so_luong: number;
   thanh_tien: number;
-  ten_mau: string;
-  ten_size: string;
+  ten_mau: string | null;
+  ten_size: string | null;
 }
 
 export interface OrderDetail extends MyOrder, OrderShippingFields {
   banking_payable_until?: string | null;
+  banking_status?: string;
+  banking_server_time?: string | null;
+  shipment?: CustomerShipment | null;
+  tracking_available?: boolean;
+  can_cancel?: boolean;
   ho_ten: string;
   so_dien_thoai: string | null;
   ghi_chu: string | null;
@@ -37,6 +43,15 @@ export interface OrderDetail extends MyOrder, OrderShippingFields {
   so_tien: number | null;
   thoi_gian_thanh_toan: string | null;
   chi_tiet: OrderDetailItem[];
+}
+
+export interface CustomerShipment {
+  code: string | null;
+  state: ShipmentProcessingStatus;
+  status: string | null;
+  is_active: number;
+  estimated_delivery_at: string | null;
+  last_synced_at: string | null;
 }
 
 interface ApiResponse<T> {
@@ -71,14 +86,18 @@ export function getOrderApiError(error: unknown, fallback: string): OrderApiErro
   return { status, message: `HTTP ${status} · ${message}` };
 }
 
-export const getMyOrders = async (signal?: AbortSignal) => {
-  const response = await api.get<ApiResponse<MyOrder[]>>("/orders/my", { signal });
+export const getMyOrders = async (signal?: AbortSignal, params?: { keyword: string; status: string }) => {
+  const response = await api.get<ApiResponse<MyOrder[]>>("/orders/my", { signal, params });
 
   if (!response.data.success) {
     throw new Error(response.data.message || "Không thể tải đơn hàng.");
   }
 
   return response.data.data;
+};
+
+export const cancelMyOrder = async (id: AdminOrderId) => {
+  await api.post<ApiResponse<OrderStatusChange>>(`/orders/my/${encodeURIComponent(String(id))}/cancel`, {});
 };
 
 export const getMyOrderById = async (id: number | string, signal?: AbortSignal) => {

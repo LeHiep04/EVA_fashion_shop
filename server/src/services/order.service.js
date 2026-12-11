@@ -28,7 +28,13 @@ export function expireBankingOrder(id, requestId) {
   return cancel(id, undefined, requestId);
 }
 
-async function cancel(id, expectedStatus, requestId) {
+export const customerCancellationStages = ["PENDING", "CONFIRMED"];
+
+export function cancelCustomerOrder(id, accountId) {
+  return cancel(id, undefined, undefined, accountId);
+}
+
+async function cancel(id, expectedStatus, requestId, accountId) {
   const connection = await db.getConnection();
   let committing = false;
   let discarded = false;
@@ -38,8 +44,10 @@ async function cancel(id, expectedStatus, requestId) {
 
     const [[order]] = await connection.query(
       `SELECT trang_thai, CAST(ma_voucher AS CHAR) AS ma_voucher, da_ghi_nhan_kho_va_luot, tong_tien
-       FROM don_hang WHERE ma_dh = CAST(? AS UNSIGNED) FOR UPDATE`,
-      [id]
+       FROM don_hang WHERE ma_dh = CAST(? AS UNSIGNED)
+       ${accountId === undefined ? "" : "AND EXISTS (SELECT 1 FROM khach_hang kh WHERE kh.ma_kh=don_hang.ma_kh AND kh.ma_tk=CAST(? AS UNSIGNED))"}
+       FOR UPDATE`,
+      accountId === undefined ? [id] : [id, accountId]
     );
     if (!order) throw orderError("Không tìm thấy đơn hàng.", 404);
 
@@ -53,13 +61,16 @@ async function cancel(id, expectedStatus, requestId) {
     }
     // Yêu cầu lặp lại nhìn thấy CANCELLED sau khi transaction đầu tiên commit.
     if (currentStatus !== "CANCELLED") {
+      if (accountId !== undefined && !customerCancellationStages.includes(currentStatus)) {
+        throw orderError("Đơn hàng đã qua giai đoạn tự hủy. Vui lòng liên hệ EVA.", 409);
+      }
       if (expectedStatus !== undefined && expectedStatus !== currentStatus) {
         throw orderError("Đơn hàng đã được cập nhật bởi thao tác khác. Vui lòng tải lại.", 409);
       }
       if (!allowedTransitions[currentStatus]?.includes("CANCELLED")) {
         throw orderError("Trạng thái hiện tại không cho phép hủy đơn hàng.", 400);
       }
-      await assertShipmentAllowsOrderStatus(connection, id, "CANCELLED");
+      await assertShipmentAllowsOrderStatus(connection, id, "CANCELLED", { allowMissingSchema: accountId === undefined });
       if (order.da_ghi_nhan_kho_va_luot !== 1) {
         throw orderError("Đơn cũ cần được đối soát tồn kho và lượt khuyến mãi trước khi hủy.", 409);
       }
@@ -68,6 +79,10 @@ async function cancel(id, expectedStatus, requestId) {
         "SELECT CAST(ma_thanh_toan AS CHAR) AS paymentId, phuong_thuc, trang_thai, so_tien FROM thanh_toan WHERE ma_dh = CAST(? AS UNSIGNED) FOR UPDATE",
         [id]
       );
+      // Migration 010 only records ADMIN_CANCEL for manual BANKING closure.
+      if (accountId !== undefined && payment?.phuong_thuc !== "COD") {
+        throw orderError("Vui lòng liên hệ EVA để xử lý hủy đơn thanh toán trực tuyến.", 409);
+      }
       if (payment?.phuong_thuc === "BANKING") {
         const [[intent]] = await connection.execute(`SELECT CAST(ma_yeu_cau AS CHAR) AS id, trang_thai, tien_vnd,
           (het_han_luc <= UTC_TIMESTAMP(6) AND thu_lai_sau <= UTC_TIMESTAMP(6)) AS due FROM yeu_cau_thanh_toan

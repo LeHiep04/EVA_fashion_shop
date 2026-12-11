@@ -84,10 +84,10 @@ async function requireSchema() {
   }
 }
 
-async function activeShipment(connection, orderId) {
+async function activeShipment(connection, orderId, lock = true) {
   const [[active]] = await connection.execute(
     `SELECT trang_thai_xu_ly, trang_thai_ghn, ghn_order_code, last_error_code
-     FROM van_don WHERE active_order_id = CAST(? AS UNSIGNED) FOR UPDATE`,
+     FROM van_don WHERE active_order_id = CAST(? AS UNSIGNED) ${lock ? "FOR UPDATE" : ""}`,
     [orderId],
   );
   return active;
@@ -113,7 +113,7 @@ const isVerifiedCancellation = row => row.trang_thai_xu_ly === "CANCELLED" && ro
   && row.trang_thai_ghn === "cancel" && hasGhnCode(row) && Boolean(row.cancelled_at) && row.last_error_code === null;
 
 // The caller holds the parent order lock before consulting shipment state.
-export async function assertShipmentAllowsOrderStatus(connection, orderId, nextStatus) {
+export async function assertShipmentAllowsOrderStatus(connection, orderId, nextStatus, { lock = true, allowMissingSchema = true } = {}) {
   const deliveryStatus = nextStatus === "SHIPPING" || nextStatus === "COMPLETED";
   let provider;
   let legacyOrderSchema = false;
@@ -133,11 +133,11 @@ export async function assertShipmentAllowsOrderStatus(connection, orderId, nextS
 
   let active;
   try {
-    active = await activeShipment(connection, orderId);
+    active = await activeShipment(connection, orderId, lock);
     if (legacyOrderSchema) throw schemaNotReady();
     await requireKnownLegacyResults(connection, orderId);
   } catch (error) {
-    if (error.code === "ER_NO_SUCH_TABLE" && provider !== "GHN") return;
+    if (error.code === "ER_NO_SUCH_TABLE" && provider !== "GHN" && allowMissingSchema) return;
     if (["ER_NO_SUCH_TABLE", "ER_BAD_FIELD_ERROR"].includes(error.code)) throw schemaNotReady();
     throw error;
   }

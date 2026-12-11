@@ -1,16 +1,31 @@
 
-import { Link } from "react-router-dom";
-import { Eye, RefreshCw, ShoppingBag } from "lucide-react";
+import { useCallback, type FormEvent } from "react";
+import { Link, useSearchParams } from "react-router-dom";
+import { Eye, RefreshCw, Search, ShoppingBag } from "lucide-react";
 
 import { getMyOrders } from "../services/orderService";
 import { formatPrice } from "../services/productService";
 import { useOrderQuery } from "../hooks/useOrderQuery";
-import { getOrderStatusLabel } from "../utils/orderStatus";
+import { getOrderPaymentStatusLabel, getOrderStatusLabel, orderStatusLabels } from "../utils/orderStatus";
 
 import "../styles/my-orders.css";
 
 function MyOrders() {
-  const { data: orders = [], loading, error, reload } = useOrderQuery(getMyOrders, "Không thể tải danh sách đơn hàng.");
+  const [params, setParams] = useSearchParams();
+  const keyword = (params.get("keyword") ?? "").slice(0,120);
+  const requestedStatus = params.get("status") ?? "ALL";
+  const status = Object.hasOwn(orderStatusLabels, requestedStatus) ? requestedStatus : "ALL";
+  const load = useCallback((signal: AbortSignal) => getMyOrders(signal,{keyword,status}),[keyword,status]);
+  const { data: orders = [], loading, error, reload } = useOrderQuery(load, "Không thể tải danh sách đơn hàng.");
+  const filtered = Boolean(keyword || status !== "ALL");
+
+  function search(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const form = new FormData(event.currentTarget);
+    const term = String(form.get("keyword") ?? "").trim();
+    const stage = String(form.get("status") ?? "ALL");
+    setParams({ ...(term && { keyword: term }), ...(stage !== "ALL" && { status: stage }) });
+  }
 
   const formatDate = (date: string) => {
     return new Date(date).toLocaleString("vi-VN", {
@@ -19,6 +34,7 @@ function MyOrders() {
       year: "numeric",
       hour: "2-digit",
       minute: "2-digit",
+      timeZone: "Asia/Ho_Chi_Minh",
     });
   };
 
@@ -40,6 +56,16 @@ function MyOrders() {
           </button>
         </header>
 
+        <form className="my-order-filters" key={`${status}:${keyword}`} onSubmit={search}>
+          <label>Tìm đơn hàng<input name="keyword" type="search" defaultValue={keyword} maxLength={120} placeholder="Mã đơn, tên sản phẩm hoặc SKU" /></label>
+          <label>Trạng thái<select aria-label="Trạng thái" name="status" defaultValue={status}>
+            <option value="ALL">Tất cả trạng thái</option>
+            {Object.entries(orderStatusLabels).map(([value,label]) => <option key={value} value={value}>{label}</option>)}
+          </select></label>
+          <button type="submit" className="order-query-refresh"><Search size={16} /> Áp dụng</button>
+          {filtered && <Link to="/orders">Xóa bộ lọc</Link>}
+        </form>
+
         {loading ? (
           <div className="my-orders-message" role="status">Đang tải đơn hàng...</div>
         ) : error ? (
@@ -47,9 +73,8 @@ function MyOrders() {
         ) : orders.length === 0 ? (
           <div className="my-orders-empty">
             <ShoppingBag size={44} />
-            <h2>Bạn chưa có đơn hàng nào</h2>
-            <p>Hãy khám phá các sản phẩm mới tại EVA nhé.</p>
-            <Link to="/products">Khám phá sản phẩm</Link>
+            <h2>{filtered ? "Không có đơn hàng phù hợp" : "Bạn chưa có đơn hàng nào"}</h2>
+            {filtered ? <Link to="/orders">Xem tất cả đơn hàng</Link> : <Link to="/products">Khám phá sản phẩm</Link>}
           </div>
         ) : (
           <div className="my-orders-list">
@@ -86,8 +111,10 @@ function MyOrders() {
                     <strong>
                       {order.phuong_thuc === "COD"
                         ? "Thanh toán khi nhận hàng"
-                        : order.phuong_thuc || "Chưa xác định"}
+                        : order.phuong_thuc === "BANKING" ? "Chuyển khoản ngân hàng" : order.phuong_thuc || "Chưa xác định"}
                     </strong>
+                    <span>{order.phuong_thuc === "BANKING" && order.trang_thai_thanh_toan === "PAID"
+                      ? "Xem xác minh trong chi tiết" : getOrderPaymentStatusLabel(order) ?? "Chưa xác định"}</span>
                   </div>
                 </div>
 

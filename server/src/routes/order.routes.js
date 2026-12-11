@@ -8,6 +8,7 @@ import {
   updateOrderStatus,
   getMyOrders,
   getMyOrderById,
+  cancelMyOrder,
 } from "../controllers/order.controller.js";
 import {
   cancelOrderShipment, createOrderShipment, getOrderShipment, getOrderShipmentCancelAttempt,
@@ -20,6 +21,7 @@ import {
 } from "../middlewares/auth.middleware.js";
 
 const router = express.Router();
+router.use("/my", (_req, res, next) => { res.set("Cache-Control", "private, no-store"); next(); });
 
 // API dành cho khách hàng
 router.get(
@@ -35,6 +37,7 @@ router.get(
   authorizeRoles("CUSTOMER"),
   getMyOrderById
 );
+router.post("/my/:id/cancel", authenticateToken, authorizeRoles("CUSTOMER"), cancelMyOrder);
 
 // API dành cho quản trị viên
 router.get(

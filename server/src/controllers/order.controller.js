@@ -1,7 +1,8 @@
 
 import db from "../config/database.js";
 import { readOrderId, serializeOrderId } from "../utils/order-id.js";
-import { allowedTransitions, cancelOrder } from "../services/order.service.js";
+import { allowedTransitions, cancelOrder, cancelCustomerOrder } from "../services/order.service.js";
+import { readCustomerTracking } from "../services/order-tracking.service.js";
 import { getBankingLifecycle } from "../services/order-payment.service.js";
 import { getPaymentRequest } from "../services/payment-request.service.js";
 import {
@@ -391,6 +392,11 @@ export const updateOrderStatus = async (req, res, next) => {
 export const getMyOrders = async (req, res, next) => {
   try {
     const ma_tk = req.user.ma_tk;
+    const { keyword = "", status = "ALL" } = req.query;
+    if (typeof keyword !== "string" || keyword.length > 120 || (status !== "ALL" && !ORDER_STATUSES.includes(status))) {
+      return res.status(400).json({success:false,message:"Bộ lọc đơn hàng không hợp lệ."});
+    }
+    const search = keyword.trim().replace(/^#(?=\d+$)/, "");
 
     const [rows] = await queryOrderDetail(
       `
@@ -420,9 +426,12 @@ export const getMyOrders = async (req, res, next) => {
         LEFT JOIN thanh_toan tt
           ON dh.ma_dh = tt.ma_dh
         WHERE kh.ma_tk = CAST(? AS UNSIGNED)
-        ORDER BY dh.ngay_dat DESC
+        ${status === "ALL" ? "" : "AND dh.trang_thai = ?"}
+        ${search ? `AND (LOCATE(?,CAST(dh.ma_dh AS CHAR)) > 0 OR EXISTS(SELECT 1 FROM chi_tiet_don_hang item
+          WHERE item.ma_dh=dh.ma_dh AND (LOCATE(?,item.ten_san_pham)>0 OR LOCATE(?,item.sku)>0)))` : ""}
+        ORDER BY dh.ngay_dat DESC, dh.ma_dh DESC
       `,
-      [ma_tk]
+      [ma_tk, ...(status === "ALL" ? [] : [status]), ...(search ? [search,search,search] : [])]
     );
 
     res.set("Cache-Control", "no-store").json({
@@ -496,28 +505,30 @@ export const getMyOrderById = async (req, res, next) => {
           ms.ten_mau,
           ks.ten_size
         FROM chi_tiet_don_hang ct
-        INNER JOIN bien_the_san_pham bt
+        LEFT JOIN bien_the_san_pham bt
           ON ct.ma_bien_the = bt.ma_bien_the
-        INNER JOIN mau_sac ms
+        LEFT JOIN mau_sac ms
           ON bt.ma_mau = ms.ma_mau
-        INNER JOIN kich_thuoc ks
+        LEFT JOIN kich_thuoc ks
           ON bt.ma_size = ks.ma_size
         WHERE ct.ma_dh = CAST(? AS UNSIGNED)
       `,
       [id]
     );
 
+    const banking = orders[0].phuong_thuc === "BANKING" ? await getPaymentRequest(ma_tk, id, false).catch(error => {
+      if ([404,503].includes(error.status)) return null;
+      throw error;
+    }) : null;
     res.set("Cache-Control", "no-store").json({
       success: true,
       data: {
         ...serializeOrderDetail(orders[0]),
+        ...await readCustomerTracking(orders[0]),
         ...(orders[0].phuong_thuc === "BANKING" && {
-          banking_payable_until: await getPaymentRequest(ma_tk, id, false)
-            .then(payment => payment.display_status === "PAYABLE" ? payment.expires_at : null)
-            .catch(error => {
-              if ([404, 503].includes(error.status)) return null;
-              throw error;
-            }),
+          banking_status: banking?.display_status ?? "PAYMENT_UNAVAILABLE",
+          banking_server_time: banking?.server_time ?? null,
+          banking_payable_until: banking?.display_status === "PAYABLE" ? banking.expires_at : null,
         }),
         chi_tiet: details,
       },
@@ -525,4 +536,13 @@ export const getMyOrderById = async (req, res, next) => {
   } catch (error) {
     next(error);
   }
+};
+
+export const cancelMyOrder = async (req,res,next) => {
+  const id = readOrderId(req.params.id);
+  if (!id || Object.keys(req.body ?? {}).length) return res.status(400).json({success:false,message:"Yêu cầu hủy đơn không hợp lệ."});
+  try {
+    const data = await cancelCustomerOrder(id,req.user.ma_tk);
+    return res.set("Cache-Control","private, no-store").json({success:true,data});
+  } catch (error) { return next(error); }
 };

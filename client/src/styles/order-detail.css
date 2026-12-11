@@ -42,7 +42,18 @@
   display: grid;
   grid-template-columns: repeat(5, 1fr);
   gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
 }
+
+.order-timeline-step[aria-current="step"] { font-weight: 700; }
+.customer-cancel-trigger { justify-self: start; }
+.order-vietqr-link { margin: 6px 0 10px; text-decoration: none; }
+.customer-cancel-dialog { width: min(420px,calc(100% - 28px)); margin: auto; padding: 22px; border: 1px solid #dbcfc3; border-radius: 12px; color: #332d27; }
+.customer-cancel-dialog::backdrop { background: #211a2490; }
+.customer-cancel-dialog h2 { margin-top: 0; }
+.customer-cancel-dialog div { display: flex; gap: 10px; flex-wrap: wrap; justify-content: flex-end; }
 
 .order-timeline-step {
   position: relative;

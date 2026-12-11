@@ -4,9 +4,10 @@ import { formatShippingEta } from "../../utils/shippingEta";
 
 interface Props {
   order: OrderShippingFields;
+  showEta?: boolean;
 }
 
-export default function OrderShippingInfo({ order }: Props) {
+export default function OrderShippingInfo({ order, showEta = true }: Props) {
   const address = order.shipping_address_snapshot ?? order;
   const phone = order.shipping_address_snapshot ? order.shipping_address_snapshot.so_dien_thoai : order.sdt_nguoi_nhan;
   const line = formatShippingAddress(address);
@@ -22,7 +23,7 @@ export default function OrderShippingInfo({ order }: Props) {
       {phone && <span>{phone}</span>}
       <p>{line || "Địa chỉ nhận hàng không còn trong hồ sơ."}</p>
       {quote?.provider === "GHN" && <span>Giao Hàng Nhanh (GHN)</span>}
-      {eta && <p>Dự kiến giao <strong>{eta}</strong></p>}
+      {showEta && eta && <p>Dự kiến giao <strong>{eta}</strong></p>}
     </div>
   );
 }
