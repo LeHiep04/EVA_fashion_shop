@@ -6,6 +6,8 @@ export interface AuthContextType {
   loading: boolean;
   isAuthenticated: boolean;
   login: (data: LoginData) => Promise<void>;
+  loginGoogle: (credential: string) => Promise<void>;
+  updateUser: (user: AuthUser) => void;
   register: (data: RegisterData) => Promise<void>;
   logout: () => void;
 }

@@ -4,31 +4,33 @@ import {
   login,
   getCurrentUser,
 } from "../services/auth.service.js";
-import { loginWithGoogle } from "../services/social-auth.service.js";
+import { loginWithGoogle, googleEnabled } from "../services/social-auth.service.js";
+import { AccountError, changeCustomerPassword, updateCustomerProfile } from "../services/profile.service.js";
 export const registerAccount = async (req, res) => {
   try {
-    const { ho_ten, email, mat_khau, so_dien_thoai } = req.body;
+    const { ho_ten, email, mat_khau, so_dien_thoai } = req.body ?? {};
 
-    if (!ho_ten?.trim() || !email?.trim() || !mat_khau) {
+    if (typeof ho_ten !== "string" || !ho_ten.trim() || typeof email !== "string" || !email.trim() || !mat_khau) {
       return res.status(400).json({
         success: false,
         message: "Vui lòng nhập họ tên, email và mật khẩu.",
       });
     }
 
-    if (mat_khau.length < 8) {
+    if (typeof mat_khau !== "string" || mat_khau.length < 8 || Buffer.byteLength(mat_khau) > 72 || !mat_khau.trim() || mat_khau.includes("\0")) {
       return res.status(400).json({
         success: false,
-        message: "Mật khẩu phải có ít nhất 8 ký tự.",
+        message: "Mật khẩu cần ít nhất 8 ký tự và tối đa 72 byte.",
       });
     }
 
     const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
-    if (!emailRegex.test(email.trim())) {
+    if (email.trim().length > 150 || !emailRegex.test(email.trim()) || [...ho_ten.trim()].length > 120 ||
+        (so_dien_thoai && (typeof so_dien_thoai !== "string" || !/^\+?[0-9]{8,15}$/.test(so_dien_thoai)))) {
       return res.status(400).json({
         success: false,
-        message: "Email không hợp lệ.",
+        message: "Thông tin tài khoản không hợp lệ.",
       });
     }
 
@@ -45,8 +47,7 @@ export const registerAccount = async (req, res) => {
       user,
     });
   } catch (error) {
-    console.error("Register error:", error);
-
+    if (error.code === "ER_DUP_ENTRY") return res.status(409).json({ success: false, message: "Email hoặc số điện thoại đã được sử dụng." });
     return res.status(error.status || 500).json({
       success: false,
       message: error.status
@@ -58,9 +59,9 @@ export const registerAccount = async (req, res) => {
 
 export const loginAccount = async (req, res) => {
   try {
-    const { email, mat_khau } = req.body;
+    const { email, mat_khau } = req.body ?? {};
 
-    if (!email?.trim() || !mat_khau) {
+    if (typeof email !== "string" || !email.trim() || email.trim().length > 150 || typeof mat_khau !== "string" || !mat_khau || Buffer.byteLength(mat_khau) > 1024) {
       return res.status(400).json({
         success: false,
         message: "Vui lòng nhập email và mật khẩu.",
@@ -75,8 +76,6 @@ export const loginAccount = async (req, res) => {
       ...result,
     });
   } catch (error) {
-    console.error("Login error:", error);
-
     return res.status(error.status || 500).json({
       success: false,
       message: error.status
@@ -97,13 +96,14 @@ export const getMe = async (req, res) => {
   } catch (error) {
     return res.status(error.status || 500).json({
       success: false,
-      message: error.message || "Không thể lấy thông tin tài khoản.",
+      message: error.status ? error.message : "Không thể lấy thông tin tài khoản.",
     });
   }
 };
 export const googleLogin = async (req, res) => {
   try {
-    const { credential } = req.body;
+    const { credential } = req.body ?? {};
+    if (Object.keys(req.body ?? {}).some(key => key !== "credential")) throw new AccountError(400, "Dữ liệu đăng nhập Google không hợp lệ.");
 
     const result = await loginWithGoogle(credential);
 
@@ -113,13 +113,33 @@ export const googleLogin = async (req, res) => {
       ...result,
     });
   } catch (error) {
-    console.error("Google Login error:", error);
-
     return res.status(error.status || 500).json({
       success: false,
-      message: error.status
+      message: error instanceof AccountError
         ? error.message
         : "Không thể đăng nhập bằng Google.",
     });
+  }
+};
+
+export const googleConfiguration = (_req, res) => res.json({ enabled: googleEnabled() });
+
+export const updateProfile = async (req, res) => {
+  try {
+    const user = await updateCustomerProfile(req.user.ma_tk, req.body);
+    return res.json({ success: true, user });
+  } catch (error) {
+    return res.status(error instanceof AccountError ? error.status : 500).json({ success: false,
+      message: error instanceof AccountError ? error.message : "Không thể cập nhật hồ sơ." });
+  }
+};
+
+export const changePassword = async (req, res) => {
+  try {
+    await changeCustomerPassword(req.user.ma_tk, req.body);
+    return res.sendStatus(204);
+  } catch (error) {
+    return res.status(error instanceof AccountError ? error.status : 500).json({ success: false,
+      message: error instanceof AccountError ? error.message : "Không thể đổi mật khẩu." });
   }
 };

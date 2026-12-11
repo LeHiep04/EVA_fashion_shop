@@ -1,5 +1,5 @@
 
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import { Link, useNavigate, useLocation } from "react-router-dom";
 import { Eye, EyeOff } from "lucide-react";
 import SocialLogin from "../components/auth/SocialLogin";
@@ -15,6 +15,13 @@ const Login = () => {
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
+  const [passwordChanged] = useState(() => {
+    try { return sessionStorage.getItem("eva_password_changed") === "1"; } catch { return false; }
+  });
+  useEffect(() => {
+    if (!passwordChanged) return;
+    try { sessionStorage.removeItem("eva_password_changed"); } catch { /* The notice is informational. */ }
+  }, [passwordChanged]);
 
   const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -47,7 +54,7 @@ const Login = () => {
 
     const successMessage = (
     location.state as { message?: string } | null
-    )?.message;
+    )?.message ?? (passwordChanged ? "Đã đổi mật khẩu. Vui lòng đăng nhập lại." : undefined);
 
   return (
     <AuthLayout

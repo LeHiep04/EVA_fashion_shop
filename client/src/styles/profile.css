@@ -1,0 +1,24 @@
+.profile-page { padding-block: clamp(26px, 5vw, 62px); color: #242b37; }
+.profile-page header { margin-bottom: 24px; }
+.profile-page h1 { margin: 0; font-family: var(--eva-heading-font, Georgia, serif); font-size: clamp(2rem, 5vw, 3.2rem); line-height: 1.1; }
+.profile-page header p { margin: 8px 0 0; color: #665b56; }
+.profile-grid { display: grid; grid-template-columns: minmax(0, 1.18fr) minmax(0, 1fr); gap: 20px; align-items: start; }
+.profile-card { min-width: 0; background: #fffdfb; border: 1px solid #e9ded3; border-radius: 13px; padding: clamp(15px, 4vw, 28px); }
+.profile-card h2 { display: flex; gap: 9px; align-items: center; margin: 0 0 20px; font-size: 1.22rem; }
+.profile-card h2 svg { color: #824753; flex-shrink: 0; }
+.profile-card form, .profile-card label { display: grid; gap: 8px; min-width: 0; }
+.profile-card form { gap: 15px; }
+.profile-card label { font-size: .9rem; font-weight: 650; }
+.profile-card input, .profile-card select { width: 100%; min-width: 0; min-height: 44px; padding: 9px 11px; border: 1px solid #cdbfb5; border-radius: 6px; background: #fff; color: inherit; font: inherit; font-weight: 400; }
+.profile-card input[readonly] { background: #f5eeeb; }
+.profile-fields { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 12px; }
+.profile-hint, .profile-success, .profile-error { margin: 0; font-size: .86rem; line-height: 1.5; }
+.profile-hint { color: #665b56; }
+.profile-success, .profile-error { padding: 8px 11px; border-radius: 6px; }
+.profile-success { background: #edf4ee; color: #254d37; }
+.profile-error { background: #fceeed; color: #823335; }
+.profile-card button { justify-self: start; border: 1px solid #824753; border-radius: 6px; padding: 11px 16px; background: #824753; color: white; font: inherit; font-weight: 650; cursor: pointer; }
+.profile-card button:disabled { opacity: .65; cursor: wait; }
+.profile-card :is(input,select,button):focus-visible { outline: 2px solid #824753; outline-offset: 2px; }
+@media (max-width: 700px) { .profile-grid { grid-template-columns: 1fr; } }
+@media (max-width: 380px) { .profile-fields { grid-template-columns: 1fr; } }

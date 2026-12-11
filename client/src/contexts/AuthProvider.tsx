@@ -1,8 +1,10 @@
 import { useEffect, useState, type ReactNode } from "react";
+import { isAxiosError } from "axios";
 
 import {
   getCurrentUser,
   loginAccount,
+  googleLogin,
   registerAccount,
   type AuthUser,
   type LoginData,
@@ -25,21 +27,32 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
         try {
           const currentUser = await getCurrentUser();
 
-          if (active) setUser(currentUser);
-        } catch {
-          localStorage.removeItem("eva_token");
-
-          if (active) setUser(null);
+          if (active && localStorage.getItem("eva_token") === token) setUser(currentUser);
+        } catch (error) {
+          if (active && localStorage.getItem("eva_token") === token) {
+            if (isAxiosError(error) && [401, 403].includes(error.response?.status ?? 0)) localStorage.removeItem("eva_token");
+            setUser(null);
+          }
         }
+      } else if (active) {
+        setUser(null);
       }
 
       if (active) setLoading(false);
     };
 
     checkAuth();
+    const synchronize = (event: StorageEvent) => {
+      if (event.key !== "eva_token") return;
+      setLoading(true);
+      setUser(null);
+      void checkAuth();
+    };
+    window.addEventListener("storage", synchronize);
 
     return () => {
       active = false;
+      window.removeEventListener("storage", synchronize);
     };
   }, []);
 
@@ -66,6 +79,12 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
         loading,
         isAuthenticated: !!user,
         login,
+        loginGoogle: async credential => {
+          const result = await googleLogin(credential);
+          localStorage.setItem("eva_token", result.token);
+          setUser(result.user);
+        },
+        updateUser: updated => setUser(current => current && String(current.ma_tk) === String(updated.ma_tk) ? updated : current),
         register,
         logout,
       }}

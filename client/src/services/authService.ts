@@ -1,13 +1,28 @@
 import api from "./api";
 
 export interface AuthUser {
-  ma_tk: number;
-  ma_kh?: number;
+  ma_tk: number | string;
+  ma_kh?: number | string | null;
   email: string;
   ho_ten: string | null;
   so_dien_thoai?: string | null;
   vai_tro: "CUSTOMER" | "ADMIN";
   trang_thai?: "ACTIVE" | "LOCKED";
+  gioi_tinh?: "NAM" | "NU" | "KHAC" | null;
+  ngay_sinh?: string | null;
+  has_password?: boolean;
+}
+
+export type ProfileInput = { ho_ten: string; so_dien_thoai: string | null; gioi_tinh: AuthUser["gioi_tinh"]; ngay_sinh: string | null };
+export type PasswordInput = { mat_khau_cu: string; mat_khau_moi: string; xac_nhan_mat_khau: string };
+
+export const updateProfile = async (data: ProfileInput) => (await api.put<AuthResponse>("/auth/me/profile", data)).data.user;
+export const changePassword = async (data: PasswordInput) => { await api.put("/auth/me/password", data); };
+
+export async function googleLogin(credential: string) {
+  const { data } = await api.post<AuthResponse>("/auth/google", { credential });
+  if (!data.success || !data.token) throw new Error("Không thể đăng nhập bằng Google.");
+  return { token: data.token, user: data.user };
 }
 
 interface AuthResponse {

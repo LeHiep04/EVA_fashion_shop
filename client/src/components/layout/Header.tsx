@@ -201,6 +201,11 @@ const Header = () => {
                     <span>{user.email}</span>
                   </div>
 
+                  {user.vai_tro === "CUSTOMER" && <Link to="/profile" className="account-dropdown-link"
+                    onClick={() => { setAccountMenuOpen(false); closeMenu(); }}>
+                    <UserRound size={16} /> Thông tin tài khoản
+                  </Link>}
+
                   <Link
                     to="/addresses"
                     className="account-dropdown-link"

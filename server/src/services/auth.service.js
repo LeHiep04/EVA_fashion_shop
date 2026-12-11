@@ -1,9 +1,10 @@
 
 import db from "../config/database.js";
 import bcrypt from "bcrypt";
-import jwt from "jsonwebtoken";
+import { accountHasPassword, accountIdSql, bcryptHash, issueAuthToken, localPasswordPrefix } from "./auth-session.js";
+import { serializeOrderId } from "../utils/order-id.js";
 
-const SALT_ROUNDS = 10;
+export const SALT_ROUNDS = 10;
 
 export const register = async ({
   ho_ten,
@@ -51,7 +52,7 @@ export const register = async ({
       `INSERT INTO tai_khoan
        (email, mat_khau, vai_tro, trang_thai)
        VALUES (?, ?, 'CUSTOMER', 'ACTIVE')`,
-      [normalizedEmail, hashedPassword]
+      [normalizedEmail, localPasswordPrefix + hashedPassword]
     );
 
     const ma_tk = accountResult.insertId;
@@ -82,16 +83,17 @@ export const register = async ({
 export const login = async ({ email, mat_khau }) => {
   const normalizedEmail = email.trim().toLowerCase();
 
-  const [rows] = await db.query(
+  const [rows] = await db.execute(
     `SELECT
-        tk.ma_tk,
+        CAST(tk.ma_tk AS CHAR) ma_tk,
         tk.email,
         tk.mat_khau,
         tk.vai_tro,
         tk.trang_thai,
         kh.ma_kh,
         kh.ho_ten,
-        kh.so_dien_thoai
+        kh.so_dien_thoai,
+        EXISTS(SELECT 1 FROM tai_khoan_mang_xa_hoi s WHERE s.ma_tk = tk.ma_tk AND s.nha_cung_cap = 'GOOGLE') is_google_account
      FROM tai_khoan tk
      LEFT JOIN khach_hang kh ON tk.ma_tk = kh.ma_tk
      WHERE tk.email = ?
@@ -107,10 +109,7 @@ export const login = async ({ email, mat_khau }) => {
 
   const account = rows[0];
 
-  const isPasswordValid = await bcrypt.compare(
-    mat_khau,
-    account.mat_khau
-  );
+  const isPasswordValid = accountHasPassword(account) && await bcrypt.compare(mat_khau, bcryptHash(account.mat_khau));
 
   if (!isPasswordValid) {
     const error = new Error("Email hoặc mật khẩu không chính xác.");
@@ -124,49 +123,35 @@ export const login = async ({ email, mat_khau }) => {
     throw error;
   }
 
-  const token = jwt.sign(
-    {
-      ma_tk: account.ma_tk,
-      vai_tro: account.vai_tro,
-    },
-    process.env.JWT_SECRET,
-    {
-      expiresIn: process.env.JWT_EXPIRES_IN || "7d",
-    }
-  );
+  const token = issueAuthToken({ ...account, ma_tk: serializeOrderId(account.ma_tk) });
 
   return {
     token,
-    user: {
-      ma_tk: account.ma_tk,
-      ma_kh: account.ma_kh,
-      email: account.email,
-      ho_ten: account.ho_ten,
-      so_dien_thoai: account.so_dien_thoai,
-      vai_tro: account.vai_tro,
-    },
+    user: await getCurrentUser(account.ma_tk),
   };
 };
 
-export const getCurrentUser = async (ma_tk) => {
-  const [rows] = await db.query(
+export const getCurrentUser = async (ma_tk, connection = db) => {
+  const [rows] = await connection.execute(
     `SELECT
-        tk.ma_tk,
+        CAST(tk.ma_tk AS CHAR) ma_tk,
         tk.email,
         tk.vai_tro,
         tk.trang_thai,
-        kh.ma_kh,
+        CAST(kh.ma_kh AS CHAR) ma_kh,
         kh.ho_ten,
         kh.so_dien_thoai,
         kh.gioi_tinh,
-        kh.ngay_sinh,
+        DATE_FORMAT(kh.ngay_sinh, '%Y-%m-%d') ngay_sinh,
         kh.chieu_cao,
         kh.can_nang,
         kh.dang_nguoi,
-        kh.gu_thoi_trang
+        kh.gu_thoi_trang,
+        tk.mat_khau,
+        EXISTS(SELECT 1 FROM tai_khoan_mang_xa_hoi s WHERE s.ma_tk = tk.ma_tk AND s.nha_cung_cap = 'GOOGLE') is_google_account
      FROM tai_khoan tk
      LEFT JOIN khach_hang kh ON tk.ma_tk = kh.ma_tk
-     WHERE tk.ma_tk = ?
+     WHERE tk.ma_tk = ${accountIdSql}
      LIMIT 1`,
     [ma_tk]
   );
@@ -177,5 +162,7 @@ export const getCurrentUser = async (ma_tk) => {
     throw error;
   }
 
-  return rows[0];
+  const { mat_khau, is_google_account, ...user } = rows[0];
+  return { ...user, ma_tk: serializeOrderId(user.ma_tk), ma_kh: user.ma_kh === null ? null : serializeOrderId(user.ma_kh),
+    is_google_account: Boolean(is_google_account), has_password: accountHasPassword({ mat_khau, is_google_account, vai_tro: user.vai_tro }) };
 };

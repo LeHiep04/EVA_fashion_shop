@@ -1,169 +1,61 @@
-import db from "../config/database.js";
-import bcrypt from "bcrypt";
-import jwt from "jsonwebtoken";
-import { randomBytes } from "node:crypto";
 import { OAuth2Client } from "google-auth-library";
+import db from "../config/database.js";
+import { getCurrentUser } from "./auth.service.js";
+import { accountIdSql, googleOnlyPassword, issueAuthToken } from "./auth-session.js";
+import { AccountError } from "./profile.service.js";
 
-const googleClient = new OAuth2Client(
-  process.env.GOOGLE_CLIENT_ID
-);
+const google = new OAuth2Client();
+export const googleEnabled = () => process.env.GOOGLE_LOGIN_ENABLED === "true" &&
+  /^[a-z0-9-]+\.apps\.googleusercontent\.com$/i.test(process.env.GOOGLE_CLIENT_ID ?? "");
 
 export async function loginWithGoogle(credential) {
-  if (!process.env.GOOGLE_CLIENT_ID) {
-    const error = new Error("Google Login chưa được cấu hình.");
-    error.status = 503;
-    throw error;
+  if (!googleEnabled()) throw new AccountError(503, "Đăng nhập Google chưa được bật.");
+  if (typeof credential !== "string" || credential.length > 8192 || !/^[\w-]+\.[\w-]+\.[\w-]+$/.test(credential)) {
+    throw new AccountError(400, "Thông tin xác thực Google không hợp lệ.");
   }
-
-  if (typeof credential !== "string" || !credential.trim()) {
-    const error = new Error("Thiếu thông tin xác thực Google.");
-    error.status = 400;
-    throw error;
+  const audience = process.env.GOOGLE_CLIENT_ID;
+  const ticket = await google.verifyIdToken({ idToken: credential, audience }).catch(() => null);
+  const payload = ticket?.getPayload();
+  if (!payload || !/^[0-9]{1,255}$/.test(payload.sub ?? "") || payload.aud !== audience ||
+      (payload.azp !== undefined && payload.azp !== audience) ||
+      !["accounts.google.com", "https://accounts.google.com"].includes(payload.iss) ||
+      !Number.isSafeInteger(payload.exp) || payload.exp <= Date.now() / 1000 || payload.email_verified !== true) {
+    throw new AccountError(401, "Token Google không hợp lệ hoặc đã hết hạn.");
   }
-
-  let payload;
-
-  try {
-    const ticket = await googleClient.verifyIdToken({
-      idToken: credential,
-      audience: process.env.GOOGLE_CLIENT_ID,
-    });
-
-    payload = ticket.getPayload();
-  } catch {
-    const error = new Error("Token Google không hợp lệ hoặc đã hết hạn.");
-    error.status = 401;
-    throw error;
-  }
-
-  if (!payload?.sub || !payload?.email || !payload.email_verified) {
-    const error = new Error("Tài khoản Google chưa xác minh email.");
-    error.status = 401;
-    throw error;
-  }
-
-  const googleId = payload.sub;
-  const email = payload.email.trim().toLowerCase();
-  const hoTen = (payload.name || email.split("@")[0]).trim();
-
+  const email = typeof payload.email === "string" ? payload.email.trim().toLowerCase() : "";
+  if (email.length > 150 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new AccountError(401, "Email Google không hợp lệ.");
   const connection = await db.getConnection();
-
   try {
     await connection.beginTransaction();
-
-    const [linkedAccounts] = await connection.query(
-      `SELECT tk.ma_tk, tk.trang_thai
-       FROM tai_khoan_mang_xa_hoi mxh
-       JOIN tai_khoan tk ON tk.ma_tk = mxh.ma_tk
-       WHERE mxh.nha_cung_cap = 'GOOGLE'
-         AND mxh.provider_user_id = ?
-       LIMIT 1`,
-      [googleId]
-    );
-
-    let maTk;
-
-    if (linkedAccounts.length > 0) {
-      const account = linkedAccounts[0];
-
-      if (account.trang_thai !== "ACTIVE") {
-        const error = new Error("Tài khoản đã bị khóa.");
-        error.status = 403;
-        throw error;
-      }
-
-      maTk = account.ma_tk;
-    } else {
-      const [existingAccounts] = await connection.query(
-        `SELECT ma_tk
-         FROM tai_khoan
-         WHERE email = ?
-         LIMIT 1`,
-        [email]
-      );
-
-      if (existingAccounts.length > 0) {
-        const error = new Error(
-          "Email đã có tài khoản EVA. Hãy đăng nhập bằng mật khẩu để liên kết Google sau."
-        );
-        error.status = 409;
-        throw error;
-      }
-      const randomPassword = randomBytes(48).toString("hex");
-      const hashedPassword = await bcrypt.hash(randomPassword, 10);
-
-      const [accountResult] = await connection.query(
-        `INSERT INTO tai_khoan
-           (email, mat_khau, vai_tro, trang_thai)
-         VALUES (?, ?, 'CUSTOMER', 'ACTIVE')`,
-        [email, hashedPassword]
-      );
-
-      maTk = accountResult.insertId;
-
-      await connection.query(
-        `INSERT INTO khach_hang
-           (ma_tk, ho_ten, so_dien_thoai)
-         VALUES (?, ?, NULL)`,
-        [maTk, hoTen]
-      );
-
-      await connection.query(
-        `INSERT INTO tai_khoan_mang_xa_hoi
-           (ma_tk, nha_cung_cap, provider_user_id)
-         VALUES (?, 'GOOGLE', ?)`,
-        [maTk, googleId]
-      );
+    const [[linked]] = await connection.execute(`SELECT CAST(t.ma_tk AS CHAR) id, t.mat_khau, t.vai_tro, t.trang_thai
+      FROM tai_khoan_mang_xa_hoi s JOIN tai_khoan t ON t.ma_tk=s.ma_tk
+      WHERE s.nha_cung_cap='GOOGLE' AND s.provider_user_id=? FOR UPDATE`, [payload.sub]);
+    let account = linked;
+    if (account && (account.vai_tro !== "CUSTOMER" || account.trang_thai !== "ACTIVE")) {
+      throw new AccountError(403, "Tài khoản EVA không thể đăng nhập bằng Google.");
     }
-
-    const [users] = await connection.query(
-      `SELECT
-         tk.ma_tk,
-         tk.email,
-         tk.vai_tro,
-         kh.ma_kh,
-         kh.ho_ten,
-         kh.so_dien_thoai
-       FROM tai_khoan tk
-       LEFT JOIN khach_hang kh ON kh.ma_tk = tk.ma_tk
-       WHERE tk.ma_tk = ?
-       LIMIT 1`,
-      [maTk]
-    );
-
-    if (!users.length) {
-      throw new Error("Không tìm thấy thông tin tài khoản.");
+    if (!account) {
+      if (!email.endsWith("@gmail.com") && !(typeof payload.hd === "string" && payload.hd)) {
+        throw new AccountError(403, "Hãy dùng Gmail hoặc tài khoản Google Workspace để đăng ký.");
+      }
+      const [[existing]] = await connection.execute("SELECT ma_tk FROM tai_khoan WHERE email=?", [email]);
+      if (existing) throw new AccountError(409, "Email đã có tài khoản EVA. Vui lòng dùng phương thức đăng nhập hiện tại.");
+      await connection.execute("INSERT INTO tai_khoan (email,mat_khau,vai_tro,trang_thai) VALUES (?,?,'CUSTOMER','ACTIVE')", [email, googleOnlyPassword]);
+      const [[{ id }]] = await connection.query("SELECT CAST(LAST_INSERT_ID() AS CHAR) id");
+      const display = typeof payload.name === "string" ? payload.name.replace(/[\u0000-\u001f\u007f]/gu, "").trim() : "";
+      const name = [...(display || email.split("@")[0])].slice(0, 120).join("");
+      await connection.execute(`INSERT INTO khach_hang (ma_tk,ho_ten) VALUES (${accountIdSql},?)`, [id,name]);
+      await connection.execute(`INSERT INTO tai_khoan_mang_xa_hoi (ma_tk,nha_cung_cap,provider_user_id) VALUES (${accountIdSql},'GOOGLE',?)`, [id,payload.sub]);
+      account = { id, mat_khau: googleOnlyPassword, vai_tro: "CUSTOMER" };
     }
-
+    const user = await getCurrentUser(account.id, connection);
+    if (!user.ma_kh) throw new AccountError(403, "Hồ sơ khách hàng không khả dụng.");
+    const token = issueAuthToken({ ...account, ma_tk: user.ma_tk });
     await connection.commit();
-
-    const user = users[0];
-
-    const token = jwt.sign(
-      {
-        ma_tk: user.ma_tk,
-        vai_tro: user.vai_tro,
-      },
-      process.env.JWT_SECRET,
-      {
-        expiresIn: process.env.JWT_EXPIRES_IN || "7d",
-      }
-    );
-
     return { token, user };
   } catch (error) {
     await connection.rollback();
-
-    if (error.code === "ER_DUP_ENTRY") {
-      const conflict = new Error(
-        "Tài khoản đã tồn tại hoặc đang được tạo. Vui lòng thử lại."
-      );
-      conflict.status = 409;
-      throw conflict;
-    }
-
+    if (["ER_DUP_ENTRY", "ER_LOCK_DEADLOCK"].includes(error.code)) throw new AccountError(409, "Tài khoản đã tồn tại hoặc đang được tạo. Vui lòng đăng nhập lại.");
     throw error;
-  } finally {
-    connection.release();
-  }
+  } finally { connection.release(); }
 }
