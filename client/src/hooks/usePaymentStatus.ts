@@ -7,6 +7,7 @@ export function usePaymentStatus(orderId: string) {
   const [snapshot, setSnapshot] = useState<PaymentSnapshot>();
   const [seconds, setSeconds] = useState(0);
   const [error, setError] = useState("");
+  const [checking, setChecking] = useState(true);
   const [attempt, setAttempt] = useState(0);
   useEffect(() => {
     const controller = new AbortController();
@@ -18,6 +19,7 @@ export function usePaymentStatus(orderId: string) {
     async function poll() {
       if (busy || terminal || document.hidden || controller.signal.aborted) return;
       busy = true;
+      setChecking(true);
       const started = performance.now();
       let gap = 3000;
       try {
@@ -45,6 +47,7 @@ export function usePaymentStatus(orderId: string) {
         if (Number.isFinite(retryAfter)) gap = Math.max(gap, retryAfter * 1000);
       } finally {
         busy = false;
+        if (!controller.signal.aborted) setChecking(false);
         if (!terminal && !controller.signal.aborted && !document.hidden) timeout = window.setTimeout(poll, gap);
       }
     }
@@ -71,5 +74,9 @@ export function usePaymentStatus(orderId: string) {
       document.removeEventListener("visibilitychange", resume);
     };
   }, [orderId, attempt]);
-  return { snapshot, seconds, error, retry: () => { setSeconds(0); setAttempt(value => value + 1); } };
+  return { snapshot, seconds, error, checking, retry: () => {
+    setChecking(true);
+    setSeconds(0);
+    setAttempt(value => value + 1);
+  } };
 }

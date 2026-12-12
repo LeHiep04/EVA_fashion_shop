@@ -21,6 +21,8 @@ export interface PaymentSnapshot {
   requestId: string;
   amount: string;
   state: string;
+  orderStatus: string;
+  paymentStatus: string;
   serverTime: number;
   expiresAt: number;
   instructions?: { bank: string; beneficiary: string; account: string; content: string; image: string | null; live: boolean };

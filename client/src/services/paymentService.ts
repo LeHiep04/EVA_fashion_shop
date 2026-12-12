@@ -45,7 +45,11 @@ export async function readPayment(orderId: string, signal: AbortSignal): Promise
     || typeof row.amount_vnd !== "string" || !/^[1-9]\d{0,12}$/.test(row.amount_vnd) || typeof row.display_status !== "string"
     || !states.includes(row.display_status) || !Number.isFinite(serverTime) || !Number.isFinite(expiresAt)
     || (row.display_status === "PAID" && (row.payment_status !== "PAID" || row.request_status !== "SETTLED"))) throw invalid();
-  const snapshot = { orderId, requestId: row.request_id, amount: row.amount_vnd, state: row.display_status, serverTime, expiresAt };
+  const snapshot = {
+    orderId, requestId: row.request_id, amount: row.amount_vnd, state: row.display_status, serverTime, expiresAt,
+    orderStatus: typeof row.order_status === "string" ? row.order_status : "",
+    paymentStatus: typeof row.payment_status === "string" ? row.payment_status : "",
+  };
   if (row.display_status !== "PAYABLE") return snapshot;
   if (row.payment_status !== "PENDING" || row.order_status !== "PENDING" || row.request_status !== "OPEN" || expiresAt <= serverTime) throw invalid();
   const i = object(row.instructions), qr = object(i.vietqr);
