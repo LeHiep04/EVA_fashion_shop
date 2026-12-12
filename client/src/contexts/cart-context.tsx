@@ -15,6 +15,8 @@ export interface CartContextType {
   items: CartItem[];
   totalItems: number;
   totalPrice: number;
+  voucherCode: string;
+  setVoucherCode: (code: string) => void;
   addToCart: (product: Product, variant: ProductVariant, quantity?: number) => AddToCartResult;
   updateQuantity: (variantId: number, quantity: number) => void;
   removeFromCart: (variantId: number) => void;

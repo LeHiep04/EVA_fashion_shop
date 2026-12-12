@@ -3,6 +3,7 @@ import api from "./api";
 import type { SaleCampaign } from "../types/product";
 import type { CheckoutItem } from "./checkoutService";
 import type { CartItem } from "../contexts/cart-context";
+import type { FreeShippingProgress } from "../utils/shippingPolicy";
 
 export type CampaignType = "ALL" | "FLASH_SALE" | "VOUCHER";
 export type CampaignStatus = "ACTIVE" | "UPCOMING" | "EXPIRED" | "DISABLED" | "EXHAUSTED";
@@ -55,6 +56,7 @@ export interface CartPricing {
   tien_giam: number;
   phi_van_chuyen: number;
   tong_tien: number;
+  free_shipping: FreeShippingProgress;
   chi_tiet: PricedItem[];
   flash_sale_shortages: FlashSaleShortage[];
 }
@@ -113,6 +115,18 @@ export async function quoteCart(items: CheckoutItem[], signal?: AbortSignal) {
 export async function applyVoucher(code: string, items: CheckoutItem[], signal?: AbortSignal) {
   const response = await api.post<{ data: CartPricing }>("/vouchers/apply", { code, items }, { signal });
   return response.data.data;
+}
+
+export async function previewCartPricing(items: CheckoutItem[], code: string, signal: AbortSignal) {
+  if (code) {
+    try {
+      return { pricing: await applyVoucher(code, items, signal), voucherError: null };
+    } catch (error) {
+      if (signal.aborted) throw error;
+      return { pricing: await quoteCart(items, signal), voucherError: getVoucherError(error, "Không thể áp dụng mã giảm giá.") };
+    }
+  }
+  return { pricing: await quoteCart(items, signal), voucherError: null };
 }
 
 export async function getAdminVouchers(

@@ -1,0 +1,75 @@
+.purchase-voucher {
+  display: grid;
+  gap: 8px;
+  margin-block: 16px;
+  color: var(--eva-navy);
+}
+
+.purchase-voucher label,
+.purchase-voucher-applied {
+  font-size: 13px;
+}
+
+.purchase-voucher-entry,
+.purchase-voucher-applied {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.purchase-voucher-applied {
+  justify-content: space-between;
+  overflow-wrap: anywhere;
+}
+
+.purchase-voucher input {
+  flex: 1;
+  width: 100%;
+  min-width: 0;
+  padding: 9px;
+  border: 1px solid var(--eva-border);
+  border-radius: var(--eva-radius);
+  font: inherit;
+}
+
+.purchase-voucher button {
+  min-height: 36px;
+  padding: 5px 9px;
+  border: 1px solid var(--eva-border);
+  border-radius: var(--eva-radius);
+  background: var(--eva-white);
+  color: var(--eva-navy);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.purchase-voucher button:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.purchase-voucher [role="alert"] {
+  margin: 0;
+  color: #873f38;
+  font-size: 13px;
+}
+
+.free-shipping-progress {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-block: 12px;
+  padding: 9px 12px;
+  border: 1px solid var(--eva-border);
+  border-radius: var(--eva-radius);
+  background: var(--eva-cream);
+  color: var(--eva-navy);
+  font-size: 13px;
+  line-height: 1.4;
+}
+
+.free-shipping-progress svg {
+  flex-shrink: 0;
+}

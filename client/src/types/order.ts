@@ -57,7 +57,9 @@ export interface OrderShippingFields {
     latitude: number | string | null;
     longitude: number | string | null;
   } | null;
-  shipping_quote_snapshot?: (ShippingQuote & {
+  shipping_quote_snapshot?: (Omit<ShippingQuote, "customer_fee" | "merchant_subsidy"> & {
+    customer_fee?: number;
+    merchant_subsidy?: number;
     quoted_at: string;
     pickup: { shop_id: number; district_id?: number; ward_code?: string; ward_id_v2?: number;
       address_version?: 1 | 2; province_id?: number; address_fingerprint?: string };

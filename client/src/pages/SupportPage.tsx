@@ -16,6 +16,7 @@ import {
   Truck,
 } from "lucide-react";
 import { useStoreSettings } from "../contexts/storeSettingsContext";
+import { formatShippingMoney } from "../utils/shippingPolicy";
 import "../styles/support-page.css";
 
 export type SupportPageType =
@@ -38,7 +39,7 @@ const navItems: { type: SupportPageType; to: string; label: string }[] = [
 ];
 
 const SupportPage = ({ type }: SupportPageProps) => {
-  const { settings } = useStoreSettings();
+  const { settings, shippingPolicy } = useStoreSettings();
 
   const brandName = settings.brand_name?.trim() || "EVA";
   const email = settings.contact_email?.trim() || "Chưa cập nhật";
@@ -261,7 +262,15 @@ const SupportPage = ({ type }: SupportPageProps) => {
                   </div>
                 </div>
 
-                <h2>1. Quy trình xử lý & giao nhận đơn hàng</h2>
+                <h2>1. Phí vận chuyển</h2>
+                {shippingPolicy ? <p>
+                  {brandName} miễn phí vận chuyển khi tổng tiền sản phẩm sau mọi khoản giảm giá hợp lệ đạt từ{" "}
+                  <strong>{formatShippingMoney(shippingPolicy.threshold)}</strong>, chưa gồm phí vận chuyển.
+                  Dưới ngưỡng này, khách hàng trả phí theo báo giá GHN tại Checkout.
+                </p> : <p>Vui lòng kiểm tra chính sách miễn phí và phí vận chuyển theo địa chỉ tại Checkout.</p>}
+                <p>{brandName} chịu cước GHN cho đơn đủ điều kiện sau khi địa chỉ và báo giá được xác nhận.</p>
+
+                <h2>2. Quy trình xử lý & giao nhận đơn hàng</h2>
                 <ol>
                   <li><strong>Chờ xác nhận:</strong> Đơn hàng mới được ghi nhận trên hệ thống.</li>
                   <li><strong>Đã xác nhận:</strong> Cửa hàng xác thực đơn hàng và tồn kho.</li>
@@ -271,7 +280,7 @@ const SupportPage = ({ type }: SupportPageProps) => {
                   <li><strong>Hoàn thành:</strong> Khách hàng đã nhận hàng thành công.</li>
                 </ol>
 
-                <h2>2. Quyền lợi kiểm tra hàng</h2>
+                <h2>3. Quyền lợi kiểm tra hàng</h2>
                 <p>
                   Khách hàng có thể kiểm tra tình trạng bên ngoài kiện hàng khi nhận.
                   Việc mở kiện hàng thực hiện theo chính sách giao nhận của cửa hàng.

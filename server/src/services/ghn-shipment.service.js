@@ -81,6 +81,14 @@ function amountInXu(value) {
   return match ? BigInt(match[1]) * 100n + BigInt((match[2] || "").padEnd(2, "0")) : null;
 }
 
+function matchesShippingCharges({ fee, customer_fee, merchant_subsidy }, orderFee) {
+  if (customer_fee === undefined && merchant_subsidy === undefined) {
+    return amountInXu(fee) === amountInXu(orderFee);
+  }
+  return integer(customer_fee, 0, fee) && merchant_subsidy === fee - customer_fee
+    && amountInXu(customer_fee) === amountInXu(orderFee);
+}
+
 function codAmount(order, payments) {
   const total = amountInXu(order.tong_tien);
   const payment = payments[0];
@@ -107,7 +115,7 @@ export function buildGhnShipmentPayload(config, order, details, payments, client
     throw new ShipmentError(409, "SHIPMENT_QUOTE_SCOPE_MISMATCH", "Không xác minh được cùng môi trường, shop hoặc kho gửi với báo giá đã chốt.");
   }
   if (quote.provider !== "GHN" || quote.service_type_id !== 2 || !readGhnId(quote.service_id)
-      || !integer(quote.fee, 0, Number.MAX_SAFE_INTEGER) || amountInXu(quote.fee) !== amountInXu(order.phi_van_chuyen)
+      || !integer(quote.fee, 0, MAX_FEE) || !matchesShippingCharges(quote, order.phi_van_chuyen)
       || !object(quote.parcel)) throw invalidQuote();
 
   const { quantity, weight, length, width, height, insurance_value } = quote.parcel;

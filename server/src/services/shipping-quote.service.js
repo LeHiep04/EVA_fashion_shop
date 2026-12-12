@@ -7,7 +7,7 @@ import { getGhnShippingQuote, readGhnShippingConfig } from "./ghn-shipping.servi
 import { calculateShippingParcel, readShippingParcelConfig } from "./shipping-parcel.service.js";
 import { ShippingAddressError } from "../utils/shipping-address-error.js";
 import { bankingAddressAndVoucher, checkoutMethod } from "../utils/banking-checkout.js";
-import { bankingAmount, formatCents, MAX_ORDER_CENTS as MAX_EXACT_CENTS, readCents } from "../utils/banking-money.js";
+import { bankingAmount, formatCents, MAX_ORDER_CENTS, readCents } from "../utils/banking-money.js";
 import { compareUnsignedIds } from "../utils/order-id.js";
 import { requireSepayCheckout } from "../config/sepay.js";
 import { requirePaymentRequestSchema } from "./payment-request.service.js";
@@ -56,6 +56,7 @@ function fingerprint({ address, normalizedItems, pricing, parcel, method = "COD"
     method, addressFields.map(field => address[field]),
     items,
     pricing.ma_voucher, pricing.voucher, pricing.tam_tinh, pricing.tien_giam, details, pricing.flash_sale_shortages,
+    pricing.free_shipping,
     parcel.quantity, parcel.weight, parcel.length, parcel.width, parcel.height, parcel.insurance_value,
   ])).digest("hex");
 }
@@ -168,34 +169,37 @@ export function reserveShippingQuote(quoteId, context, checkout) {
   };
 }
 
-const MAX_ORDER_CENTS = 999_999_999_999_999;
-
 export function pricingWithShipping(pricing, fee, exact = false) {
+  const customerFee = pricing.free_shipping.remaining === 0 ? 0 : fee;
+  const charges = { customer_fee: customerFee, merchant_subsidy: fee - customerFee };
   if (exact) {
     const subtotal = readCents(pricing.tam_tinh), discount = readCents(pricing.tien_giam);
-    if (subtotal !== null && discount !== null && discount <= subtotal && Number.isSafeInteger(fee) && fee >= 0) {
-      const shipping = BigInt(fee) * 100n;
+    if (subtotal !== null && discount !== null && discount <= subtotal && Number.isSafeInteger(fee) && fee >= 0
+        && BigInt(fee) * 100n <= MAX_ORDER_CENTS) {
+      const shipping = BigInt(customerFee) * 100n;
       const total = subtotal - discount + shipping;
-      if (total <= MAX_EXACT_CENTS && shipping <= MAX_EXACT_CENTS) {
+      if (total <= MAX_ORDER_CENTS) {
         const amount = formatCents(total);
         bankingAmount(amount);
-        return { ...pricing, phi_van_chuyen: formatCents(shipping), tong_tien: amount };
+        return { pricing: { ...pricing, phi_van_chuyen: formatCents(shipping), tong_tien: amount }, charges };
       }
     }
     throw new ShippingAddressError(422, "BANKING_AMOUNT_NOT_SUPPORTED", "Tổng tiền hoặc phí vận chuyển vượt phạm vi hỗ trợ.");
   }
   const subtotal = Math.round(pricing.tam_tinh * 100);
   const discount = Math.round(pricing.tien_giam * 100);
-  const shipping = fee * 100;
-  const total = subtotal - discount + shipping;
-  if (![subtotal, discount, shipping, total].every(cents => Number.isSafeInteger(cents)
+  const total = subtotal - discount + customerFee * 100;
+  if (![subtotal, discount, fee * 100, total].every(cents => Number.isSafeInteger(cents)
       && cents >= 0 && cents <= MAX_ORDER_CENTS)
       || !Number.isSafeInteger(fee) || discount > subtotal
       || !Number.isFinite(pricing.tam_tinh) || pricing.tam_tinh < 0
       || !Number.isFinite(pricing.tien_giam) || pricing.tien_giam < 0) {
     throw new ShippingAddressError(422, "SHIPPING_TOTAL_OUT_OF_RANGE", "Tổng tiền hoặc phí vận chuyển vượt phạm vi hỗ trợ.");
   }
-  return { ...pricing, tam_tinh: subtotal / 100, tien_giam: discount / 100, phi_van_chuyen: fee, tong_tien: total / 100 };
+  return {
+    pricing: { ...pricing, tam_tinh: subtotal / 100, tien_giam: discount / 100, phi_van_chuyen: customerFee, tong_tien: total / 100 },
+    charges,
+  };
 }
 
 export async function createShippingQuote(accountId, data) {
@@ -229,8 +233,9 @@ export async function createShippingQuote(accountId, data) {
   const parcel = calculateShippingParcel(normalizedItems, pricing.tam_tinh, config);
 
   const result = await getGhnShippingQuote(address, parcel);
-  const shippingPricing = pricingWithShipping(pricing, result.fee, exact);
-  const shipping_quote = storeQuote(customerId, { address, normalizedItems, pricing, parcel, method }, result, config.ttlSeconds);
+  const { pricing: shippingPricing, charges } = pricingWithShipping(pricing, result.fee, exact);
+  const shipping_quote = storeQuote(customerId, { address, normalizedItems, pricing, parcel, method },
+    { ...result, ...charges }, config.ttlSeconds);
   if (exact) return { pricing: shippingPricing, pricing_exact: shippingPricing, shipping_quote };
   return {
     pricing: shippingPricing,

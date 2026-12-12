@@ -2,25 +2,27 @@
 import { ArrowRight, ShieldCheck, Truck } from "lucide-react";
 import { formatPrice } from "../../services/productService";
 import { useNavigate } from "react-router-dom";
-import { flashSaleShortageMessage, type FlashSaleShortage } from "../../services/voucherService";
+import type { ReactNode } from "react";
+import { flashSaleShortageMessage, type CartPricing } from "../../services/voucherService";
+import FreeShippingNotice from "../common/FreeShippingNotice";
 
 interface CartSummaryProps {
   totalItems: number;
-  totalPrice?: number;
-  shortages?: FlashSaleShortage[];
+  pricing?: CartPricing;
+  voucherEntry: ReactNode;
   pricingStatus?: string;
   onRetry?: () => void;
 }
 
 function CartSummary({
   totalItems,
-  totalPrice,
-  shortages,
+  pricing,
+  voucherEntry,
   pricingStatus,
   onRetry,
 }: CartSummaryProps) {
   const navigate = useNavigate();
-  const shownTotal = totalPrice == null ? "—" : formatPrice(totalPrice);
+  const freeShipping = pricing?.free_shipping;
 
   return (
     <aside className="cart-summary">
@@ -31,26 +33,32 @@ function CartSummary({
 
       <div className="cart-summary-row">
         <span>Tạm tính ({totalItems} sản phẩm)</span>
-        <strong>{shownTotal}</strong>
+        <strong>{pricing ? formatPrice(pricing.tam_tinh) : "—"}</strong>
       </div>
 
+      {voucherEntry}
+      {pricing?.tien_giam ? <div className="cart-summary-row">
+        <span>Tiền giảm từ voucher</span>
+        <strong>−{formatPrice(pricing.tien_giam)}</strong>
+      </div> : null}
+      {freeShipping && freeShipping.remaining > 0 && <FreeShippingNotice {...freeShipping} />}
       <div className="cart-summary-row">
         <span>Phí vận chuyển</span>
         <span className="cart-shipping-note">
-          Tính khi thanh toán
+          {freeShipping?.remaining === 0 ? "Miễn phí vận chuyển" : "Tính khi thanh toán"}
         </span>
       </div>
 
       <div className="cart-summary-total">
-        <span>Tổng cộng</span>
-        <strong>{shownTotal}</strong>
+        <span>Tổng tạm tính</span>
+        <strong>{pricing ? formatPrice(pricing.tong_tien) : "—"}</strong>
       </div>
 
       <p className="cart-vat-note">
-        Đã bao gồm các khoản giảm giá sản phẩm (nếu có).
+        Phí vận chuyển được xác nhận theo địa chỉ ở bước thanh toán.
       </p>
       {pricingStatus && <p role={onRetry ? "alert" : "status"} className="cart-vat-note">{pricingStatus}</p>}
-      {shortages?.map((shortage) => (
+      {pricing?.flash_sale_shortages.map((shortage) => (
         <p key={shortage.ma_flash_sale} className="cart-vat-note" role="status">
           {flashSaleShortageMessage(shortage)}
         </p>

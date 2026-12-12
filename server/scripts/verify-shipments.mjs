@@ -236,10 +236,10 @@ function makeGhnMock() {
   };
 }
 
-async function waitFor(fn) {
-  for (let tries = 0; tries < 100; tries++) {
+async function waitFor(fn, attempts = 100, interval = 50) {
+  for (let tries = 0; tries < attempts; tries++) {
     if (await fn()) return;
-    await delay(50);
+    await delay(interval);
   }
   throw new Error("FIXTURE_TIMEOUT");
 }
@@ -279,7 +279,7 @@ async function setup(executable, ddlPath) {
   await mkdir(dataDir);
   const args = ["--no-defaults", `--datadir=${dataDir}`, "--innodb-buffer-pool-size=64M", "--innodb-redo-log-capacity=32M"];
   try {
-    await promisify(execFile)(executable, [...args, "--initialize-insecure"], { windowsHide: true, timeout: 65000 });
+    await promisify(execFile)(executable, [...args, "--initialize-insecure"], { windowsHide: true, timeout: 120000 });
   } finally {
     await close(portReservation);
   }
@@ -291,7 +291,7 @@ async function setup(executable, ddlPath) {
     if (engine.exitCode !== null) throw new Error("MYSQL_FIXTURE_EXIT");
     try { admin = await mysql.createConnection(settings); } catch { return false; }
     return true;
-  });
+  }, 300, 200);
   const [[identity]] = await admin.query("SELECT @@port AS port, @@datadir AS datadir");
   assert.equal(Number(identity.port), port);
   assert.equal(await realpath(identity.datadir), await realpath(dataDir));
@@ -1704,9 +1704,72 @@ async function verifyEmptyCancelReference() {
   });
 }
 
-async function verifyProduction() {
+async function verifyFreeShipping() {
+  await test("FREE-SHIPPING", "threshold, promotions, quote validation, stored COD and actual GHN fee", async () => {
+    const customer = (method, path, body) => call(method, path, { prefix: "", role: "CUSTOMER", body });
+    const policy = expect(await customer("GET", "store-settings/shipping-policy"), 200);
+    assert.equal(policy.threshold, 500000);
+    await admin.query("INSERT INTO san_pham (ma_sp,ma_dm,ten_sp,slug,gia) VALUES (2,1,'Free shipping fixture','free-shipping-fixture',600000)");
+    await admin.query("INSERT INTO bien_the_san_pham (ma_bien_the,ma_sp,ma_mau,ma_size,sku,so_luong_ton,gia_rieng) VALUES (2,2,1,1,'FX-2',100,500000)");
+    const contact1 = expect(await customer("POST", "checkout/addresses", receiver), 201).ma_dia_chi;
+    const contact2 = expect(await customer("POST", "checkout/addresses", { ...receiver, dia_chi_chi_tiet: "Fixture Alternate" }), 201).ma_dia_chi;
+    const cart = { ma_dia_chi: contact1, items: [{ ma_bien_the: 2, so_luong: 1 }] };
+    const preview = body => customer("POST", "checkout/quote", body);
+    const submit = (cartBody, quoted, expected = quoted.pricing) => customer("POST", "checkout", {
+      ...cartBody, quote_id: quoted.shipping_quote.quote_id, expected_pricing: expected,
+    });
+    let exact;
+    for (const [amount, remaining, fee] of [[475000, 25000, 23000], [499999, 1, 23000], [499999.99, 0.01, 23000],
+      [500000, 0, 0], [510000, 0, 0]]) {
+      await admin.execute("UPDATE bien_the_san_pham SET gia_rieng=? WHERE ma_bien_the=2", [amount]);
+      const priced = expect(await preview(cart), 200);
+      assert.deepEqual(priced.pricing.free_shipping, { threshold: 500000, remaining });
+      assert.equal(priced.pricing.phi_van_chuyen, fee);
+      assert.equal(priced.pricing.tong_tien, amount + fee);
+      const gh = priced.shipping_quote;
+      assert.deepEqual([gh.fee, gh.customer_fee, gh.merchant_subsidy], [23000, fee, 23000 - fee]);
+      if (amount === 499999) expect(await submit(cart, priced, { ...priced.pricing, phi_van_chuyen: 0, tong_tien: amount }), 409);
+      if (amount === 500000) exact = priced;
+    }
+    await admin.execute("UPDATE bien_the_san_pham SET gia_rieng=505000 WHERE ma_bien_the=2");
+    const discounted = expect(await preview({ ...cart, ma_voucher: 2 }), 200);
+    assert.deepEqual([discounted.pricing.tien_giam, discounted.pricing.free_shipping.remaining,
+      discounted.pricing.phi_van_chuyen], [10000, 5000, 23000]);
+    await admin.execute("UPDATE bien_the_san_pham SET gia_rieng=NULL WHERE ma_bien_the=2");
+    const flash = expect(await preview(cart), 200);
+    assert.deepEqual([flash.pricing.tam_tinh, flash.pricing.chi_tiet[0].ma_flash_sale,
+      flash.pricing.free_shipping.remaining, flash.pricing.phi_van_chuyen], [480000, 1, 20000, 23000]);
+    await admin.execute("UPDATE bien_the_san_pham SET gia_rieng=500000 WHERE ma_bien_the=2");
+    expect(await submit({ ...cart, ma_dia_chi: contact2 }, exact), 409, "SHIPPING_QUOTE_CHANGED");
+    expect(await submit({ ...cart, items: [{ ma_bien_the: 2, so_luong: 2 }] }, exact), 409, "SHIPPING_QUOTE_CHANGED");
+    expect(await submit(cart, exact, { ...exact.pricing, phi_van_chuyen: 1, tong_tien: 500001 }), 409);
+    await withEnv("GHN_QUOTE_TTL_SECONDS", "1", async () => {
+      const expiring = expect(await preview(cart), 200);
+      const now = Date.now;
+      Date.now = () => now() + 2000;
+      try { expect(await submit(cart, expiring), 409, "SHIPPING_QUOTE_EXPIRED"); }
+      finally { Date.now = now; }
+    });
+    mock.mode("production-quote-unavailable");
+    expect(await preview(cart), 502, "GHN_SHIPPING_UNAVAILABLE");
+    mock.mode("normal");
+    const placed = expect(await submit(cart, exact), 201);
+    const [[saved]] = await admin.query("SELECT phi_van_chuyen, tong_tien, shipping_quote_snapshot FROM don_hang WHERE ma_dh=?", [placed.ma_dh]);
+    const gh = saved.shipping_quote_snapshot;
+    assert.deepEqual([saved.phi_van_chuyen, saved.tong_tien, gh.fee, gh.customer_fee, gh.merchant_subsidy],
+      ["0.00", "500000.00", 23000, 0, 23000]);
+    expect(await status(placed.ma_dh, "CONFIRMED"), 200);
+    const shipment = expect(await create(placed.ma_dh), 201);
+    assert.equal(sent().cod_amount, 500000);
+    assert.equal(sent().payment_type_id, 1);
+    assert.equal(shipment.phi_van_chuyen_thuc_te, "21000.00");
+    assert.equal(expect(await reconcile(placed.ma_dh, shipment.ma_van_don), 200).phi_van_chuyen_thuc_te, "21000.00");
+  });
+}
+
+async function verifyProduction(readOnly) {
   const profile = {
-    GHN_ENVIRONMENT: "PRODUCTION", GHN_PRODUCTION_ENABLED: "true", GHN_PRODUCTION_WRITE_ENABLED: "true",
+    GHN_ENVIRONMENT: "PRODUCTION", GHN_PRODUCTION_ENABLED: "true", GHN_PRODUCTION_WRITE_ENABLED: readOnly ? "false" : "true",
     GHN_PRODUCTION_TOKEN: productionToken, GHN_PRODUCTION_SHOP_ID: String(productionShop),
     GHN_PRODUCTION_FROM_ADDRESS_VERSION: "1", GHN_PRODUCTION_FROM_PROVINCE_ID: "202",
     GHN_PRODUCTION_FROM_DISTRICT_ID: "1452", GHN_PRODUCTION_FROM_WARD_CODE: "21012", GHN_PRODUCTION_FROM_WARD_ID_V2: "",
@@ -1778,7 +1841,7 @@ async function verifyProduction() {
       }
       const id = await productionOrder();
       const posts = mock.creates.length;
-      expect(await create(id), 503, "GHN_SHIPMENT_PICKUP_UNVERIFIED");
+      expect(await create(id), 503, readOnly ? "GHN_PRODUCTION_WRITE_DISABLED" : "GHN_SHIPMENT_PICKUP_UNVERIFIED");
       assert.equal(mock.creates.length, posts);
       mock.mode("normal");
       await admin.execute("UPDATE dia_chi SET phuong_xa='Inactive Fixture Ward' WHERE ma_dia_chi=?", [legacyId]);
@@ -1801,9 +1864,25 @@ async function verifyProduction() {
         assert.equal(requests.find(row => row.path.endsWith("/fee")).payload.from_ward_code, "21012");
         const id = await productionOrder();
         expect(await create(id), 503, "GHN_PRODUCTION_WRITE_DISABLED");
+        expect(await cancel(id, 1), 503, "GHN_PRODUCTION_WRITE_DISABLED");
         assert.deepEqual(expect(await list(id), 200), []);
       });
     });
+
+    await test("PROD-FREE", "fee waiver still requires a fresh quote in the selected environment", async () => {
+      const eligible = cart(legacyId);
+      eligible.items[0].so_luong = 10;
+      const staging = await withEnv("GHN_ENVIRONMENT", "STAGING", async () => expect(await quoteOrder(eligible), 200));
+      assert.equal(staging.pricing.phi_van_chuyen, 0);
+      assert.equal(staging.shipping_quote.merchant_subsidy, 23000);
+      expect(await checkout(eligible, staging.pricing, staging.shipping_quote), 409, "SHIPPING_QUOTE_CHANGED");
+      const live = expect(await quoteOrder(eligible), 200);
+      assert.deepEqual([live.pricing.phi_van_chuyen, live.shipping_quote.fee, live.shipping_quote.merchant_subsidy], [0, 23000, 23000]);
+      await withEnv("GHN_ENVIRONMENT", "STAGING", async () => {
+        expect(await checkout(eligible, live.pricing, live.shipping_quote), 409, "SHIPPING_QUOTE_CHANGED");
+      });
+    });
+    if (readOnly) return;
 
     await test("PROD-04", "two-level sender and receiver quote and create without inventing legacy ETA", async () => {
       const v2 = { GHN_PRODUCTION_FROM_ADDRESS_VERSION: "2", GHN_PRODUCTION_FROM_DISTRICT_ID: "",
@@ -2065,6 +2144,7 @@ if (workerMode) {
 } else {
   const migrationOnly = process.argv.includes("--migration-only");
   const productionOnly = process.argv.includes("--production-only");
+  const productionReadOnly = process.argv.includes("--production-read-only");
   try {
     const [executable, ddlPath] = process.argv.slice(2);
     assert.ok(executable && ddlPath, "Usage: node server/scripts/verify-shipments.mjs <mysqld> <migration-007 schema-only JSON>");
@@ -2073,6 +2153,7 @@ if (workerMode) {
       await admin.query(await readFile(new URL("../migrations/008_create_shipments.sql", import.meta.url), "utf8"));
     } else {
       await verify(fixture);
+      await verifyFreeShipping();
     }
     if (productionOnly) {
       await admin.query(await readFile(new URL("../migrations/009_create_shipment_cancel_attempts.sql", import.meta.url), "utf8"));
@@ -2086,13 +2167,14 @@ if (workerMode) {
       await verifyCancelAttempts(fixture);
       await verifyEmptyCancelReference();
     }
-    if (!migrationOnly) await verifyProduction();
+    if (!migrationOnly) await verifyProduction(productionReadOnly);
   } catch (error) {
     console.error("Harness error", error.code || error.name, error.stack?.split("\n").slice(0, 5).join("\n"));
     process.exitCode = 1;
   } finally {
     await cleanup();
     console.log(`ISOLATED_MYSQL=${verified} PORT=${port} PASSED=${passed}/${cases}`);
-    if (passed !== cases || cases !== (migrationOnly ? 1 : productionOnly ? 10 : 114)) process.exitCode = 1;
+    const productionCases = productionReadOnly ? 4 : 11;
+    if (passed !== cases || cases !== (migrationOnly ? 1 : (productionOnly ? 0 : 105) + productionCases)) process.exitCode = 1;
   }
 }

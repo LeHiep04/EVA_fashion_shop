@@ -38,6 +38,18 @@
   cursor: default;
 }
 
+.checkout-shipping-amount {
+  display: grid;
+  justify-items: end;
+  gap: 3px;
+  text-align: right;
+}
+
+.checkout-shipping-amount del,
+.checkout-shipping-amount small {
+  color: var(--eva-muted);
+}
+
 .checkout-order-hold a {
   display: inline-block;
   margin-top: 5px;

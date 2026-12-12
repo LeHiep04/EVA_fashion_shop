@@ -33,7 +33,7 @@ export default function StoreSettingsForm({ settings, busy, onSave }: StoreSetti
         <label className="admin-editor-wide">Địa chỉ<input name="address" maxLength={255} defaultValue={settings.address} /></label>
         <label className="admin-editor-wide">Thông báo Header
           <input name="header_announcement" maxLength={200} defaultValue={settings.header_announcement} />
-          <small>Nội dung này hiển thị trên đầu trang cửa hàng.</small>
+          <small>Thông báo miễn phí vận chuyển dùng ngưỡng của chính sách cửa hàng.</small>
         </label>
         <label className="admin-editor-wide">Copyright Footer<input name="footer_copyright" maxLength={200} defaultValue={settings.footer_copyright} /></label>
       </fieldset>

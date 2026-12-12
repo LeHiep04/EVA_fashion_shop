@@ -20,11 +20,14 @@ import { shopCategories } from "../../data/shopCategories";
 import { useStoreSettings } from "../../contexts/storeSettingsContext";
 import StoreBrand from "./StoreBrand";
 import { tryOnVisible } from "../../services/tryOnService";
+import { formatShippingMoney } from "../../utils/shippingPolicy";
 
 const Header = () => {
   const { totalItems } = useCart();
   const { user, logout, isAuthenticated } = useAuth();
-  const { settings, status } = useStoreSettings();
+  const { settings, status, shippingPolicy } = useStoreSettings();
+  const customAnnouncement = settings.header_announcement.trim();
+  const showCustomAnnouncement = customAnnouncement && !/miễn phí vận chuyển/i.test(customAnnouncement);
 
   const [menuOpen, setMenuOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
@@ -79,7 +82,10 @@ const Header = () => {
 
   return (
     <header className="header" aria-busy={status === "loading"}>
-      {settings.header_announcement && <div className="header-top store-announcement">{settings.header_announcement}</div>}
+      {showCustomAnnouncement ? <div className="header-top store-announcement">{customAnnouncement}</div>
+        : shippingPolicy && <div className="header-top store-announcement">
+          <Link to="/chinh-sach-van-chuyen">Miễn phí vận chuyển từ {formatShippingMoney(shippingPolicy.threshold)} sau giảm giá</Link>
+        </div>}
 
       <div className="header-main">
         {searchOpen && (

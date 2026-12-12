@@ -55,14 +55,14 @@ async function startFixture() {
   const base = ["--no-defaults", `--datadir=${datadir}`, "--innodb-buffer-pool-size=64M", "--innodb-redo-log-capacity=32M"];
   try {
     await mkdir(datadir);
-    await promisify(execFile)(executable, [...base, "--initialize-insecure"], { windowsHide: true, timeout: 60000 });
+    await promisify(execFile)(executable, [...base, "--initialize-insecure"], { windowsHide: true, timeout: 120000 });
   } finally { await new Promise(resolve => reservation.close(resolve)); }
   engine = spawn(executable, [...base, `--port=${port}`, `--bind-address=${host}`, "--mysqlx=OFF", "--skip-log-bin", "--event-scheduler=OFF"],
     { windowsHide: true, stdio: "ignore" });
   engineExit = once(engine, "exit");
-  for (let attempt = 0; !admin && attempt < 90; attempt++) {
+  for (let attempt = 0; !admin && attempt < 300; attempt++) {
     try { admin = await mysql.createConnection({ host, port, user: "root", connectTimeout: 900, multipleStatements: false }); }
-    catch { if (engine.exitCode !== null) break; await delay(100); }
+    catch { if (engine.exitCode !== null) break; await delay(200); }
   }
   assert.ok(admin);
   const [[identity]] = await admin.query("SELECT @@port AS port, @@datadir AS datadir");
@@ -533,6 +533,49 @@ async function runCases() {
       assert.deepEqual(unexpected, []);
     } finally { Object.assign(process.env, profile); }
   });
+  await check("FREE-SHIPPING-SEPAY", "waived fee uses the post-discount amount in LIVE VietQR and preserves the GHN quote", async () => {
+    const items = [{ ma_bien_the: ids.variant, so_luong: 1 }];
+    Object.assign(process.env, { SEPAY_MODE: "LIVE", SEPAY_MEMO_PREFIX: "SEVQR" });
+    await admin.execute("UPDATE san_pham SET gia=? WHERE ma_sp=1", ["625000.00"]);
+    try {
+      const draft = await quote({ items, ma_voucher: null });
+      assert.deepEqual([draft.expected_pricing.tam_tinh, draft.expected_pricing.phi_van_chuyen, draft.expected_pricing.tong_tien],
+        ["500000.00", "0.00", "500000.00"]);
+      const discounted = await quote({ items });
+      assert.deepEqual([discounted.expected_pricing.tien_giam, discounted.expected_pricing.phi_van_chuyen, discounted.expected_pricing.tong_tien],
+        ["10000.00", "23000.00", "513000.00"]);
+      const tampered = { ...draft, expected_pricing: { ...draft.expected_pricing, phi_van_chuyen: "1.00", tong_tien: "500001.00" } };
+      expect(await order(tampered, randomUUID()), 409);
+      const key = randomUUID();
+      const created = expect(await order(draft, key), 201);
+      const calls = ghCalls.length;
+      assert.equal(expect(await order(draft, key), 200).ma_dh, created.ma_dh);
+      const payment = expect(await read(created.ma_dh, "request"), 200);
+      assert.equal(payment.amount_vnd, "500000");
+      assert.equal(payment.instructions.vietqr.amount, payment.amount_vnd);
+      assert.equal(new URL(payment.instructions.qr_image_url).searchParams.get("amount"), payment.amount_vnd);
+      const [[saved]] = await admin.execute(`SELECT dh.phi_van_chuyen, dh.tong_tien, dh.shipping_quote_snapshot, tt.so_tien
+        FROM don_hang dh JOIN thanh_toan tt ON tt.ma_dh = dh.ma_dh WHERE dh.ma_dh = CAST(? AS UNSIGNED)`, [created.ma_dh]);
+      const savedQuote = saved.shipping_quote_snapshot;
+      assert.deepEqual([saved.phi_van_chuyen, saved.tong_tien, saved.so_tien, savedQuote.fee, savedQuote.customer_fee, savedQuote.merchant_subsidy],
+        ["0.00", "500000.00", "500000.00", 23000, 0, 23000]);
+      const { buildGhnShipmentPayload, requireGhnShipmentConfig } = await import("../src/services/ghn-shipment.service.js");
+      const config = requireGhnShipmentConfig({ forCreate: true });
+      const paid = [{ phuong_thuc: "BANKING", trang_thai: "PAID", so_tien: saved.so_tien, ma_giao_dich: "fixture-settlement" }];
+      const address = { nguoi_nhan: "Fixture Owner", so_dien_thoai: "0900000042", dia_chi_chi_tiet: "Fixture Street",
+        tinh_thanh: "Fixture Province", quan_huyen: "Fixture District", phuong_xa: "Fixture Ward",
+        ghn_address_version: 1, ghn_province_id: 202, ghn_district_id: 1452, ghn_ward_code: "21012" };
+      const line = [{ ten_san_pham: "Fixture", so_luong: 1 }];
+      const shipment = buildGhnShipmentPayload(config, { ...saved, shipping_address_snapshot: address }, line, paid, "fixture");
+      assert.equal(shipment.cod_amount, 0);
+      assert.equal(shipment.payment_type_id, 1);
+      assert.equal(ghCalls.length, calls);
+      assert.deepEqual(unexpected, []);
+    } finally {
+      Object.assign(process.env, profile);
+      await admin.execute("UPDATE san_pham SET gia=? WHERE ma_sp=1", ["125000.00"]);
+    }
+  });
 }
 
 async function runWebhookCases() {
@@ -951,9 +994,9 @@ try {
   await startFixture();
   await runCases();
   if (process.argv.includes("--webhook")) await runWebhookCases();
-} catch {
+} catch (error) {
   process.exitCode = 1;
-  if (!failed) console.error("Fixture preparation or migration failed");
+  if (!failed) console.error("Fixture preparation or migration failed", error.message);
 } finally {
   if (http?.listening) {
     http.closeAllConnections();

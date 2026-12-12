@@ -2,6 +2,7 @@
 import axios from "axios";
 import api from "./api";
 import type { CartPricing } from "./voucherService";
+import { hasShippingFees, type ShippingFees } from "../utils/shippingPolicy";
 
 export type AddressVersion = 1 | 2;
 
@@ -87,12 +88,11 @@ export interface ShippingQuoteRequest {
   items: CheckoutItem[];
 }
 
-export interface ShippingQuote {
+export interface ShippingQuote extends ShippingFees {
   quote_id: string;
   provider: "GHN";
   service_id: number;
   service_type_id: number;
-  fee: number;
   parcel: {
     quantity: number;
     weight: number;
@@ -119,7 +119,7 @@ export async function getCheckoutShippingQuote(request: ShippingQuoteRequest, si
   const quote = data.data?.shipping_quote;
   const pricing = data.data?.pricing;
   if (!data.success || !quote?.quote_id || quote.provider !== "GHN" || !pricing
-      || !Number.isFinite(quote.fee) || quote.fee < 0 || pricing.phi_van_chuyen !== quote.fee
+      || !hasShippingFees(quote) || pricing.phi_van_chuyen !== quote.customer_fee
       || !Number.isFinite(pricing.tong_tien) || pricing.tong_tien < 0) {
     throw new Error(data.message || "Báo giá GHN không hợp lệ. Vui lòng thử lại.");
   }

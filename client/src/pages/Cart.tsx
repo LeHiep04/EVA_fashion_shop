@@ -5,11 +5,12 @@ import { useCallback } from "react";
 
 import { useFlashSale } from "../hooks/useFlashSale";
 import { useProductQuery } from "../hooks/useProductQuery";
-import { getCartPricingError, quoteCart, toCheckoutItems } from "../services/voucherService";
+import { getCartPricingError, previewCartPricing, toCheckoutItems } from "../services/voucherService";
 import { useCart } from "../contexts/useCart";
 import CartItem from "../components/cart/CartItem";
 import CartSummary from "../components/cart/CartSummary";
 import EmptyCart from "../components/cart/EmptyCart";
+import VoucherEntry from "../components/common/VoucherEntry";
 
 import "../styles/cart.css";
 
@@ -24,11 +25,15 @@ function FilledCart() {
     totalItems,
     updateQuantity,
     removeFromCart,
+    voucherCode,
+    setVoucherCode,
   } = useCart();
 
   const { quoteVersion } = useFlashSale();
-  const loadPricing = useCallback((signal: AbortSignal) => quoteCart(toCheckoutItems(items), signal), [items]);
-  const { data: pricing, loading, error, retry } = useProductQuery(loadPricing, getCartPricingError, quoteVersion);
+  const loadPricing = useCallback((signal: AbortSignal) =>
+    previewCartPricing(toCheckoutItems(items), voucherCode, signal), [items, voucherCode]);
+  const { data: preview, loading, error, retry } = useProductQuery(loadPricing, getCartPricingError, quoteVersion);
+  const pricing = preview?.pricing;
   const pricedItems = new Map(pricing?.chi_tiet.map((item) => [item.ma_bien_the, item]));
 
   return (
@@ -81,8 +86,9 @@ function FilledCart() {
 
           <CartSummary
             totalItems={totalItems}
-            totalPrice={pricing?.tam_tinh}
-            shortages={pricing?.flash_sale_shortages}
+            pricing={pricing}
+            voucherEntry={<VoucherEntry code={voucherCode} voucher={pricing?.voucher} error={preview?.voucherError}
+              checking={loading} onChange={code => { if (code === voucherCode) retry(); else setVoucherCode(code); }} />}
             pricingStatus={loading ? "Đang kiểm tra giá và tồn kho…" : error}
             onRetry={error ? retry : undefined}
           />

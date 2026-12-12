@@ -207,14 +207,19 @@ export default function OrderShipmentPanel({
       {/* SHIPPING COST */}
 
       <p className="shipment-cost">
-        Phí vận chuyển trong đơn EVA
+        Phí vận chuyển khách trả
 
         <strong>
           {shipmentMoney(order.phi_van_chuyen)}
         </strong>
 
         <span>
-          Cước GHN thực tế do cửa hàng thanh toán.
+          {order.shipping_quote_snapshot && <>
+            Báo giá GHN {shipmentMoney(order.shipping_quote_snapshot.fee)}
+            {order.shipping_quote_snapshot.merchant_subsidy ? <> · Cửa hàng hỗ trợ {shipmentMoney(order.shipping_quote_snapshot.merchant_subsidy)}</> : null}
+            {" · "}
+          </>}
+          Cước thực tế được ghi nhận trên vận đơn.
         </span>
       </p>
 

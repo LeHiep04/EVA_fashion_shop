@@ -1,6 +1,7 @@
 import db from "../config/database.js";
 import { compareUnsignedIds, readOrderId } from "../utils/order-id.js";
 import { formatCents, MAX_ORDER_CENTS, readCents, roundDiscountCents } from "../utils/banking-money.js";
+import { freeShippingProgress } from "../config/shipping-policy.js";
 
 import {
   getActiveSaleCampaigns,
@@ -420,6 +421,7 @@ export async function calculateOrderPricing(normalizedItems, {
   const zero = exact ? 0n : 0;
   const tien_giam = applied?.tien_giam ?? zero;
   const money = exact ? formatCents : value => value;
+  const netCents = exact ? tam_tinh - tien_giam : Math.round((tam_tinh - tien_giam) * 100);
 
   return {
     ma_voucher: applied?.ma_voucher ?? null,
@@ -429,7 +431,8 @@ export async function calculateOrderPricing(normalizedItems, {
     tam_tinh: money(tam_tinh),
     tien_giam: money(tien_giam),
     phi_van_chuyen: money(zero),
-    tong_tien: exact ? money(tam_tinh - tien_giam) : Math.round((tam_tinh + zero - tien_giam) * 100) / 100,
+    tong_tien: exact ? formatCents(netCents) : netCents / 100,
+    free_shipping: freeShippingProgress(netCents),
     chi_tiet: exact ? orderItems.map(item => ({ ...item, don_gia: money(item.don_gia), thanh_tien: money(item.thanh_tien) })) : orderItems,
     flash_sale_shortages: flashSaleShortages,
   };

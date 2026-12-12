@@ -23,6 +23,7 @@ function readMarker(storageKey: string): Marker | null {
 export function useBankingCheckout(input: ShippingQuoteRequest | null, owner: string) {
   const storageKey = `eva_banking_checkout:${owner}`;
   const [resolved, setResolved] = useState<{ input: ShippingQuoteRequest; quote: Quote; revision: string | null }>();
+  const [expiredQuoteId, setExpiredQuoteId] = useState<string>();
   const [refresh, setRefresh] = useState(0);
   const [holding, setHolding] = useState(() => {
     try { return Boolean(readMarker(storageKey)); } catch { return false; }
@@ -42,18 +43,24 @@ export function useBankingCheckout(input: ShippingQuoteRequest | null, owner: st
   useEffect(() => {
     if (!input || import.meta.env.VITE_BANKING_CHECKOUT_ENABLED !== "true") return;
     const controller = new AbortController();
+    let expiryTimer: number | undefined;
     const timer = window.setTimeout(() => {
       void Promise.resolve().then(async () => {
         const revision = localStorage.getItem(storageKey + ":revision");
         return { quote: await getBankingQuote(input, controller.signal), revision };
       }).then(result => {
-        if (!controller.signal.aborted) setResolved({ input, ...result });
+        if (controller.signal.aborted) return;
+        setResolved({ input, ...result });
+        expiryTimer = window.setTimeout(() => setExpiredQuoteId(result.quote.id), Math.max(0, result.quote.expiry - Date.now()));
       }).catch(() => { if (!controller.signal.aborted) setResolved(undefined); });
     }, 150);
-    return () => { clearTimeout(timer); controller.abort(); };
+    return () => { clearTimeout(timer); window.clearTimeout(expiryTimer); controller.abort(); };
   }, [input, refresh, storageKey]);
 
-  const quote = resolved?.input === input ? resolved?.quote : undefined;
+  const current = resolved?.input === input ? resolved?.quote : undefined;
+  const expired = current != null && current.id === expiredQuoteId;
+  const quote = expired ? undefined : current;
+  const refreshQuote = () => { setResolved(undefined); setRefresh(value => value + 1); };
   async function submit(note: string, recovering: boolean) {
     if (!navigator.locks) throw new Error("Trình duyệt chưa hỗ trợ giữ yêu cầu chuyển khoản an toàn.");
     return navigator.locks.request(storageKey, { ifAvailable: true }, async lock => {
@@ -108,5 +115,5 @@ export function useBankingCheckout(input: ShippingQuoteRequest | null, owner: st
       }
     });
   }
-  return { quote, submit, holding, canRecover: Boolean(quote || hasDraft) };
+  return { quote, expired, refreshQuote, submit, holding, canRecover: Boolean(quote || hasDraft) };
 }

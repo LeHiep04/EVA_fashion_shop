@@ -1,9 +1,11 @@
 import { createContext, useContext } from "react";
 import type { StoreSettings } from "../types/storeSettings";
+import type { FreeShippingPolicy } from "../utils/shippingPolicy";
 
 interface StoreSettingsState {
   settings: StoreSettings;
   status: "loading" | "ready" | "error";
+  shippingPolicy?: FreeShippingPolicy;
 }
 
 export const initialStoreSettings: StoreSettingsState = {
@@ -15,7 +17,7 @@ export const initialStoreSettings: StoreSettingsState = {
     contact_email: "support@eva-fashion.vn",
     contact_phone: "1900 0000",
     address: "",
-    header_announcement: "Miễn phí vận chuyển cho đơn hàng từ 500.000đ",
+    header_announcement: "",
     footer_copyright: "© 2026 EVA. Bảo lưu mọi quyền.",
   },
   status: "loading",

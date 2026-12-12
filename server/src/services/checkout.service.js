@@ -163,7 +163,7 @@ export const createCheckoutOrder = async (ma_tk, data, idempotencyKey) => {
         const conflict = hasFlashSaleConflict(expected, pricing) ? createFlashSaleConflict(pricing) : error;
         throw requireNewShippingQuote(conflict, pricing);
       }
-      pricing = pricingWithShipping(pricing, reservation.snapshot.fee, exact);
+      pricing = pricingWithShipping(pricing, reservation.snapshot.fee, exact).pricing;
     }
     if (!matchesOrderPricing(expected, pricing)) {
       if (hasFlashSaleConflict(expected, pricing)) throw createFlashSaleConflict(pricing);

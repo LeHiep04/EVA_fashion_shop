@@ -4,6 +4,8 @@ import { Link, useNavigate } from "react-router-dom";
 import { ArrowLeft, MapPin, ShoppingBag, Truck, Plus } from "lucide-react";
 import ShippingAddressForm from "../components/common/ShippingAddressForm";
 import CheckoutShippingPanel from "../components/checkout/CheckoutShippingPanel";
+import FreeShippingNotice from "../components/common/FreeShippingNotice";
+import VoucherEntry from "../components/common/VoucherEntry";
 import { useCheckoutShippingQuote } from "../hooks/useCheckoutShippingQuote";
 import { useBankingCheckout } from "../hooks/useBankingCheckout";
 import { useCart } from "../contexts/useCart";
@@ -29,10 +31,12 @@ import {
   flashSaleShortageMessage,
   getCartPricingError,
   getVoucherError,
+  previewCartPricing,
   quoteCart,
   toCheckoutItems,
   type CartPricing,
 } from "../services/voucherService";
+import { formatShippingMoney } from "../utils/shippingPolicy";
 
 import "../styles/checkout.css";
 
@@ -89,22 +93,13 @@ function readOrderHold(key: string) {
 
 function CheckoutContent() {
   const navigate = useNavigate();
-  const { items, totalItems, clearCart } = useCart();
+  const { items, totalItems, clearCart, voucherCode, setVoucherCode } = useCart();
   const { user } = useAuth();
   const { quoteVersion } = useFlashSale();
   const checkoutItems = useMemo(() => toCheckoutItems(items), [items]);
-  const [voucherInput, setVoucherInput] = useState("");
-  const [voucherCode, setVoucherCode] = useState("");
   const lastPreview = useRef<{ items: typeof checkoutItems; code: string; pricing: CartPricing }>(null);
   const loadPricing = useCallback(async (signal: AbortSignal) => {
-    let voucherError: string | null = null;
-    const pricing = voucherCode
-      ? await applyVoucher(voucherCode, checkoutItems, signal).catch((err: unknown) => {
-        if (signal.aborted) throw err;
-        voucherError = getVoucherError(err, "Không thể áp dụng mã giảm giá.");
-        return quoteCart(checkoutItems, signal);
-      })
-      : await quoteCart(checkoutItems, signal);
+    const { pricing, voucherError } = await previewCartPricing(checkoutItems, voucherCode, signal);
     const previous = lastPreview.current;
     const priceChangeMessage = previous?.items === checkoutItems && previous.code === voucherCode
       && previous.pricing.ma_voucher === pricing.ma_voucher && !samePricing(previous.pricing, pricing)
@@ -155,8 +150,9 @@ function CheckoutContent() {
   const { state: shippingState, refresh: refreshShipping } = useCheckoutShippingQuote(shippingRequest);
   const banking = useBankingCheckout(shippingRequest, String(user?.ma_tk));
   const [wantsBanking, setWantsBanking] = useState(false);
-  const usingBanking = wantsBanking && Boolean(banking.quote);
-  const bankPricing = usingBanking ? banking.quote?.pricing : undefined;
+  const bankQuote = wantsBanking ? banking.quote : undefined;
+  const usingBanking = Boolean(bankQuote);
+  const bankPricing = bankQuote?.pricing;
   const formatExact = (value: string) => {
     const [whole, fraction] = value.split(".");
     return BigInt(whole).toLocaleString("vi-VN") + (fraction === "00" ? "" : "," + fraction) + " ₫";
@@ -164,9 +160,16 @@ function CheckoutContent() {
   const activeQuote = shippingState.status === "ready" ? shippingState.data : undefined;
   const pricing = shippingEnabled ? activeQuote?.pricing : legacyPricing;
   const displayPricing = pricing ?? legacyPricing;
+  const freeShipping = bankQuote?.freeShipping ?? displayPricing?.free_shipping;
+  const shippingFees = wantsBanking ? bankQuote?.shippingFees : activeQuote?.shipping_quote;
+  const visibleShippingState = wantsBanking && banking.expired ? { status: "expired" as const } : shippingState;
+  const shippingFeeLabel = shippingFees?.customer_fee === 0 ? "Miễn phí vận chuyển"
+    : bankPricing ? formatExact(bankPricing.phi_van_chuyen)
+    : !wantsBanking && !banking.holding && pricing ? formatPrice(pricing.phi_van_chuyen) : "—";
   const voucher = (shippingEnabled ? preview?.pricing : legacyPricing)?.voucher;
   const pricedItems = new Map(displayPricing?.chi_tiet.map(item => [item.ma_bien_the, item]));
   const recheckShippingAvailability = () => { setBackendBlocked(false); reloadAddresses(); };
+  const refreshQuotes = () => { refreshShipping(); banking.refreshQuote(); };
 
   useEffect(() => {
     if (addressForm !== undefined && book) addressFormRef.current?.scrollIntoView({ block: "nearest" });
@@ -477,37 +480,14 @@ function CheckoutContent() {
                 })}
               </div>
 
-              <form className="checkout-voucher" onSubmit={(event) => {
-                event.preventDefault();
-                const code = voucherInput.trim().toUpperCase();
-                if (!code || submittingRef.current || orderHold) return;
+              <VoucherEntry code={voucherCode} voucher={voucher} error={preview?.voucherError}
+                disabled={submitting || !!orderHold} checking={checkingPrice} onChange={code => {
+                if (submittingRef.current || orderHold) return;
                 setError("");
                 setReview(undefined);
                 if (code === voucherCode) retryPricing();
                 else setVoucherCode(code);
-              }}>
-                {voucher ? (
-                  <div className="checkout-voucher-applied">
-                    <strong>{voucher.ma_code} · Đã áp dụng</strong>
-                    <button type="button" disabled={submitting || !!orderHold} onClick={() => {
-                      setVoucherCode("");
-                      setVoucherInput("");
-                      setError("");
-                      setReview(undefined);
-                    }}>Bỏ mã</button>
-                  </div>
-                ) : (
-                  <>
-                    <label htmlFor="checkout-voucher-code">Mã giảm giá</label>
-                    <div className="checkout-voucher-entry">
-                      <input id="checkout-voucher-code" value={voucherInput} maxLength={50}
-                        onChange={(event) => setVoucherInput(event.target.value)} />
-                      <button type="submit" disabled={submitting || !!orderHold || checkingPrice || !voucherInput.trim()}>Áp dụng</button>
-                    </div>
-                  </>
-                )}
-                {preview?.voucherError && <p role="alert">{preview.voucherError}</p>}
-              </form>
+              }} />
 
               {checkingPrice && <p className="checkout-price-notice" role="status">Đang kiểm tra giá và tồn kho…</p>}
               {pricingError && (
@@ -523,9 +503,12 @@ function CheckoutContent() {
                 </p>
               ))}
 
-              {shippingEnabled && <CheckoutShippingPanel state={shippingState} ready={shippingReady}
+              {shippingEnabled && freeShipping && (!shippingFees || freeShipping.remaining > 0) &&
+                <FreeShippingNotice {...freeShipping} />}
+
+              {shippingEnabled && <CheckoutShippingPanel state={visibleShippingState} ready={shippingReady}
                 held={!!orderHold} submitting={submitting} hasAddress={!!selectedAddress}
-                needsAddressUpdate={!!requiresAddressUpdate} onRetry={refreshShipping}
+                needsAddressUpdate={!!requiresAddressUpdate} onRetry={refreshQuotes}
                 onRecheckAvailability={recheckShippingAvailability} />}
 
               <div className="checkout-summary-row">
@@ -540,7 +523,13 @@ function CheckoutContent() {
 
               <div className="checkout-summary-row">
                 <span>Phí vận chuyển</span>
-                <strong>{bankPricing ? formatExact(bankPricing.phi_van_chuyen) : pricing ? (pricing.phi_van_chuyen === 0 ? "Miễn phí" : formatPrice(pricing.phi_van_chuyen)) : "—"}</strong>
+                <span className="checkout-shipping-amount">
+                  <strong>{shippingFeeLabel}</strong>
+                  {shippingFees && shippingFees.merchant_subsidy > 0 && <>
+                    <del aria-label="Báo giá GHN">{formatShippingMoney(shippingFees.fee)}</del>
+                    <small>Cửa hàng hỗ trợ {formatShippingMoney(shippingFees.merchant_subsidy)}</small>
+                  </>}
+                </span>
               </div>
 
               <div className="checkout-summary-total">

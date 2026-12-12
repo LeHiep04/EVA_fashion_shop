@@ -48,6 +48,7 @@ function readStoredCart(): CartItem[] {
 
 export function CartProvider({ children }: CartProviderProps) {
   const [items, setItems] = useState(readStoredCart);
+  const [voucherCode, setVoucherCode] = useState("");
   const itemsRef = useRef(items);
 
   useEffect(() => {
@@ -57,6 +58,7 @@ export function CartProvider({ children }: CartProviderProps) {
   const commitItems = (nextItems: CartItem[]) => {
     itemsRef.current = nextItems;
     setItems(nextItems);
+    if (!nextItems.length) setVoucherCode("");
   };
 
   const addToCart = (product: Product, variant: ProductVariant, quantity = 1): AddToCartResult => {
@@ -147,6 +149,8 @@ export function CartProvider({ children }: CartProviderProps) {
         items,
         totalItems,
         totalPrice,
+        voucherCode,
+        setVoucherCode,
         addToCart,
         updateQuantity,
         removeFromCart,

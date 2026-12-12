@@ -1,6 +1,7 @@
 import api from "./api";
 import type { BankingDraft, ExactPricing, PaymentSnapshot } from "../types/payment";
 import type { ShippingQuoteRequest } from "./checkoutService";
+import { hasShippingFees } from "../utils/shippingPolicy";
 
 export const isPaymentId = (value: unknown): value is string => typeof value === "string"
   && /^[1-9][0-9]{0,19}$/.test(value) && BigInt(value) <= 18446744073709551615n;
@@ -11,9 +12,13 @@ const invalid = () => new Error("Dữ liệu thanh toán không hợp lệ.");
 export async function getBankingQuote(input: ShippingQuoteRequest, signal: AbortSignal) {
   const { data } = await api.post<unknown>("/checkout/quote", { ...input, phuong_thuc: "BANKING" }, { signal });
   const result = object(object(data).data), q = object(result.shipping_quote), p = object(result.pricing_exact);
+  const { threshold, remaining } = object(p.free_shipping);
   if (object(data).success !== true || q.provider !== "GHN" || typeof q.quote_id !== "string" || !/^[\w-]{43}$/.test(q.quote_id)
       || typeof q.expires_at !== "string" || !Number.isFinite(Date.parse(q.expires_at)) ||
       !decimal(p.tam_tinh) || !decimal(p.tien_giam) || !decimal(p.phi_van_chuyen) || !decimal(p.tong_tien)
+      || !hasShippingFees(q) || p.phi_van_chuyen !== `${q.customer_fee}.00`
+      || typeof threshold !== "number" || !Number.isSafeInteger(threshold) || threshold <= 0
+      || typeof remaining !== "number" || !Number.isFinite(remaining) || remaining < 0 || remaining > threshold
       || !p.tong_tien.endsWith(".00") || !Array.isArray(p.chi_tiet) || p.chi_tiet.length === 0) throw invalid();
   const lines = p.chi_tiet.map((line: unknown) => {
     const { ma_bien_the, so_luong, don_gia, ma_flash_sale } = object(line);
@@ -23,7 +28,10 @@ export async function getBankingQuote(input: ShippingQuoteRequest, signal: Abort
   });
   const pricing: ExactPricing = { tam_tinh: p.tam_tinh, tien_giam: p.tien_giam, phi_van_chuyen: p.phi_van_chuyen,
     tong_tien: p.tong_tien, chi_tiet: lines };
-  return { id: q.quote_id, expiry: Date.parse(q.expires_at), pricing };
+  return {
+    id: q.quote_id, expiry: Date.parse(q.expires_at), pricing, freeShipping: { threshold, remaining },
+    shippingFees: { fee: q.fee, customer_fee: q.customer_fee, merchant_subsidy: q.merchant_subsidy },
+  };
 }
 
 export async function createBankingOrder(draft: BankingDraft, key: string) {
