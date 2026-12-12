@@ -16,6 +16,7 @@ export function createFalTryOnProvider({ credential, transport = globalThis.fetc
       try {
         const response = await transport(target, { ...init, redirect: "error" });
         if (operation === "submit" && !response.ok) {
+          console.warn("[FAL] Submit failed:", response.status);
           controller.abort();
           await response.body?.cancel();
           throw Error("TRYON_PROVIDER_UNAVAILABLE");
@@ -30,12 +31,15 @@ export function createFalTryOnProvider({ credential, transport = globalThis.fetc
   }
   const url = buffer => "data:image/jpeg;base64," + buffer.toString("base64");
   return Object.freeze({
-    async submit({ modelId, person, garment, category }) {
-      if (modelId !== model || !["tops", "bottoms", "one-pieces"].includes(category)) throw Error("TRYON_PROVIDER_UNAVAILABLE");
+    async submit({ modelId, person, garment, category, garmentPhotoType = "auto" }) {
+      if (modelId !== model || !["tops", "bottoms", "one-pieces"].includes(category) ||
+          !["auto", "flat-lay", "model"].includes(garmentPhotoType)) {
+        throw Error("TRYON_PROVIDER_UNAVAILABLE");
+      }
       const receipt = await call("submit", (queue, abortSignal) => queue.submit(model, {
         abortSignal, startTimeout: 120, headers: { "X-Fal-No-Retry": "1" },
         input: { model_image: url(person), garment_image: url(garment), category, num_samples: 1,
-          mode: "balanced", garment_photo_type: "auto", output_format: "jpeg", sync_mode: false, enable_safety_checker: true },
+          mode: "balanced", garment_photo_type: garmentPhotoType, output_format: "jpeg", sync_mode: false, enable_safety_checker: true },
       }));
       if (!validProviderId(receipt.request_id)) throw Error("TRYON_PROVIDER_UNAVAILABLE");
       return receipt.request_id;

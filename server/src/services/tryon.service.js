@@ -6,7 +6,29 @@ const categories = new Map([
   ["áo", "tops"], ["áo thun", "tops"], ["áo khoác", "tops"], ["blazer", "tops"],
   ["quần", "bottoms"], ["chân váy", "bottoms"], ["váy liền", "one-pieces"], ["đầm", "one-pieces"],
 ]);
-const fields = new Set(["productId", "variantId", "productImageId", "consentVersion", "consentAccepted"]);
+const fields = new Set([
+  "productId",
+  "variantId",
+  "productImageId",
+  "consentVersion",
+  "consentAccepted",
+  "category",
+  "garmentPhotoType",
+]);
+
+const allowedCategories = new Set([
+  "auto",
+  "tops",
+  "bottoms",
+  "one-pieces",
+]);
+
+const allowedPhotoTypes = new Set([
+  "auto",
+  "flat-lay",
+  "model",
+]);
+
 const uuidV7 = /^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 
 export function parseTryOnRequest(body, key, consentVersion, now = Date.now()) {
@@ -21,7 +43,27 @@ export function parseTryOnRequest(body, key, consentVersion, now = Date.now()) {
     throw new TryOnError("TRYON_REQUEST_INVALID");
   }
   if (body.consentVersion !== consentVersion) throw new TryOnError("TRYON_CONSENT_OUTDATED");
-  return { productId: body.productId, variantId: body.variantId, productImageId: body.productImageId };
+  if (
+    body.category !== undefined &&
+    !allowedCategories.has(body.category)
+  ) {
+    throw new TryOnError("TRYON_REQUEST_INVALID");
+  }
+
+  if (
+    body.garmentPhotoType !== undefined &&
+    !allowedPhotoTypes.has(body.garmentPhotoType)
+  ) {
+    throw new TryOnError("TRYON_REQUEST_INVALID");
+  }
+
+  return {
+    productId: body.productId,
+    variantId: body.variantId,
+    productImageId: body.productImageId,
+    requestedCategory: body.category,
+    garmentPhotoType: body.garmentPhotoType,
+  };
 }
 
 export async function resolveTryOnCustomer(account, connection = db, lock = false) {
@@ -41,11 +83,20 @@ export function garmentCategory(category, title) {
   if (name !== "váy") return categories.get(name);
   const label = title.normalize("NFC").trim().toLocaleLowerCase("vi");
   if (/^chân váy(?:\s|$)/u.test(label)) return "bottoms";
-  if (/^váy liền(?:\s|$)/u.test(label)) return "one-pieces";
+  if (/^(váy liền|đầm)(?:\s|$)/u.test(label)) return "one-pieces";
   return undefined;
 }
 
-export async function resolveTryOnProduct({ productId, variantId, productImageId }, connection = db, lock = false) {
+export async function resolveTryOnProduct(
+  {
+    productId,
+    variantId,
+    productImageId,
+    requestedCategory,
+  },
+  connection = db,
+  lock = false
+) {
   const [[product]] = await connection.execute(`SELECT sp.ten_sp AS title, dm.ten_dm AS category,
       CAST(ha.ma_anh AS CHAR) AS imageId, ha.url_anh AS asset,
       IF(? IS NULL, 1, bt.ma_bien_the IS NOT NULL) AS variantValid
@@ -60,5 +111,15 @@ export async function resolveTryOnProduct({ productId, variantId, productImageId
   if (!category || !product.variantValid || !product.imageId || !product.asset?.trim()) {
     throw new TryOnError("TRYON_PRODUCT_UNSUPPORTED");
   }
-  return { category, imageId: product.imageId, asset: product.asset };
+  const effectiveCategory =
+    requestedCategory && requestedCategory !== "auto"
+      ? requestedCategory
+      : category;
+
+  return {
+    category: effectiveCategory,
+    catalogCategory: category,
+    imageId: product.imageId,
+    asset: product.asset,
+  };
 }

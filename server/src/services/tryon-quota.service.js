@@ -39,6 +39,16 @@ function fingerprint(secret, owner, input, consent, imageDigest, server) {
   imageId.writeBigUInt64BE(BigInt(server.imageId));
   const fields = ["eva-tryon", version, owner, input.productId, input.variantId ?? null,
     input.productImageId ?? null, server.imageId, consent, server.modelId, server.category, server.scope, 1];
+  if (
+    input.requestedCategory !== undefined ||
+    input.garmentPhotoType !== undefined
+  ) {
+    fields.push(
+      "tryon-options",
+      input.requestedCategory ?? null,
+      input.garmentPhotoType ?? null
+    );
+  }
   const mac = createHmac("sha256", secret).update(JSON.stringify(fields)).update("\0").update(imageDigest).digest();
   return Buffer.concat([imageId, mac.subarray(0, 24)]);
 }
@@ -168,7 +178,14 @@ export async function authorizeTryOnDispatch({ jobId, accountId, catalog, scope,
   return withSentinel(pool, async (connection, clock) => {
     const owner = await resolveTryOnCustomer(accountId, connection, true);
     const current = await resolveTryOnProduct({ ...catalog, productImageId: catalog.imageId }, connection, true);
-    if (current.category !== catalog.category || current.asset !== catalog.asset) throw new TryOnError("TRYON_PRODUCT_UNSUPPORTED");
+    if (
+      current.category !== catalog.category ||
+      current.catalogCategory !== catalog.catalogCategory ||
+      current.asset !== catalog.asset ||
+      current.imageId !== catalog.imageId
+    ) {
+      throw new TryOnError("TRYON_PRODUCT_UNSUPPORTED");
+    }
     const token = binaryId(randomUUID());
     const [result] = await connection.execute(`UPDATE luot_su_dung_thu_do SET trang_thai='SUBMITTING', tinh_phi='POSSIBLE',
       ma_dispatch=?, cho_phep_gui_luc=?, cap_nhat_luc=?, phien_ban=phien_ban+1, xu_ly_tiep_luc=CAST(? AS DATETIME(6))+INTERVAL 15 SECOND

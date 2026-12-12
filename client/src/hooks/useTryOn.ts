@@ -1,16 +1,72 @@
 import { useEffect, useRef, useState } from "react";
 import { createTryOnKey, getTryOnJob, getTryOnQuota, submitTryOn, tryOnError } from "../services/tryOnService";
-import type { TryOnJob, TryOnProduct, TryOnQuota } from "../types/tryOn";
+import type {
+  TryOnJob,
+  TryOnProduct,
+  TryOnQuota,
+  TryOnOptions,
+} from "../types/tryOn";
 
-type Reference = { key: string; jobId?: string };
+type RequestFields = Pick<TryOnProduct, "imageId" | "variantId"> & {
+  consentVersion: string;
+};
+
+type Reference = {
+  key: string;
+  jobId?: string;
+  options?: TryOnOptions;
+  request?: RequestFields;
+};
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[47][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 
 function readReference(name: string): Reference | null {
   try {
-    const value = JSON.parse(sessionStorage.getItem(name) ?? "null");
-    return value && uuid.test(value.key) && value.key[14] === "7" && (!value.jobId || uuid.test(value.jobId))
-      ? { key: value.key, jobId: value.jobId } : null;
-  } catch { return null; }
+    const value = JSON.parse(
+      sessionStorage.getItem(name) ?? "null"
+    );
+
+    if (
+      !value ||
+      typeof value.key !== "string" ||
+      !uuid.test(value.key) ||
+      value.key[14] !== "7" ||
+      (value.jobId !== undefined && (typeof value.jobId !== "string" || !uuid.test(value.jobId)))
+    ) {
+      return null;
+    }
+
+    if (
+      value.options !== undefined &&
+      (
+        !value.options ||
+        !["auto", "tops", "bottoms", "one-pieces"]
+          .includes(value.options.category) ||
+        !["auto", "flat-lay", "model"]
+          .includes(value.options.garmentPhotoType)
+      )
+    ) {
+      return null;
+    }
+
+    const request = value.request;
+    if (request !== undefined && (
+      !request ||
+      typeof request.consentVersion !== "string" ||
+      !/^[A-Za-z0-9._-]{1,32}$/.test(request.consentVersion) ||
+      [request.imageId, request.variantId].some(id =>
+        id !== undefined && (typeof id !== "string" || !/^[1-9]\d{0,19}$/.test(id))
+      )
+    )) return null;
+
+    return {
+      key: value.key,
+      jobId: value.jobId,
+      options: value.options,
+      request,
+    };
+  } catch {
+    return null;
+  }
 }
 
 function saveReference(name: string, value: Reference | null) {
@@ -61,7 +117,8 @@ export function useTryOn(ownerId: string, product: TryOnProduct) {
   useEffect(() => () => pending.current?.abort(), []);
 
   useEffect(() => {
-    if (!key || submitting || finished) return;
+    if (!reference || submitting || finished) return;
+    const { key, jobId } = reference;
     const controller = new AbortController();
     let timer: number;
     let misses = 0;
@@ -76,7 +133,7 @@ export function useTryOn(ownerId: string, product: TryOnProduct) {
         setError("");
         setJob(current);
         if (!jobId) {
-          const next = { key, jobId: current.id };
+          const next = { ...reference, jobId: current.id };
           saveReference(storageKey, next);
           setReference(next);
           return;
@@ -102,25 +159,45 @@ export function useTryOn(ownerId: string, product: TryOnProduct) {
     };
     timer = window.setTimeout(check, checkVersion > 0 || !jobId ? 0 : 1500);
     return () => { controller.abort(); window.clearTimeout(timer); };
-  }, [key, jobId, submitting, finished, checkVersion, storageKey]);
+  }, [reference, submitting, finished, checkVersion, storageKey]);
 
-  async function submit(photo: Blob, replay = false) {
+  async function submit(
+    photo: Blob,
+    replay = false,
+    options?: TryOnOptions
+  ) {
     const recovering = replay && key !== undefined && resendKey === key && !jobId && !job;
     if (pending.current || (reference && !recovering) || (!recovering && !quota?.canSubmit) || !quota?.consentVersion) return;
     const controller = new AbortController();
     pending.current = controller;
-    const next: Reference = { key: recovering ? key : createTryOnKey() };
+    const request = recovering && reference?.request ? reference.request : {
+      imageId: product.imageId,
+      variantId: product.variantId,
+      consentVersion: quota.consentVersion,
+    };
+    const next: Reference = {
+      key: recovering ? key : createTryOnKey(),
+      options: recovering ? reference?.options : options,
+      request,
+    };
     saveReference(storageKey, next);
     setReference(next);
     setSubmitting(true);
     setResendKey(null);
     setError("");
     try {
-      const current = await submitTryOn(product, photo, next.key, quota.consentVersion, controller.signal);
+      const current = await submitTryOn(
+        { id: product.id, imageId: request.imageId, variantId: request.variantId },
+        photo,
+        next.key,
+        request.consentVersion,
+        controller.signal,
+        next.options
+      );
       if (controller.signal.aborted) return;
-      next.jobId = current.id;
-      saveReference(storageKey, next);
-      setReference({ ...next });
+      const accepted = { ...next, jobId: current.id };
+      saveReference(storageKey, accepted);
+      setReference(accepted);
       setJob(current);
     } catch (error) {
       if (controller.signal.aborted) return;
@@ -149,6 +226,7 @@ export function useTryOn(ownerId: string, product: TryOnProduct) {
   }
 
   return { job, quota, quotaError, error, submitting, polling, tracking: Boolean(reference), finished, submit, startAgain,
+    options: reference?.options,
     canResend: Boolean(key && resendKey === key && !job && !jobId), keyExpired: Boolean(key && expiredKey === key),
     refreshQuota: () => setQuotaVersion(value => value + 1), checkAgain: () => setCheckVersion(value => value + 1) };
 }

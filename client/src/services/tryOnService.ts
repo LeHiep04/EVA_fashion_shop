@@ -1,6 +1,13 @@
 import { isAxiosError } from "axios";
 import api from "./api";
-import type { TryOnHistoryItem, TryOnHistoryPage, TryOnJob, TryOnProduct, TryOnQuota } from "../types/tryOn";
+import type {
+  TryOnHistoryItem,
+  TryOnHistoryPage,
+  TryOnJob,
+  TryOnProduct,
+  TryOnQuota,
+  TryOnOptions,
+} from "../types/tryOn";
 
 export const tryOnVisible = import.meta.env.VITE_TRYON_ENABLED === "true";
 const route = "/try-on";
@@ -26,15 +33,41 @@ export function getTryOnQuota(signal?: AbortSignal) {
   return api.get<Envelope<TryOnQuota>>(`${route}/quota`, { ...readOptions, signal }).then(response => response.data.data);
 }
 
-export function submitTryOn(product: TryOnProduct, photo: Blob, key: string, consentVersion: string, signal: AbortSignal) {
+export function submitTryOn(
+  product: Pick<TryOnProduct, "id" | "variantId" | "imageId">,
+  photo: Blob,
+  key: string,
+  consentVersion: string,
+  signal: AbortSignal,
+  options?: TryOnOptions
+) {
   const form = new FormData();
+
   form.append("userImage", photo, "try-on.jpg");
   form.append("productId", product.id);
-  if (product.variantId) form.append("variantId", product.variantId);
-  if (product.imageId) form.append("productImageId", product.imageId);
+
+  if (product.variantId) {
+    form.append("variantId", product.variantId);
+  }
+
+  if (product.imageId) {
+    form.append("productImageId", product.imageId);
+  }
+
   form.append("consentVersion", consentVersion);
   form.append("consentAccepted", "true");
-  return api.post<Envelope<TryOnJob>>(route, form, { headers: { "Idempotency-Key": key }, timeout: 25_000, signal })
+
+  if (options) {
+    form.append("category", options.category);
+    form.append("garmentPhotoType", options.garmentPhotoType);
+  }
+
+  return api
+    .post<Envelope<TryOnJob>>(route, form, {
+      headers: { "Idempotency-Key": key },
+      timeout: 25_000,
+      signal,
+    })
     .then(response => response.data.data);
 }
 

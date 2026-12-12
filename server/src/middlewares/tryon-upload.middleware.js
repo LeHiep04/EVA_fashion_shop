@@ -39,7 +39,7 @@ const upload = multer({
     },
     _removeFile(_req, file, done) { wipeTryOnUpload(file); done(null); },
   },
-  limits: { fileSize: fileLimit + 1, files: 1, fields: 5, parts: 7, fieldSize: 128, fieldNameSize: 32 },
+  limits: { fileSize: fileLimit + 1, files: 1, fields: 7, parts: 9, fieldSize: 128, fieldNameSize: 32 },
 }).single("userImage");
 
 export function readTryOnUpload(req, res) {

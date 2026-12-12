@@ -319,13 +319,27 @@ function ProductDetailContent({ productId }: { productId: number }) {
           </p>
         </div>
       </div>
-      {canTryOn && user && searchParams.get("tryOn") === "1" && <VirtualTryOnModal key={`${user.ma_tk}:${productId}`}
-        ownerId={String(user.ma_tk)} onClose={() => setTryOnOpen(false)} product={{
-          id: String(product.ma_sp), name: product.ten_sp,
-          imageId: modalImage ? String(modalImage.ma_anh) : undefined,
-          imageUrl: modalImage ? resolveProductImageUrl(modalImage.url_anh) : getProductImage(product),
-          variantId: selectedVariant ? String(selectedVariant.ma_bien_the) : undefined,
-        }} />}
+      {canTryOn && user && searchParams.get("tryOn") === "1" && (
+        <VirtualTryOnModal
+          key={`${user.ma_tk}:${productId}`}
+          ownerId={String(user.ma_tk)}
+          onClose={() => setTryOnOpen(false)}
+          product={{
+            id: String(product.ma_sp),
+            name: product.ten_sp,
+            categoryName: product.ten_dm ?? undefined,
+            imageId: modalImage
+              ? String(modalImage.ma_anh)
+              : undefined,
+            imageUrl: modalImage
+              ? resolveProductImageUrl(modalImage.url_anh)
+              : getProductImage(product),
+            variantId: selectedVariant
+              ? String(selectedVariant.ma_bien_the)
+              : undefined,
+          }}
+        />
+      )}
     </div>
   );
 }

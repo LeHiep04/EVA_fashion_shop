@@ -62,8 +62,9 @@ export async function getProductById(req, res) {
 
     const [products] = await db.query(
       `
-        SELECT sp.*
+        SELECT sp.*, dm.ten_dm
         FROM san_pham sp
+        LEFT JOIN danh_muc dm ON sp.ma_dm = dm.ma_dm
         WHERE sp.ma_sp = ?
           AND sp.trang_thai <> 'HIDDEN'
       `,

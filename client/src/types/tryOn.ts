@@ -44,10 +44,27 @@ export interface TryOnHistoryPage {
   nextCursor: string | null;
 }
 
+export type TryOnCategory =
+  | "auto"
+  | "tops"
+  | "bottoms"
+  | "one-pieces";
+
+export type TryOnGarmentPhotoType =
+  | "auto"
+  | "flat-lay"
+  | "model";
+
 export interface TryOnProduct {
   id: string;
   name: string;
   imageId?: string;
   imageUrl: string | null;
   variantId?: string;
+  categoryName?: string;
+}
+
+export interface TryOnOptions {
+  category: TryOnCategory;
+  garmentPhotoType: TryOnGarmentPhotoType;
 }

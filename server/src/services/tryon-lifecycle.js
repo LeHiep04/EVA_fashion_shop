@@ -224,7 +224,12 @@ export function createTryOnLifecycle({ provider, storage, scope, roots, pool = d
         if (readTryOnConfig().state !== "validation-only") throw new TryOnError("TRYON_DISABLED");
         // Authorization rechecks the pinned image locator, category, product and owner under the sentinel.
         token = await authorizeTryOnDispatch({ jobId: job.id, accountId, catalog, scope, modelId: config.modelId }, pool);
-      } catch {
+      } catch (error) {
+        console.warn("[TRYON] Preparation failed:", {
+          name: error?.name,
+          code: error?.code,
+        });
+
         // A conditional release succeeds only if no durable dispatch authorization exists.
         await releaseTryOnReservation(job.id, {}, pool).catch(() => {});
       } finally { verification?.fill(0); }
@@ -232,7 +237,13 @@ export function createTryOnLifecycle({ provider, storage, scope, roots, pool = d
         if (token) {
           let providerId = null;
           try {
-            const receipt = await provider.submit({ modelId: config.modelId, category: catalog.category, person, garment });
+            const receipt = await provider.submit({
+              modelId: config.modelId,
+              category: catalog.category,
+              garmentPhotoType: catalog.garmentPhotoType ?? "auto",
+              person,
+              garment,
+            });
             if (validProviderId(receipt)) providerId = receipt;
           } catch { /* Keep the slot and quota when submission cannot be proven absent. */ }
           // Retrying the receipt write can repair a transient database failure without resubmitting inference.
