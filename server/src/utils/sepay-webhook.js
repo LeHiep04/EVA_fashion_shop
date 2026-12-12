@@ -34,7 +34,9 @@ export function parseSepayTransaction(bytes) {
       return typeof value === "number" ? readOrderId(context?.source) : null;
     });
     const { id, transferAmount: amount, transactionDate, transferType, content, code, gateway,
-      accountNumber: account, subAccount = "", referenceCode = "" } = body ?? {};
+      accountNumber: account, subAccount: rawSubAccount, referenceCode = "" } = body ?? {};
+    // Keep the legacy fingerprint for deliveries without a virtual account.
+    const subAccount = rawSubAccount ?? "";
     if (!id || !amount || !["in", "out"].includes(transferType)
       || !/^[A-Za-z0-9 _-]{1,32}$/.test(typeof gateway === "string" ? gateway : "")
       || !/^[A-Za-z0-9]{1,32}$/.test(typeof account === "string" ? account : "")
@@ -49,13 +51,14 @@ export function parseSepayTransaction(bytes) {
     const bankTime = new Date(+local - 7 * 3600000).toISOString().slice(0, 19).replace("T", " ");
     const memoTokens = [...content.matchAll(/[\p{L}\p{N}_]+/gu)].map(match => match[0]);
     const tokens = memoTokens.filter(value => /^EVA[0-9A-F]{20}$/.test(value));
-    const transferCode = tokens.length === 1 && tokens[0] === code ? code : null;
+    const memoCode = tokens.length === 1 ? tokens[0] : null;
+    const transferCode = memoCode === code ? memoCode : null;
     const digest = createHash("sha256").update(JSON.stringify([
       id, amount, bankTime, transferType, gateway.toUpperCase(), account, subAccount, referenceCode, code, content,
     ])).digest();
     return { id, amount, bankTime, direction: transferType.toUpperCase(), gateway, account, subAccount,
       reference: /^[A-Za-z0-9_.:/-]{1,150}$/.test(referenceCode) ? referenceCode : null,
-      transferCode, ambiguousCode: tokens.length > 0, memoTokens, digest };
+      transferCode, reviewMemoCode: code === null ? memoCode : null, ambiguousCode: tokens.length > 0, memoTokens, digest };
   } catch {
     throw invalid();
   }

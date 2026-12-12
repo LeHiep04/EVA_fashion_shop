@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFile, spawn } from "node:child_process";
-import { createHmac, randomUUID } from "node:crypto";
+import { createHash, createHmac, randomUUID } from "node:crypto";
 import { once } from "node:events";
 import { mkdir, mkdtemp, readFile, realpath, rm } from "node:fs/promises";
 import { createServer } from "node:http";
@@ -18,7 +18,7 @@ const name = "eva_sepay_" + randomUUID().replaceAll("-", "");
 const secret = "test-sepay-jwt-only";
 const profile = { SEPAY_BANKING_ENABLED: "true", SEPAY_MODE: "MOCK", SEPAY_MERCHANT: "EVA_TEST",
   SEPAY_BANK_CODE: "TESTBANK", SEPAY_BANK_NAME: "Fixture Bank", SEPAY_ACCOUNT_NUMBER: "0000000042",
-  SEPAY_ACCOUNT_NAME: "Fixture Receiver", SEPAY_MEMO_PREFIX: "" };
+  SEPAY_ACCOUNT_NAME: "Fixture Receiver", SEPAY_MEMO_PREFIX: "", SEPAY_WEBHOOK_GATEWAY: "" };
 const realFetch = globalThis.fetch;
 const ghCalls = [];
 const unexpected = [];
@@ -549,9 +549,9 @@ async function runWebhookCases() {
       het_han_luc=tao_luc+INTERVAL 15 MINUTE, thu_lai_sau=het_han_luc, cap_nhat_luc=tao_luc
       WHERE ma_yeu_cau=CAST(? AS UNSIGNED)`, [data.request_id]);
     const time = new Date(Date.now() + 7 * 3600000 - 60_000).toISOString().slice(0, 19).replace("T", " ");
-    return { orderData, payload: { id: (sequence++).toString(), gateway: profile.SEPAY_BANK_CODE,
-      transactionDate: time, accountNumber: profile.SEPAY_ACCOUNT_NUMBER, subAccount: "",
-      code, content: code, transferType: "in", transferAmount: "213000", referenceCode: "FIXTURE_REF" } };
+    return { orderData, payload: { id: (sequence++).toString(), gateway: process.env.SEPAY_WEBHOOK_GATEWAY || process.env.SEPAY_BANK_CODE,
+      transactionDate: time, accountNumber: process.env.SEPAY_ACCOUNT_NUMBER, subAccount: "",
+      code, content: code, transferType: "in", transferAmount: data.instructions.amount_vnd, referenceCode: "FIXTURE_REF" } };
   };
   const encode = (payload, space) => JSON.stringify(payload, null, space)
     .replace(/("(?:id|transferAmount)"\s*:\s*)"([0-9.]+)"/g, "$1$2");
@@ -566,8 +566,11 @@ async function runWebhookCases() {
     return { status: res.status, body: await res.json() };
   }
   const paid = async (id, status) => assert.equal(expect(await read(id, "status"), 200).payment_status, status);
-  const receipt = async id => (await admin.execute(`SELECT ket_qua, ma_ly_do, so_lan_nhan, dau_vet_xung_dot,
-    CAST(webhook_id AS CHAR) AS id FROM giao_dich_sepay WHERE webhook_id=CAST(? AS UNSIGNED) AND moi_truong='TEST'`, [id]))[0][0];
+  const receipt = async (id, environment = "TEST") => (await admin.execute(`SELECT ket_qua, ma_ly_do, so_lan_nhan, dau_vet_xung_dot,
+    CAST(webhook_id AS CHAR) AS id, CAST(ma_yeu_cau AS CHAR) AS request_id, ma_chuyen_khoan, ma_merchant,
+    pham_vi_nhan, HEX(dau_vet_bang_chung) AS digest
+    FROM giao_dich_sepay WHERE webhook_id=CAST(? AS UNSIGNED) AND moi_truong=? AND ma_merchant=?`,
+  [id, environment, process.env.SEPAY_MERCHANT]))[0][0];
   await check("54-01", "disabled or missing secret, malformed signature, raw bytes, timestamp and media guards", async () => {
     const { payload } = await transfer();
     const raw = encode(payload);
@@ -750,6 +753,198 @@ async function runWebhookCases() {
     assert.equal((await receipt(payload.id)).so_lan_nhan, 2);
     await paid(orderData.ma_dh, "PAID");
   });
+
+  Object.assign(process.env, {
+    SEPAY_MODE: "LIVE", SEPAY_MERCHANT: "EVA_LIVE_FIXTURE", SEPAY_BANK_CODE: "ICB",
+    SEPAY_BANK_NAME: "Synthetic VietinBank", SEPAY_MEMO_PREFIX: "SEVQR", SEPAY_WEBHOOK_GATEWAY: "VietinBank",
+  });
+  await admin.execute("UPDATE san_pham SET gia=? WHERE ma_sp=1", ["210563.00"]);
+  const live = async () => {
+    const { orderData, payload } = await transfer();
+    assert.equal(payload.transferAmount, "349900");
+    return { orderData, payload: { ...payload, subAccount: null, content: `CTG123456789. SEVQR ${payload.code}`,
+      referenceCode: "LIVE_FIXTURE_349900" } };
+  };
+  const liveReceipt = id => receipt(id, "LIVE");
+  try {
+    await check("LIVE-01", "non-string or malformed virtual accounts are rejected before writing a receipt", async () => {
+      const { orderData, payload } = await live();
+      for (const subAccount of [false, 0, [], {}, " ", "Á", "A".repeat(33)]) {
+        expect(await send(encode({ ...payload, subAccount })), 400, "SEPAY_PAYLOAD_INVALID");
+      }
+      assert.equal(await liveReceipt(payload.id), undefined);
+      await paid(orderData.ma_dh, "PENDING");
+    });
+
+    await check("LIVE-02", "VietinBank with null fields is accepted for searchable review and never settles an order", async () => {
+      const { orderData, payload } = await live();
+      const raw = encode({ ...payload, code: null });
+      expect(await send(raw, { signedBody: encode(payload) }), 401, "SEPAY_SIGNATURE_INVALID");
+      assert.equal(await liveReceipt(payload.id), undefined);
+      assert.deepEqual((await send(raw)).body, { success: true });
+      const saved = await liveReceipt(payload.id);
+      assert.equal(saved.ket_qua, "REVIEW");
+      assert.equal(saved.ma_ly_do, "CODE_MEMO_MISMATCH");
+      assert.equal(saved.ma_chuyen_khoan, payload.code);
+      assert.equal(saved.request_id, null);
+      assert.equal(saved.ma_merchant, "EVA_LIVE_FIXTURE");
+      assert.ok(saved.pham_vi_nhan);
+      const query = new URLSearchParams({ q: payload.code, outcome: "REVIEW" });
+      const ledgerPath = "/api/admin/payments/sepay/review?" + query;
+      expect(await request(ledgerPath), 403);
+      const ledger = expect(await request(ledgerPath, { owner: "1", role: "ADMIN" }), 200);
+      assert.equal(ledger.items.length, 1);
+      const [item] = ledger.items;
+      assert.equal(item.transfer_code, payload.code);
+      assert.equal(item.candidate_order_id, null);
+      assert.equal(item.amount_vnd, "349900.00");
+      assert.equal(item.transaction_at, new Date(payload.transactionDate.replace(" ", "T") + "+07:00").toISOString().replace(".000Z", "Z"));
+      assert.ok(!JSON.stringify(item).includes("CTG123456789"));
+      const status = expect(await read(orderData.ma_dh, "status"), 200);
+      assert.deepEqual([status.payment_status, status.request_status, status.order_status], ["PENDING", "OPEN", "PENDING"]);
+    });
+
+    await check("LIVE-03", "a confirmed code with null subAccount settles once across concurrent and distinct events", async () => {
+      const { orderData, payload } = await live();
+      const other = { ...payload, id: (sequence++).toString(), referenceCode: "LIVE_OTHER_FIXTURE" };
+      for (const result of await Promise.all([send(encode(payload)), send(encode(payload)), send(encode(other))])) {
+        expect(result, 200);
+      }
+      const rows = [await liveReceipt(payload.id), await liveReceipt(other.id)];
+      assert.deepEqual(rows.map(row => row.ket_qua).sort(), ["APPLIED", "REVIEW"]);
+      assert.equal(rows.find(row => row.ket_qua === "REVIEW").ma_ly_do, "ALREADY_SETTLED");
+      assert.equal(rows[0].so_lan_nhan, 2);
+      assert.equal(rows[0].dau_vet_xung_dot, null);
+      await paid(orderData.ma_dh, "PAID");
+    });
+
+    await check("LIVE-04", "wrong codes, competing memo codes, missing prefix and receiver mismatches stay in review", async () => {
+      const { orderData, payload } = await live();
+      const otherCode = "EVA" + "A".repeat(20);
+      for (const [change, reason] of [
+        [{ code: otherCode }, "CODE_MEMO_MISMATCH"],
+        [{ content: payload.content + " " + otherCode }, "CODE_MEMO_MISMATCH"],
+        [{ content: payload.content + " " + otherCode, code: null }, "CODE_MEMO_MISMATCH"],
+        [{ content: payload.code, code: null }, "CODE_MEMO_MISMATCH"],
+        [{ accountNumber: "9999999999", code: null }, "RECEIVER_MISMATCH"],
+        [{ gateway: "OTHER", code: null }, "RECEIVER_MISMATCH"],
+        [{ subAccount: "VA123", code: null }, "RECEIVER_MISMATCH"],
+      ]) {
+        const id = (sequence++).toString();
+        expect(await send(encode({ ...payload, ...change, id })), 200);
+        const row = await liveReceipt(id);
+        assert.equal(row.ket_qua, "REVIEW");
+        assert.equal(row.ma_ly_do, reason);
+        assert.equal(row.ma_chuyen_khoan, null);
+        assert.equal(row.request_id, null);
+      }
+      await paid(orderData.ma_dh, "PENDING");
+    });
+
+    await check("LIVE-05", "old empty and omitted subAccount have the original fingerprint and dedupe with null", async () => {
+      const { orderData, payload } = await live();
+      const old = { ...payload, subAccount: "" };
+      const bankTime = new Date(old.transactionDate.replace(" ", "T") + "+07:00").toISOString().slice(0, 19).replace("T", " ");
+      const oldDigest = (id, subAccount) => createHash("sha256").update(JSON.stringify([
+        id, old.transferAmount, bankTime, old.transferType, old.gateway.toUpperCase(), old.accountNumber,
+        subAccount, old.referenceCode, old.code, old.content,
+      ])).digest("hex").toUpperCase();
+      for (const subAccount of ["", undefined, null]) {
+        expect(await send(encode({ ...payload, subAccount }, 2)), 200);
+      }
+      const existing = await liveReceipt(payload.id);
+      assert.equal(existing.ket_qua, "APPLIED");
+      assert.equal(existing.so_lan_nhan, 3);
+      assert.equal(existing.digest, oldDigest(old.id, ""));
+      assert.equal(existing.dau_vet_xung_dot, null);
+
+      const id = (sequence++).toString();
+      const virtualAccount = payload.accountNumber;
+      expect(await send(encode({ ...old, id, subAccount: virtualAccount })), 200);
+      assert.equal((await liveReceipt(id)).digest, oldDigest(id, virtualAccount));
+      await paid(orderData.ma_dh, "PAID");
+    });
+
+    await check("LIVE-06", "replaying a memo-only receipt with a corrected code flags conflict without applying it", async () => {
+      const { orderData, payload } = await live();
+      expect(await send(encode({ ...payload, code: null })), 200);
+      const original = await liveReceipt(payload.id);
+      expect(await send(encode({ ...payload, code: null, subAccount: "" })), 200);
+      assert.equal((await liveReceipt(payload.id)).dau_vet_xung_dot, null);
+      expect(await send(encode(payload)), 200);
+      const replay = await liveReceipt(payload.id);
+      assert.equal(replay.ket_qua, "REVIEW");
+      assert.equal(replay.digest, original.digest);
+      assert.equal(replay.so_lan_nhan, 3);
+      assert.ok(replay.dau_vet_xung_dot);
+      await paid(orderData.ma_dh, "PENDING");
+    });
+
+    await check("LIVE-07", "an in-window bank transfer arriving after actual order expiry remains in review", async () => {
+      const { orderData, payload } = await live();
+      const id = orderData.payment.request_id;
+      const { expireBankingOrder } = await import("../src/services/order.service.js");
+      await admin.execute(`UPDATE yeu_cau_thanh_toan SET
+        tao_luc=CAST(? AS DATETIME(6)) - INTERVAL 7 HOUR - INTERVAL 885 SECOND,
+        het_han_luc=tao_luc+INTERVAL 15 MINUTE, thu_lai_sau=het_han_luc, cap_nhat_luc=tao_luc
+        WHERE ma_yeu_cau=CAST(? AS UNSIGNED)`, [payload.transactionDate, id]);
+      assert.ok(await expireBankingOrder(orderData.ma_dh, id));
+      const before = await state();
+      const memoOnly = { ...payload, code: null };
+      const exact = { ...payload, id: (sequence++).toString() };
+      for (const [delivered, reason] of [[memoOnly, "CODE_MEMO_MISMATCH"], [exact, "ORDER_CLOSED"]]) {
+        expect(await send(encode(delivered)), 200);
+        const row = await liveReceipt(delivered.id);
+        assert.equal(row.ket_qua, "REVIEW");
+        assert.equal(row.ma_ly_do, reason);
+        assert.equal(row.ma_chuyen_khoan, payload.code);
+      }
+      const status = expect(await read(orderData.ma_dh, "request"), 200);
+      assert.deepEqual([status.order_status, status.payment_status, status.request_status, status.instructions],
+        ["CANCELLED", "FAILED", "EXPIRED", null]);
+      assert.deepEqual(await state(), before);
+    });
+
+    await check("LIVE-08", "an exact code with an out-of-window bank time never settles an open request", async () => {
+      const { orderData, payload } = await live();
+      await admin.execute(`UPDATE yeu_cau_thanh_toan SET tao_luc=CAST(? AS DATETIME(6)) - INTERVAL 7 HOUR - INTERVAL 15 MINUTE,
+        het_han_luc=tao_luc+INTERVAL 15 MINUTE, thu_lai_sau=het_han_luc, cap_nhat_luc=tao_luc
+        WHERE ma_yeu_cau=CAST(? AS UNSIGNED)`, [payload.transactionDate, orderData.payment.request_id]);
+      expect(await send(encode(payload)), 200);
+      assert.equal((await liveReceipt(payload.id)).ma_ly_do, "PAYMENT_OUTSIDE_WINDOW");
+      await paid(orderData.ma_dh, "PENDING");
+      assert.deepEqual(unexpected, []);
+    });
+
+    await check("LIVE-09", "an exact code still requires the original merchant, environment, prefix and amount", async () => {
+      const { orderData, payload } = await live();
+      const originalMerchant = process.env.SEPAY_MERCHANT;
+      try {
+        process.env.SEPAY_MERCHANT = "EVA_OTHER_FIXTURE";
+        expect(await send(encode(payload)), 200);
+        assert.equal((await liveReceipt(payload.id)).ma_ly_do, "ORDER_NOT_FOUND");
+      } finally { process.env.SEPAY_MERCHANT = originalMerchant; }
+      try {
+        process.env.SEPAY_MODE = "TEST";
+        expect(await send(encode(payload)), 200);
+        assert.equal((await receipt(payload.id)).ma_ly_do, "ORDER_NOT_FOUND");
+      } finally { process.env.SEPAY_MODE = "LIVE"; }
+      assert.equal(await liveReceipt(payload.id), undefined);
+      for (const [change, reason] of [[{ content: payload.code }, "CODE_MEMO_MISMATCH"],
+        [{ transferAmount: "349899" }, "AMOUNT_UNDER"], [{ transferAmount: "349901" }, "AMOUNT_OVER"]]) {
+        const id = (sequence++).toString();
+        expect(await send(encode({ ...payload, ...change, id })), 200);
+        assert.equal((await liveReceipt(id)).ma_ly_do, reason);
+      }
+      await paid(orderData.ma_dh, "PENDING");
+      expect(await send(encode(payload)), 200);
+      assert.equal((await liveReceipt(payload.id)).ket_qua, "APPLIED");
+      await paid(orderData.ma_dh, "PAID");
+    });
+  } finally {
+    Object.assign(process.env, profile);
+    await admin.execute("UPDATE san_pham SET gia=? WHERE ma_sp=1", ["125000.00"]);
+  }
 }
 
 try {

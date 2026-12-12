@@ -58,8 +58,11 @@ async function processReceipt(connection, profile, tx) {
   const [[clock]] = await connection.query("SELECT DATE_FORMAT(UTC_TIMESTAMP(6),'%Y-%m-%d %H:%i:%s.%f') AS received");
   const receiver = tx.gateway.toUpperCase() === (profile.gateway ?? profile.bank).toUpperCase() && tx.account === profile.account
     && (!tx.subAccount || tx.subAccount === profile.account || profile.memoPrefix === "TKP" + tx.subAccount);
-  const { intent, reason } = await classify(connection, profile, tx, receiver, clock.received);
+  const memoMatchesProfile = !profile.memoPrefix || tx.memoTokens.includes(profile.memoPrefix);
+  const { intent, reason } = await classify(connection, profile, tx, receiver, clock.received, memoMatchesProfile);
   const applied = !reason;
+  // A memo-only code is searchable in the ledger and supplies no settlement evidence.
+  const ledgerCode = tx.transferCode ?? (reason === "CODE_MEMO_MISMATCH" && memoMatchesProfile ? tx.reviewMemoCode : null);
   await connection.execute(`INSERT INTO giao_dich_sepay
     (ma_yeu_cau, provider, ma_merchant, moi_truong, pham_vi_nhan, webhook_id, nguon, chieu, tien_vnd,
      ma_ngan_hang, ma_tham_chieu, ma_chuyen_khoan, tom_tat_noi_dung, dau_vet_bang_chung, giao_dich_luc,
@@ -67,7 +70,7 @@ async function processReceipt(connection, profile, tx) {
     VALUES (CAST(? AS UNSIGNED),'SEPAY',?,?,?,CAST(? AS UNSIGNED),'WEBHOOK',?,?,?,?,?,?,?,?,
       ?,GREATEST(?,UTC_TIMESTAMP(6)),?,?,?)`, [
     intent?.id ?? null, profile.merchant, profile.environment, receiver ? profile.version : null, tx.id,
-    tx.direction, tx.amount, tx.gateway, tx.reference, tx.transferCode, tx.transferCode, tx.digest, tx.bankTime,
+    tx.direction, tx.amount, tx.gateway, tx.reference, ledgerCode, tx.transferCode, tx.digest, tx.bankTime,
     clock.received, clock.received, applied ? "APPLIED" : reason === "OUTBOUND" ? "IGNORED" : "REVIEW", reason, clock.received,
   ]);
   if (!applied) return true;
@@ -81,11 +84,11 @@ async function processReceipt(connection, profile, tx) {
   return true;
 }
 
-async function classify(connection, profile, tx, receiver, received) {
+async function classify(connection, profile, tx, receiver, received, memoMatchesProfile) {
   if (tx.direction === "OUT") return { reason: "OUTBOUND" };
   if (!receiver) return { reason: "RECEIVER_MISMATCH" };
   if (!tx.transferCode) return { reason: tx.ambiguousCode ? "CODE_MEMO_MISMATCH" : "CODE_MISSING" };
-  if (profile.memoPrefix && !tx.memoTokens.includes(profile.memoPrefix)) return { reason: "CODE_MEMO_MISMATCH" };
+  if (!memoMatchesProfile) return { reason: "CODE_MEMO_MISMATCH" };
   const [[candidate]] = await connection.execute(`SELECT CAST(tt.ma_dh AS CHAR) AS orderId,
     CAST(y.ma_yeu_cau AS CHAR) AS id, CAST(y.ma_thanh_toan AS CHAR) AS paymentId
     FROM yeu_cau_thanh_toan y JOIN thanh_toan tt ON tt.ma_thanh_toan=y.ma_thanh_toan
