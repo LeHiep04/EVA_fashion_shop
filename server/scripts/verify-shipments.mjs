@@ -86,6 +86,7 @@ function makeGhnMock() {
   const cancels = [];
   const fees = [];
   const stored = new Map();
+  let detailOverrides;
   let held;
   const server = createServer(async (req, res) => {
     const reply = (status, body) => {
@@ -116,6 +117,7 @@ function makeGhnMock() {
         if (mode === "cancel-wrong") return ok([{ order_code: "FXOTHER", result: true }]);
         if (mode === "cancel-missing") return ok([]);
         if (mode !== "cancel-delayed") detail.status = "cancel";
+        if (mode === "cancel-empty-reference") detail.client_order_code = "";
         if (mode === "cancel-timeout-after") return;
         return ok([{ order_code: orderCode, result: true }]);
       }
@@ -191,12 +193,17 @@ function makeGhnMock() {
         held = () => ok(frozen);
         return;
       }
-      return ok(data);
+      return ok({ ...data, ...detailOverrides });
     } catch {
       reply(500, { code: 500, message: "MOCK_REQUEST_FAILED" });
     }
   });
-  return { server, creates, reads, fees, cancels, stored, mode(value) { mode = value; }, release() { assert.ok(held); held(); held = undefined; } };
+  return {
+    server, creates, reads, fees, cancels, stored,
+    mode(value) { mode = value; },
+    overrideDetail(fields) { detailOverrides = fields; },
+    release() { assert.ok(held); held(); held = undefined; },
+  };
 }
 
 async function waitFor(fn) {
@@ -377,6 +384,7 @@ let cases = 0;
 async function test(id, description, fn) {
   cases++;
   mock.mode("normal");
+  mock.overrideDetail(undefined);
   try {
     await fn();
     passed++;
@@ -1512,6 +1520,159 @@ async function verifyCancelAttempts({ mockPort, env }) {
 }
 
 
+async function verifyEmptyCancelReference() {
+  const mismatch = "GHN_SHIPMENT_IDENTITY_MISMATCH";
+  const fixture = async () => {
+    const id = await order();
+    const original = expect(await create(id), 201);
+    assert.ok(original.last_synced_at);
+    return { id, sid: original.ma_van_don, requestId: randomUUID(), original,
+      provider: mock.stored.get(original.client_order_code) };
+  };
+  const pending = async () => {
+    const shipment = await fixture();
+    const { id, sid, requestId } = shipment;
+    mock.mode("cancel-delayed");
+    const attempt = expectAttempt(await cancel(id, sid, { requestId }), 202, "UNKNOWN", "GHN_CANCEL_UNCONFIRMED", requestId);
+    assert.ok(attempt.dispatch_authorized_at);
+    mock.mode("normal");
+    return shipment;
+  };
+  const assertCancelled = (row, original) => {
+    assert.equal(row.trang_thai_xu_ly, "CANCELLED");
+    assert.equal(row.trang_thai_ghn, "cancel");
+    assert.equal(row.is_active, 0);
+    assert.equal(row.last_error_code, null);
+    assert.match(row.cancelled_at, /Z$/);
+    for (const field of ["ma_van_don", "ghn_order_code", "client_order_code", "ghn_shop_id", "payment_type_id", "cod_amount"]) {
+      assert.equal(row[field], original[field]);
+    }
+  };
+
+  await test("CANCEL-REF-01", "reconcile an authorized cancellation when GHN detail clears the client reference", async () => {
+    const { id, sid, requestId, original } = await fixture();
+    const posts = mock.cancels.length;
+    mock.mode("cancel-empty-reference");
+    expectAttempt(await cancel(id, sid, { requestId }), 202, "UNKNOWN", mismatch, requestId);
+    const readCount = mock.reads.length;
+    const result = await reconcileAttempt(id, sid, requestId);
+    const attempt = expectAttempt(result, 200, "CANCELLED", "GHN_CANCEL_CONFIRMED", requestId);
+    assert.equal(attempt.verified_ghn_status, "cancel");
+    assert.ok(attempt.dispatch_authorized_at && attempt.finished_at);
+    assertCancelled(result.data.data, original);
+    assert.deepEqual(mock.reads.slice(readCount), [original.ghn_order_code]);
+    assert.deepEqual(mock.cancels.slice(posts), [original.ghn_order_code]);
+  });
+
+  await test("CANCEL-REF-02", "reconciliation still accepts an exact client reference", async () => {
+    const { id, sid, requestId, provider, original } = await pending();
+    provider.status = "cancel";
+    const result = await reconcileAttempt(id, sid, requestId);
+    expectAttempt(result, 200, "CANCELLED", "GHN_CANCEL_CONFIRMED", requestId);
+    assertCancelled(result.data.data, original);
+  });
+
+  for (const [number, label, invalidDetails] of [
+    ["03", "a different, blank-with-spaces, null or missing client reference", [
+      { client_order_code: "EVA-DIFFERENT" }, { client_order_code: " " },
+      { client_order_code: null }, { client_order_code: undefined },
+    ]],
+    ["04", "a different shop ID", [{ shop_id: 889 }]],
+    ["05", "a different GHN order code", [{ order_code: "FXOTHER" }]],
+    ["06", "a different COD amount", [{ cod_amount: 193001 }]],
+    ["07", "a different payment type", [{ payment_type_id: 2 }]],
+    ["08", "a non-cancelled GHN status", [{ status: "ready_to_pick" }]],
+  ]) {
+    await test(`CANCEL-REF-${number}`, `cancellation reconciliation rejects ${label}`, async () => {
+      const { id, sid, requestId, original } = await pending();
+      const posts = mock.cancels.length;
+      for (const invalid of invalidDetails) {
+        mock.overrideDetail({ status: "cancel", client_order_code: "", ...invalid });
+        const result = await reconcileAttempt(id, sid, requestId);
+        expectAttempt(result, 202, "UNKNOWN", mismatch, requestId);
+        const row = result.data.data;
+        assert.equal(row.trang_thai_xu_ly, "CANCEL_UNKNOWN");
+        assert.equal(row.ghn_order_code, original.ghn_order_code);
+        assert.equal(row.is_active, 1);
+        assert.equal(row.cancelled_at, null);
+      }
+      assert.equal(mock.cancels.length, posts);
+    });
+  }
+
+  await test("CANCEL-REF-09", "an absent or fenced cancellation attempt cannot use the empty-reference exception", async () => {
+    const { id, sid, requestId, original } = await fixture();
+    await admin.execute("UPDATE van_don SET trang_thai_xu_ly = 'CANCEL_UNKNOWN' WHERE ma_van_don = CAST(? AS UNSIGNED)", [sid]);
+    mock.overrideDetail({ status: "cancel", client_order_code: "" });
+    const reads = mock.reads.length;
+    const posts = mock.cancels.length;
+    const fenced = await reconcileAttempt(id, sid, requestId);
+    expectAttempt(fenced, 200, "NOT_SENT", "CANCEL_REQUEST_FENCED", requestId);
+    assert.equal(fenced.data.data.trang_thai_xu_ly, "CANCEL_UNKNOWN");
+    assert.equal(mock.reads.length, reads);
+    const legacy = expect(await reconcile(id, sid), 202, mismatch);
+    assert.equal(legacy.trang_thai_xu_ly, "CANCEL_UNKNOWN");
+    assert.equal(legacy.is_active, 1);
+    assert.deepEqual(mock.reads.slice(reads), [original.ghn_order_code]);
+    assert.equal(mock.cancels.length, posts);
+  });
+
+  await test("CANCEL-REF-10", "both reconcile routes settle the same cancellation once", async () => {
+    const { id, sid, requestId, original } = await pending();
+    mock.overrideDetail({ status: "cancel", client_order_code: "" });
+    const posts = mock.cancels.length;
+    const [tracked, generic] = await Promise.all([reconcileAttempt(id, sid, requestId), reconcile(id, sid)]);
+    const attempt = expectAttempt(tracked, 200, "CANCELLED", "GHN_CANCEL_CONFIRMED", requestId);
+    const row = tracked.data.data;
+    assertCancelled(row, original);
+    assert.deepEqual(expect(generic, 200), row);
+    const reads = mock.reads.length;
+    const snapshots = await Promise.all([reconcileAttempt(id, sid, requestId), reconcile(id, sid)]);
+    assert.deepEqual(expectAttempt(snapshots[0], 200, "CANCELLED", "GHN_CANCEL_CONFIRMED", requestId), attempt);
+    assert.deepEqual(expect(snapshots[1], 200), row);
+    assert.deepEqual(await last(id), row);
+    const [[{ count }]] = await admin.execute(
+      "SELECT COUNT(*) AS count FROM yeu_cau_huy_van_don WHERE ma_van_don = CAST(? AS UNSIGNED)", [sid],
+    );
+    assert.equal(count, 1);
+    assert.equal(mock.reads.length, reads);
+    assert.equal(mock.cancels.length, posts);
+  });
+
+  await test("CANCEL-REF-11", "creation, unknown creation reconciliation and ordinary sync keep strict identity", async () => {
+    const { id, sid, original } = await fixture();
+    const posts = mock.cancels.length;
+    mock.overrideDetail({ status: "cancel", client_order_code: "" });
+    const regular = expect(await reconcile(id, sid), 202, mismatch);
+    assert.equal(regular.trang_thai_xu_ly, "CREATED");
+    assert.equal(regular.trang_thai_ghn, original.trang_thai_ghn);
+    assert.equal(regular.is_active, 1);
+
+    const freshId = await order();
+    const unresolved = expect(await create(freshId), 202, mismatch);
+    assert.equal(unresolved.trang_thai_xu_ly, "UNKNOWN");
+    assert.equal(unresolved.ghn_order_code, null);
+    const creates = mock.creates.length;
+    const reads = mock.reads.length;
+    const checked = expect(await reconcile(freshId, unresolved.ma_van_don), 202, mismatch);
+    assert.equal(checked.trang_thai_xu_ly, "UNKNOWN");
+    assert.equal(checked.ghn_order_code, null);
+    assert.deepEqual(mock.reads.slice(reads), [unresolved.client_order_code]);
+    assert.equal(mock.creates.length, creates);
+    assert.equal(mock.cancels.length, posts);
+  });
+
+  await test("CANCEL-REF-12", "a tracked cancellation needs evidence of previously verified GHN detail", async () => {
+    const { id, sid, requestId } = await pending();
+    await admin.execute("UPDATE van_don SET last_synced_at = NULL WHERE ma_van_don = CAST(? AS UNSIGNED)", [sid]);
+    mock.overrideDetail({ status: "cancel", client_order_code: "" });
+    const result = await reconcileAttempt(id, sid, requestId);
+    expectAttempt(result, 202, "UNKNOWN", mismatch, requestId);
+    assert.equal(result.data.data.is_active, 1);
+    assert.equal(result.data.data.cancelled_at, null);
+  });
+}
+
 async function verifyFinalAudit() {
   await test("4C48-01", "any unverified FAILED history prevents new shipment, status changes and Cancel", async () => {
     const id = await order();
@@ -1618,6 +1779,7 @@ if (workerMode) {
       await verifyFinalAudit();
       await verifyOrderLifecycle(fixture);
       await verifyCancelAttempts(fixture);
+      await verifyEmptyCancelReference();
     }
   } catch (error) {
     console.error("Harness error", error.code || error.name, error.stack?.split("\n").slice(0, 5).join("\n"));
@@ -1625,6 +1787,6 @@ if (workerMode) {
   } finally {
     await cleanup();
     console.log(`ISOLATED_MYSQL=${verified} PORT=${port} PASSED=${passed}/${cases}`);
-    if (passed !== cases || cases !== (migrationOnly ? 1 : 92)) process.exitCode = 1;
+    if (passed !== cases || cases !== (migrationOnly ? 1 : 104)) process.exitCode = 1;
   }
 }

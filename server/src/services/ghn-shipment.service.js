@@ -251,7 +251,7 @@ export async function createGhnShipment(config, payload, address) {
   return unknown(http === 200 ? "GHN_SHIPMENT_INVALID_RESPONSE" : "GHN_SHIPMENT_UNCERTAIN");
 }
 
-async function readGhnShipment(config, shipment, byOrderCode) {
+async function readGhnShipment(config, shipment, byOrderCode, allowEmptyCancelledReference = false) {
   const { http, body, error } = await request(config, byOrderCode ? "/detail" : "/detail-by-client-code", {
     params: byOrderCode ? { order_code: shipment.ghn_order_code } : { client_order_code: shipment.client_order_code },
   });
@@ -264,7 +264,9 @@ async function readGhnShipment(config, shipment, byOrderCode) {
   if (body?.code !== 200 || !object(body.data)) return invalidResponse();
 
   const data = body.data;
-  if (data.client_order_code !== shipment.client_order_code || data.shop_id !== config.shopId
+  const emptyCancelledReference = allowEmptyCancelledReference && byOrderCode
+    && data.status === "cancel" && data.client_order_code === "";
+  if ((!emptyCancelledReference && data.client_order_code !== shipment.client_order_code) || data.shop_id !== config.shopId
       || (shipment.ghn_order_code && data.order_code !== shipment.ghn_order_code)
       || data.payment_type_id !== shipment.payment_type_id || data.cod_amount !== Number(shipment.cod_amount)) {
     return unknown("GHN_SHIPMENT_IDENTITY_MISMATCH");
@@ -277,8 +279,8 @@ async function readGhnShipment(config, shipment, byOrderCode) {
   return created(data, eta, createdAt, data.status);
 }
 
-export async function lookupGhnShipment(config, shipment, { refreshFee = true } = {}) {
-  const result = await readGhnShipment(config, shipment, Boolean(shipment.ghn_order_code));
+export async function lookupGhnShipment(config, shipment, { refreshFee = true, allowEmptyCancelledReference = false } = {}) {
+  const result = await readGhnShipment(config, shipment, Boolean(shipment.ghn_order_code), allowEmptyCancelledReference);
   if (!refreshFee || result.state !== "CREATED" || result.fee !== null) return result;
 
   // Detail may omit the total. A failed fee lookup does not invalidate a verified waybill.

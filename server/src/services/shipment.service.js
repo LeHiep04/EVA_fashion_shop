@@ -448,7 +448,12 @@ export async function getShipmentCancelAttempt(orderId, shipmentId, requestId) {
 }
 
 async function reconcileTrackedCancellation(config, original, attempt) {
-  const outcome = await lookupGhnShipment(config, original);
+  // A prior verified detail and durable dispatch are required before relaxing the reference match.
+  const allowEmptyCancelledReference = CANCELLATION_PENDING.includes(original.trang_thai_xu_ly)
+    && hasGhnCode(original) && Boolean(original.last_synced_at && original.trang_thai_ghn)
+    && attempt.ma_van_don === original.ma_van_don && Boolean(attempt.dispatch_authorized_at)
+    && (attempt.status === "DISPATCHING" || attempt.status === "UNKNOWN");
+  const outcome = await lookupGhnShipment(config, original, { allowEmptyCancelledReference });
   if (outcome.state === "CREATED" && outcome.status === "cancel") {
     return storeTrackedCancellation(config, original, attempt.cancel_request_id, outcome,
       "CANCELLED", "GHN_CANCEL_CONFIRMED", ["RESERVED", "DISPATCHING", "UNKNOWN"]);
