@@ -49,6 +49,7 @@ const errorMessages = new Map(Object.entries({
   SHIPMENT_DISABLED:"Tính năng tạo, đối soát và hủy vận đơn GHN chưa được bật.",
   SHIPMENT_SCHEMA_NOT_READY: "Cơ sở dữ liệu vận đơn chưa sẵn sàng.",
   GHN_SHIPMENT_NOT_CONFIGURED: "Cấu hình GHN chưa sẵn sàng cho thao tác này.",
+  GHN_PRODUCTION_WRITE_DISABLED: "Chưa bật quyền tạo và hủy vận đơn GHN Production.",
   GHN_SHIPMENT_PICKUP_UNVERIFIED: "Chưa xác minh được kho gửi với danh mục GHN.",
   GHN_SHIPMENT_ADDRESS_UNVERIFIED: "Chưa xác minh được địa chỉ nhận với danh mục GHN.",
   SHIPMENT_RESERVATION_UNCONFIRMED: "Chưa xác nhận được lần tạo vận đơn. Hãy kiểm tra lịch sử trước khi thao tác tiếp.",
@@ -100,6 +101,7 @@ const noCreateByCode = new Map(Object.entries({
   SHIPMENT_SNAPSHOT_REQUIRED: 422, SHIPMENT_ADDRESS_INVALID: 422, SHIPMENT_PHONE_INVALID: 422,
   SHIPMENT_QUOTE_INVALID: 422, SHIPMENT_PAYMENT_INVALID: 422,
   SHIPMENT_DISABLED: 503, SHIPMENT_SCHEMA_NOT_READY: 503, GHN_SHIPMENT_NOT_CONFIGURED: 503,
+  GHN_PRODUCTION_WRITE_DISABLED: 503,
   GHN_SHIPMENT_PICKUP_UNVERIFIED: 503, GHN_SHIPMENT_ADDRESS_UNVERIFIED: 503,
 }));
 

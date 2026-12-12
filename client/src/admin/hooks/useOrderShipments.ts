@@ -461,10 +461,13 @@ export function useOrderShipments(
     } catch (error) {
       const info = getShipmentApiError(error, id, action.type === "create" ? undefined : action.shipmentId);
       const definiteCreate = action.type === "create" && isDefiniteCreateError(info);
+      const disabledProductionCancel = action.type === "cancel" && info.kind === "api"
+        && info.status === 503 && info.code === "GHN_PRODUCTION_WRITE_DISABLED";
       if (definiteCreate) clearMarker(id);
+      if (disabledProductionCancel && ownCancelMarker) clearCancelMarker(ownCancelMarker);
 
       const message = shipmentErrorMessage(info);
-      const ambiguous = !definiteCreate && (action.type === "cancel" || legacyCancellation || tracked.length > 0
+      const ambiguous = !definiteCreate && !disabledProductionCancel && (action.type === "cancel" || legacyCancellation || tracked.length > 0
         || info.kind !== "api" || !info.status || info.status >= 500);
       showNotice(ambiguous
         ? { tone: "warning", text: `Chưa xác định được kết quả. ${message} Hãy kiểm tra lịch sử và đối soát vận đơn hiện có.`, code: info.code }

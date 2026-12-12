@@ -1,4 +1,5 @@
 import { setTimeout as delay } from "node:timers/promises";
+import { createHash } from "node:crypto";
 import { ShippingAddressError } from "../utils/shipping-address-error.js";
 
 const GHN_ROOT = "/shiip/public-api";
@@ -24,13 +25,30 @@ export function invalidLocation(message) {
 }
 
 export function readGhnConfig() {
-  const token = process.env.GHN_TOKEN?.trim();
-  const shopId = readGhnId(process.env.GHN_SHOP_ID);
-  const baseUrl = (process.env.GHN_API_URL?.trim() || GHN_STAGING_BASE_URL).replace(/\/+$/, "");
-  if (!token || !shopId || (baseUrl !== GHN_STAGING_BASE_URL && baseUrl !== PRODUCTION_BASE_URL)) {
-    return null;
+  const environment = process.env.GHN_ENVIRONMENT ?? "STAGING";
+  const stagingToken = process.env.GHN_TOKEN?.trim();
+  const stagingUrl = (process.env.GHN_API_URL?.trim() || GHN_STAGING_BASE_URL).replace(/\/+$/, "");
+  if (stagingUrl !== GHN_STAGING_BASE_URL) return null;
+  if (environment === "PRODUCTION" && process.env.GHN_PRODUCTION_ENABLED === "true") {
+    const token = process.env.GHN_PRODUCTION_TOKEN?.trim();
+    const shopId = readGhnId(process.env.GHN_PRODUCTION_SHOP_ID);
+    if (!/^[\x21-\x7e]+$/.test(token ?? "") || token === stagingToken || !shopId) return null;
+    return { token, shopId, baseUrl: PRODUCTION_BASE_URL, environment };
   }
-  return { token, shopId, baseUrl };
+  if (environment !== "STAGING") return null;
+  const shopId = readGhnId(process.env.GHN_SHOP_ID);
+  return /^[\x21-\x7e]+$/.test(stagingToken ?? "") && shopId
+    ? { token: stagingToken, shopId, baseUrl: GHN_STAGING_BASE_URL, environment }
+    : null;
+}
+
+export function sameGhnConnection(left, right) {
+  return Boolean(left && left.baseUrl === right.baseUrl && left.shopId === right.shopId && left.token === right.token);
+}
+
+export function ghnWritesEnabled(config) {
+  return config.environment === "STAGING"
+    || (config.environment === "PRODUCTION" && process.env.GHN_PRODUCTION_WRITE_ENABLED === "true");
 }
 
 export function isGhnCatalogConfigured() {
@@ -106,12 +124,12 @@ export function readWardCode(value) {
   return typeof value === "string" && /^[A-Za-z0-9]{1,20}$/.test(value) ? value : null;
 }
 
-async function getCatalog(path, params, normalize, paginated = false) {
-  const config = readGhnConfig();
+async function getCatalog(config, path, params, normalize, paginated = false) {
   if (!config) {
     throw new ShippingAddressError(503, "GHN_CATALOG_NOT_CONFIGURED", "Danh mục địa chỉ GHN chưa được cấu hình.");
   }
-  const key = `${config.baseUrl}:${config.shopId}:${path}?${new URLSearchParams(params)}`;
+  const credential = createHash("sha256").update(config.token).digest("hex");
+  const key = `${config.baseUrl}:${config.shopId}:${credential}:${path}?${new URLSearchParams(params)}`;
   const cached = cache.get(key);
   if (cached?.expiresAt > Date.now()) return cached.items;
   if (pending.has(key)) return pending.get(key);
@@ -147,50 +165,50 @@ async function getCatalog(path, params, normalize, paginated = false) {
   }
 }
 
-export function getProvinces(version) {
+export function getProvinces(version, config = readGhnConfig()) {
   if (version === 2) {
-    return getCatalog("/v3/master-data/province/all", {}, (entry) => currentItem(entry, "province", 1), true);
+    return getCatalog(config, "/v3/master-data/province/all", {}, (entry) => currentItem(entry, "province", 1), true);
   }
   if (version === 1) {
-    return getCatalog("/master-data/province", {}, (entry) => item(readGhnId(entry?.ProvinceID), entry?.ProvinceName));
+    return getCatalog(config, "/master-data/province", {}, (entry) => item(readGhnId(entry?.ProvinceID), entry?.ProvinceName));
   }
   throw invalidLocation("Phiên bản địa chỉ phải là 1 hoặc 2.");
 }
 
-export async function getProvince(version, provinceId) {
+export async function getProvince(version, provinceId, config = readGhnConfig()) {
   const id = readGhnId(provinceId);
   if (!id) throw invalidLocation("Mã tỉnh/thành phố không hợp lệ.");
-  const result = (await getProvinces(version)).find((entry) => entry.id === id);
+  const result = (await getProvinces(version, config)).find((entry) => entry.id === id);
   if (!result) throw invalidLocation("Tỉnh/thành phố không thuộc danh mục đã chọn.");
   return result;
 }
 
-export async function getDistricts(provinceId) {
-  const { id } = await getProvince(1, provinceId);
-  return getCatalog("/master-data/district", { province_id: String(id) }, (entry) => {
+export async function getDistricts(provinceId, config = readGhnConfig()) {
+  const { id } = await getProvince(1, provinceId, config);
+  return getCatalog(config, "/master-data/district", { province_id: String(id) }, (entry) => {
     legacyParent(entry, "ProvinceID", id);
     return item(readGhnId(entry?.DistrictID), entry?.DistrictName);
   });
 }
 
-export async function getDistrict(provinceId, districtId) {
+export async function getDistrict(provinceId, districtId, config = readGhnConfig()) {
   const id = readGhnId(districtId);
   if (!id) throw invalidLocation("Mã quận/huyện không hợp lệ.");
-  const result = (await getDistricts(provinceId)).find((entry) => entry.id === id);
+  const result = (await getDistricts(provinceId, config)).find((entry) => entry.id === id);
   if (!result) throw invalidLocation("Quận/huyện không thuộc tỉnh/thành phố đã chọn.");
   return result;
 }
 
-export async function getWards(version, provinceId, districtId) {
+export async function getWards(version, provinceId, districtId, config = readGhnConfig()) {
   if (version === 2) {
     if (districtId != null) throw invalidLocation("Địa chỉ hai cấp không có quận/huyện.");
-    const { id } = await getProvince(version, provinceId);
-    return getCatalog("/v3/master-data/ward/all-by-province-id", { province_id: String(id) },
+    const { id } = await getProvince(version, provinceId, config);
+    return getCatalog(config, "/v3/master-data/ward/all-by-province-id", { province_id: String(id) },
       (entry) => currentItem(entry, "ward", id), true);
   }
   if (version !== 1) throw invalidLocation("Phiên bản địa chỉ phải là 1 hoặc 2.");
-  const { id } = await getDistrict(provinceId, districtId);
-  return getCatalog("/master-data/ward", { district_id: String(id) }, (entry) => {
+  const { id } = await getDistrict(provinceId, districtId, config);
+  return getCatalog(config, "/master-data/ward", { district_id: String(id) }, (entry) => {
     legacyParent(entry, "DistrictID", id);
     return item(readWardCode(entry?.WardCode), entry?.WardName);
   });

@@ -59,7 +59,8 @@ export interface OrderShippingFields {
   } | null;
   shipping_quote_snapshot?: (ShippingQuote & {
     quoted_at: string;
-    pickup: { shop_id: number; district_id: number; ward_code: string };
+    pickup: { shop_id: number; district_id?: number; ward_code?: string; ward_id_v2?: number;
+      address_version?: 1 | 2; province_id?: number; address_fingerprint?: string };
     environment?: ShipmentEnvironment;
   }) | null;
   estimated_delivery_at?: string | null;

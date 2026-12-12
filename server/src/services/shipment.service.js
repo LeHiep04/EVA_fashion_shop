@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import db from "../config/database.js";
 import { getBankingLifecycle } from "./order-payment.service.js";
+import { readGhnConfig } from "./ghn.service.js";
 import { ShipmentError } from "../utils/shipment-error.js";
 import {
   cancelAttemptConflict, findOpenCancelAttempt, insertCancelAttempt, openCancelStates,
@@ -86,7 +87,7 @@ async function requireSchema() {
 
 async function activeShipment(connection, orderId, lock = true) {
   const [[active]] = await connection.execute(
-    `SELECT trang_thai_xu_ly, trang_thai_ghn, ghn_order_code, last_error_code
+    `SELECT trang_thai_xu_ly, trang_thai_ghn, ghn_order_code, last_error_code, environment, ghn_shop_id
      FROM van_don WHERE active_order_id = CAST(? AS UNSIGNED) ${lock ? "FOR UPDATE" : ""}`,
     [orderId],
   );
@@ -115,16 +116,20 @@ const isVerifiedCancellation = row => row.trang_thai_xu_ly === "CANCELLED" && ro
 // The caller holds the parent order lock before consulting shipment state.
 export async function assertShipmentAllowsOrderStatus(connection, orderId, nextStatus, { lock = true, allowMissingSchema = true } = {}) {
   const deliveryStatus = nextStatus === "SHIPPING" || nextStatus === "COMPLETED";
-  let provider;
+  let provider, quoteEnvironment, quoteShop;
   let legacyOrderSchema = false;
   if (deliveryStatus) {
     try {
       const [[order]] = await connection.execute(
-        `SELECT JSON_UNQUOTE(JSON_EXTRACT(shipping_quote_snapshot, '$.provider')) AS provider
+        `SELECT JSON_UNQUOTE(JSON_EXTRACT(shipping_quote_snapshot, '$.provider')) AS provider,
+         JSON_UNQUOTE(JSON_EXTRACT(shipping_quote_snapshot, '$.environment')) AS environment,
+         JSON_UNQUOTE(JSON_EXTRACT(shipping_quote_snapshot, '$.pickup.shop_id')) AS shop
          FROM don_hang WHERE ma_dh = CAST(? AS UNSIGNED)`, [orderId],
       );
       if (!order) throw orderNotFound();
       provider = order.provider;
+      quoteEnvironment = order.environment;
+      quoteShop = order.shop;
     } catch (error) {
       if (error.code !== "ER_BAD_FIELD_ERROR") throw error;
       legacyOrderSchema = true;
@@ -142,7 +147,12 @@ export async function assertShipmentAllowsOrderStatus(connection, orderId, nextS
     throw error;
   }
 
-  const verified = active?.trang_thai_xu_ly === "CREATED" && hasGhnCode(active)
+  const config = deliveryStatus && active && readGhnConfig();
+  const production = (process.env.GHN_ENVIRONMENT ?? "STAGING") !== "STAGING"
+    || active?.environment === "PRODUCTION" || quoteEnvironment === "PRODUCTION";
+  const matchesProduction = config?.environment === "PRODUCTION" && active.environment === "PRODUCTION"
+    && quoteEnvironment === "PRODUCTION" && active.ghn_shop_id === config.shopId && quoteShop === String(config.shopId);
+  const verified = (!production || matchesProduction) && active?.trang_thai_xu_ly === "CREATED" && hasGhnCode(active)
     && Boolean(active.trang_thai_ghn) && active.last_error_code === null;
   if ((!active && provider !== "GHN")
       || (verified && nextStatus === "SHIPPING" && !GHN_DELIVERY_BLOCKED.has(active.trang_thai_ghn))
@@ -214,7 +224,8 @@ async function reserve(orderId, creatorId, config) {
     }
 
     const [payments] = await connection.execute(
-      `SELECT phuong_thuc, trang_thai, so_tien, ma_giao_dich FROM thanh_toan WHERE ma_dh = CAST(? AS UNSIGNED) FOR UPDATE`, [orderId],
+      `SELECT CAST(ma_thanh_toan AS CHAR) AS id, phuong_thuc, trang_thai, so_tien, ma_giao_dich
+       FROM thanh_toan WHERE ma_dh = CAST(? AS UNSIGNED) FOR UPDATE`, [orderId],
     );
     const [details] = await connection.execute(
       `SELECT ten_san_pham, sku, so_luong FROM chi_tiet_don_hang
@@ -227,9 +238,19 @@ async function reserve(orderId, creatorId, config) {
     // A random reference separates independent EVA databases that may share a staging shop.
     const clientCode = `EVA-${randomUUID().replaceAll("-", "")}`;
     const payload = buildGhnShipmentPayload(config, order, details, payments, clientCode);
-    if (payments[0]?.phuong_thuc === "BANKING"
-      && !(await getBankingLifecycle(connection, orderId))?.verified) {
-      throw new ShipmentError(422, "SHIPMENT_PAYMENT_INVALID", "Thanh toán chuyển khoản chưa có bằng chứng SePay hợp lệ.");
+    if (payments[0]?.phuong_thuc === "BANKING") {
+      if (!(await getBankingLifecycle(connection, orderId))?.verified) {
+        throw new ShipmentError(422, "SHIPMENT_PAYMENT_INVALID", "Thanh toán chuyển khoản chưa có bằng chứng SePay hợp lệ.");
+      }
+      if (config.environment === "PRODUCTION") {
+        const [[settlement]] = await connection.execute(
+          `SELECT 1 FROM yeu_cau_thanh_toan WHERE ma_thanh_toan=CAST(? AS UNSIGNED) AND provider='SEPAY' AND moi_truong='LIVE'`,
+          [payments[0].id],
+        );
+        if (!settlement) {
+          throw new ShipmentError(422, "SHIPMENT_PAYMENT_INVALID", "Đơn chuyển khoản cần thanh toán SePay LIVE để tạo vận đơn Production.");
+        }
+      }
     }
     await connection.execute(
       `INSERT INTO van_don (
@@ -405,7 +426,7 @@ async function storeTrackedCancellation(config, original, requestId, outcome, st
 }
 
 export async function cancelShipment(orderId, shipmentId, requestId, adminId) {
-  const config = requireGhnShipmentConfig();
+  const config = requireGhnShipmentConfig({ forWrite: true });
   await requireSchema();
   await requireCancelAttemptSchema();
   const reservation = await reserveCancellation(orderId, shipmentId, requestId, adminId, config);

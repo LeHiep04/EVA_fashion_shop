@@ -101,7 +101,7 @@ export interface ShippingQuote {
     height: number;
     insurance_value: number;
   };
-  estimated_delivery_at: string;
+  estimated_delivery_at: string | null;
   estimated_delivery_from: string | null;
   estimated_delivery_to: string | null;
   expires_at: string;

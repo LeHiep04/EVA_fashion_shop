@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFile, fork, spawn } from "node:child_process";
-import { randomUUID } from "node:crypto";
+import { createHmac, randomUUID } from "node:crypto";
 import { once } from "node:events";
 import { mkdtemp, mkdir, readFile, realpath, rm } from "node:fs/promises";
 import { createServer } from "node:http";
@@ -18,7 +18,10 @@ const workerMode = process.argv[2] === "--worker";
 const database = workerMode ? process.env.DB_NAME : `eva_shipment_${randomUUID().replaceAll("-", "")}`;
 const fixtureUser = "eva_fixture_runner";
 const stage = "https://dev-online-gateway.ghn.vn";
+const production = "https://online-gateway.ghn.vn";
 const token = "fixture-ghn-token";
+const productionToken = "fixture-ghn-production-token";
+const productionShop = 902;
 const secret = "fixture-shipment-jwt";
 const contact = { nguoi_nhan: "Synthetic Recipient", so_dien_thoai: "0900000001", dia_chi_chi_tiet: "10 Synthetic Street" };
 const receiver = { ...contact, tinh_thanh: "Fixture Province", quan_huyen: "Fixture District", phuong_xa: "Fixture Ward",
@@ -28,6 +31,7 @@ const quote = { environment: "STAGING", provider: "GHN", service_id: 53320, serv
   parcel: { quantity: 2, weight: 800, length: 30, width: 25, height: 15, insurance_value: 180000 } };
 const shipmentEnv = {
   GHN_TOKEN: token, GHN_SHOP_ID: "888", GHN_API_URL: stage + "/shiip/public-api", GHN_SHIPMENT_ENABLED: "true",
+  GHN_ENVIRONMENT: "STAGING", GHN_PRODUCTION_ENABLED: "false", GHN_PRODUCTION_WRITE_ENABLED: "false",
   GHN_FROM_DISTRICT_ID: "1452", GHN_FROM_WARD_CODE: "21012", GHN_SHIPMENT_FROM_PROVINCE_ID: "202",
   GHN_SHIPMENT_FROM_NAME: "Fixture Sender", GHN_SHIPMENT_FROM_PHONE: "0900000002",
   GHN_SHIPMENT_FROM_ADDRESS: "20 Synthetic Street", GHN_SHIPMENT_FROM_PROVINCE_NAME: "Fixture Province",
@@ -69,8 +73,11 @@ async function backend(mockPort, expectedDataDir) {
   }
   globalThis.fetch = (input, options) => {
     const url = new URL(input);
-    assert.equal(url.origin, stage, "Unexpected external URL");
-    return realFetch(`http://${address}:${mockPort}${url.pathname}${url.search}`, options);
+    assert.ok(url.origin === stage || url.origin === production, "Unexpected external URL");
+    const headers = new Headers(options?.headers);
+    assert.equal(headers.get("Token") === (url.origin === stage ? token : productionToken), true, "Unexpected fixture token");
+    headers.set("X-Fixture-Environment", url.origin === stage ? "STAGING" : "PRODUCTION");
+    return realFetch(`http://${address}:${mockPort}${url.pathname}${url.search}`, { ...options, headers });
   };
   const { default: app } = await import("../src/app.js");
   const { default: pool } = await import("../src/config/database.js");
@@ -86,6 +93,7 @@ function makeGhnMock() {
   const cancels = [];
   const fees = [];
   const stored = new Map();
+  const productionRequests = [];
   let detailOverrides;
   let held;
   const server = createServer(async (req, res) => {
@@ -95,10 +103,27 @@ function makeGhnMock() {
     };
     const ok = (data) => reply(200, { code: 200, data });
     try {
-      assert.equal(req.headers.token, token);
-      assert.equal(req.headers.shopid, "888");
       const url = new URL(req.url, stage);
       const path = url.pathname.replace("/shiip/public-api", "");
+      const live = req.headers["x-fixture-environment"] === "PRODUCTION";
+      const shopId = live ? productionShop : 888;
+      assert.equal(req.headers.token === (live ? productionToken : token), true);
+      const productionRequest = live ? { path, query: Object.fromEntries(url.searchParams) } : null;
+      if (productionRequest) productionRequests.push(productionRequest);
+      if (path === "/v2/shop/all") {
+        assert.equal(req.method, "GET");
+        assert.ok(live && !req.headers.shopid);
+        if (mode === "production-shop-missing") return ok({ shops: [], last_offset: null });
+        if (mode === "production-shop-paginated" && url.searchParams.get("offset") === "0") {
+          return ok({ shops: [{ _id: 901, status: 1 }], last_offset: 901 });
+        }
+        return ok({ shops: [{ _id: productionShop, status: mode === "production-shop-inactive" ? 0 : 1,
+          address: mode === "production-shop-wrong-address" ? "Another pickup address"
+            : "20 Synthetic Street, Fixture Ward, Fixture Province",
+          district_id: 1452, ward_code: mode === "production-shop-wrong-ward" ? "21013" : "21012" }],
+        last_offset: productionShop });
+      }
+      assert.equal(req.headers.shopid, String(shopId));
       if (path === "/v2/switch-status/cancel") {
         assert.equal(req.method, "POST");
         let raw = "";
@@ -107,7 +132,7 @@ function makeGhnMock() {
         const [orderCode] = payload.order_codes;
         assert.deepEqual(payload, { order_codes: [orderCode] });
         cancels.push(orderCode);
-        const detail = [...stored.values()].find(row => row.order_code === orderCode);
+        const detail = [...stored.values()].find(row => row.shop_id === shopId && row.order_code === orderCode);
         assert.ok(detail);
         if (mode === "cancel-timeout-before") return;
         if (mode === "cancel-false" || mode === "cancel-false-unverified") {
@@ -124,7 +149,12 @@ function makeGhnMock() {
       const quotePaths = ["/v2/shipping-order/available-services", "/v2/shipping-order/fee", "/v2/shipping-order/leadtime"];
       if (quotePaths.includes(path)) {
         assert.equal(req.method, "POST");
-        req.resume();
+        if (live) {
+          let raw = "";
+          for await (const chunk of req) raw += chunk;
+          productionRequest.payload = JSON.parse(raw);
+        } else req.resume();
+        if (mode === "production-quote-unavailable") return reply(503, { code: 503, data: null });
         if (path.endsWith("/available-services")) return ok([{ service_id: 53320, service_type_id: 2 }]);
         if (path.endsWith("/fee")) return ok({ total: 23000 });
         return ok({ leadtime: Date.parse("2026-12-05T11:00:00Z") / 1000 });
@@ -149,7 +179,7 @@ function makeGhnMock() {
         if (mode === "duplicate") return reply(400, { code: 400, data: null, code_message: "DUPLICATE_CLIENT_ORDER_CODE" });
 
         const details = {
-          order_code: `FXGHN${creates.length}`, client_order_code: payload.client_order_code, shop_id: 888,
+          order_code: `FXGHN${creates.length}`, client_order_code: payload.client_order_code, shop_id: shopId,
           status: "ready_to_pick", payment_type_id: payload.payment_type_id, cod_amount: payload.cod_amount,
           created_date: "2026-12-04T09:00:00.025Z", leadtime: "2026-12-05T18:00:00+07:00",
           to_name: contact.nguoi_nhan, to_phone: contact.so_dien_thoai,
@@ -165,14 +195,14 @@ function makeGhnMock() {
         if (mode === "bad-eta") return ok({ order_code: details.order_code, expected_delivery_time: "2026-02-31T00:00:00Z" });
         if (mode === "wrong-create-code") return ok({ order_code: "FXOTHER", total_fee: 21000 });
         return ok({ order_code: details.order_code, total_fee: 21000,
-          expected_delivery_time: details.leadtime, to_name: contact.nguoi_nhan, token });
+          expected_delivery_time: details.leadtime, to_name: contact.nguoi_nhan, token: live ? productionToken : token });
       }
 
       if (path === "/v2/shipping-order/soc") {
         const orderCode = url.searchParams.get("order_code");
         fees.push(orderCode);
         if (mode === "fee-unavailable") return reply(503, { code: 503, data: null });
-        assert.ok([...stored.values()].some(row => row.order_code === orderCode));
+        assert.ok([...stored.values()].some(row => row.shop_id === shopId && row.order_code === orderCode));
         return ok({ order_code: orderCode, detail: { total: 21000 } });
       }
 
@@ -182,7 +212,7 @@ function makeGhnMock() {
       reads.push(code);
       const data = byClient ? stored.get(code) : [...stored.values()].find(row => row.order_code === code);
       if (mode === "read-unavailable") return reply(503, { code: 503, data: null });
-      if (!data || mode === "missing") return reply(400, { code: 400, data: null,
+      if (!data || data.shop_id !== shopId || mode === "missing") return reply(400, { code: 400, data: null,
         message: "Lỗi gọi API: corev2_tenant_order_detail_by_client_order_code - Đơn hàng không tồn tại" });
       if (mode === "wrong-shop") return ok({ ...data, shop_id: 889 });
       if (mode === "wrong-reference") return ok({ ...data, client_order_code: "EVA-WRONG" });
@@ -199,7 +229,7 @@ function makeGhnMock() {
     }
   });
   return {
-    server, creates, reads, fees, cancels, stored,
+    server, creates, reads, fees, cancels, stored, productionRequests,
     mode(value) { mode = value; },
     overrideDetail(fields) { detailOverrides = fields; },
     release() { assert.ok(held); held(); held = undefined; },
@@ -314,9 +344,10 @@ async function order({ id, addressSnapshot = receiver, quoteSnapshot = quote, st
 }
 
 const auth = (role) => jwt.sign({ ma_tk: role === "ADMIN" ? 1 : 2, vai_tro: role }, secret);
-async function call(method, path, { target = local.port, role = "ADMIN", prefix = "orders/", body, raw, bearer } = {}) {
+async function call(method, path, { target = local.port, role = "ADMIN", prefix = "orders/", body, raw, bearer, key } = {}) {
   const headers = role ? { Authorization: `Bearer ${bearer ?? auth(role)}` } : {};
   if (body !== undefined || raw !== undefined) headers["Content-Type"] = "application/json";
+  if (key !== undefined) headers["Idempotency-Key"] = key;
   const res = await realFetch(`http://${address}:${target}/api/${prefix}${path}`, { method, headers, body: raw ?? JSON.stringify(body) });
   return { status: res.status, data: await res.json(), cache: res.headers.get("cache-control") };
 }
@@ -1673,6 +1704,275 @@ async function verifyEmptyCancelReference() {
   });
 }
 
+async function verifyProduction() {
+  const profile = {
+    GHN_ENVIRONMENT: "PRODUCTION", GHN_PRODUCTION_ENABLED: "true", GHN_PRODUCTION_WRITE_ENABLED: "true",
+    GHN_PRODUCTION_TOKEN: productionToken, GHN_PRODUCTION_SHOP_ID: String(productionShop),
+    GHN_PRODUCTION_FROM_ADDRESS_VERSION: "1", GHN_PRODUCTION_FROM_PROVINCE_ID: "202",
+    GHN_PRODUCTION_FROM_DISTRICT_ID: "1452", GHN_PRODUCTION_FROM_WARD_CODE: "21012", GHN_PRODUCTION_FROM_WARD_ID_V2: "",
+    GHN_PRODUCTION_FROM_NAME: "Fixture Production Sender", GHN_PRODUCTION_FROM_PHONE: "0900000003",
+    GHN_PRODUCTION_FROM_ADDRESS: "20 Synthetic Street", GHN_PRODUCTION_FROM_PROVINCE_NAME: "Fixture Province",
+    GHN_PRODUCTION_FROM_DISTRICT_NAME: "Fixture District", GHN_PRODUCTION_FROM_WARD_NAME: "Fixture Ward",
+    GHN_SHIPPING_CHECKOUT_ENABLED: "true", GHN_ITEM_WEIGHT_GRAMS: "300", GHN_PACKAGING_WEIGHT_GRAMS: "200",
+    GHN_PACKAGE_LENGTH_CM: "30", GHN_PACKAGE_WIDTH_CM: "25", GHN_PACKAGING_HEIGHT_CM: "5",
+    GHN_ITEM_HEIGHT_CM: "5", GHN_QUOTE_TTL_SECONDS: "300",
+    SEPAY_MODE: "TEST", SEPAY_BANKING_ENABLED: "true", SEPAY_MERCHANT: "EVA_GHN_FIXTURE",
+    SEPAY_BANK_CODE: "TESTBANK", SEPAY_BANK_NAME: "Fixture Bank", SEPAY_ACCOUNT_NUMBER: "0000000042",
+    SEPAY_ACCOUNT_NAME: "Fixture Account", SEPAY_MEMO_PREFIX: "", SEPAY_WEBHOOK_GATEWAY: "",
+    SEPAY_WEBHOOK_ENABLED: "true", SEPAY_WEBHOOK_SECRET: "fixture-ghn-sepay-hmac",
+  };
+  const previous = Object.fromEntries(Object.keys(profile).map(key => [key, process.env[key]]));
+  Object.assign(process.env, profile);
+  const asCustomer = { prefix: "", role: "CUSTOMER" };
+  const catalog = () => call("GET", "checkout/address-catalog/provinces?version=2", asCustomer);
+  const newAddress = { ...receiver, ghn_address_version: 2, ghn_ward_id_v2: 1003509, ghn_district_id: null,
+    ghn_ward_code: null, quan_huyen: null };
+  const addressId = async addressSnapshot => {
+    const [row] = await admin.query("INSERT INTO dia_chi SET ?", { ...addressSnapshot, ma_kh: 1 });
+    return row.insertId;
+  };
+  const cart = (id, method) => ({ ma_dia_chi: id, ...(method && { phuong_thuc: method }),
+    items: [{ ma_bien_the: 1, so_luong: 2 }] });
+  const quoteOrder = body => call("POST", "checkout/quote", { ...asCustomer, body });
+  const checkout = (body, pricing, shippingQuote, key) => call("POST", "checkout", { ...asCustomer,
+    body: { ...body, expected_pricing: pricing, quote_id: shippingQuote.quote_id }, key });
+  const book = async (body, key) => {
+    const { pricing, pricing_exact, shipping_quote } = expect(await quoteOrder(body), 200);
+    return expect(await checkout(body, pricing_exact ?? pricing, shipping_quote, key), 201);
+  };
+  const getOrder = id => call("GET", String(id));
+  const { readGhnShippingConfig } = await import("../src/services/ghn-shipping.service.js");
+  const productionOrder = () => order({ quoteSnapshot: {
+    ...quote, environment: "PRODUCTION", pickup: readGhnShippingConfig().pickup.snapshot,
+  } });
+  try {
+    const legacyId = await addressId(receiver);
+    const modernId = await addressId(newAddress);
+    await test("PROD-01", "Production is disabled by default and credentials never fall back to Staging", async () => {
+      const requests = mock.productionRequests.length;
+      for (const [key, value] of [
+        ["GHN_PRODUCTION_ENABLED", "false"], ["GHN_PRODUCTION_TOKEN", undefined],
+        ["GHN_PRODUCTION_TOKEN", token], ["GHN_PRODUCTION_SHOP_ID", "oops"],
+        ["GHN_ENVIRONMENT", "production"], ["GHN_API_URL", production + "/shiip/public-api"],
+      ]) {
+        await withEnv(key, value, async () => {
+          expect(await catalog(), 503, "GHN_CATALOG_NOT_CONFIGURED");
+          expect(await quoteOrder(cart(legacyId)), 503, "GHN_SHIPPING_NOT_CONFIGURED");
+        });
+      }
+      assert.equal(mock.productionRequests.length, requests);
+    });
+
+    await test("PROD-02", "bad sender config, incorrectly scoped shop and stale recipient fail before quote or create", async () => {
+      for (const [key, value] of [
+        ["GHN_PRODUCTION_FROM_ADDRESS_VERSION", "3"], ["GHN_PRODUCTION_FROM_NAME", ""],
+        ["GHN_PRODUCTION_FROM_PHONE", "123"], ["GHN_PRODUCTION_FROM_WARD_ID_V2", "1003509"],
+      ]) {
+        await withEnv(key, value, async () => expect(await quoteOrder(cart(legacyId)), 503, "GHN_SHIPPING_NOT_CONFIGURED"));
+      }
+      for (const mode of ["production-shop-missing", "production-shop-inactive", "production-shop-wrong-ward"]) {
+        mock.mode(mode);
+        const start = mock.productionRequests.length;
+        expect(await quoteOrder(cart(legacyId)), 503, "GHN_SHIPPING_NOT_CONFIGURED");
+        assert.ok(!mock.productionRequests.slice(start).some(row => row.path.endsWith("/fee")));
+      }
+      const id = await productionOrder();
+      const posts = mock.creates.length;
+      expect(await create(id), 503, "GHN_SHIPMENT_PICKUP_UNVERIFIED");
+      assert.equal(mock.creates.length, posts);
+      mock.mode("normal");
+      await admin.execute("UPDATE dia_chi SET phuong_xa='Inactive Fixture Ward' WHERE ma_dia_chi=?", [legacyId]);
+      try { expect(await quoteOrder(cart(legacyId)), 422, "ADDRESS_UPDATE_REQUIRED"); }
+      finally { await admin.execute("UPDATE dia_chi SET phuong_xa=? WHERE ma_dia_chi=?", [receiver.phuong_xa, legacyId]); }
+    });
+
+    await test("PROD-03", "read-only gates, v1 catalog and fee use the Production shop and bounded shop pagination", async () => {
+      await withEnv("GHN_PRODUCTION_WRITE_ENABLED", "false", async () => {
+        const start = mock.productionRequests.length;
+        expect(await catalog(), 200);
+        mock.mode("production-shop-paginated");
+        const priced = expect(await quoteOrder(cart(legacyId)), 200).shipping_quote;
+        assert.equal(priced.fee, 23000);
+        assert.equal(priced.service_id, 53320);
+        assert.ok(priced.estimated_delivery_at);
+        const requests = mock.productionRequests.slice(start);
+        assert.deepEqual(requests.filter(row => row.path === "/v2/shop/all").map(row => row.query.offset), ["0", "901"]);
+        assert.equal(requests.find(row => row.path.endsWith("/available-services")).payload.shop_id, productionShop);
+        assert.equal(requests.find(row => row.path.endsWith("/fee")).payload.from_ward_code, "21012");
+        const id = await productionOrder();
+        expect(await create(id), 503, "GHN_PRODUCTION_WRITE_DISABLED");
+        assert.deepEqual(expect(await list(id), 200), []);
+      });
+    });
+
+    await test("PROD-04", "two-level sender and receiver quote and create without inventing legacy ETA", async () => {
+      const v2 = { GHN_PRODUCTION_FROM_ADDRESS_VERSION: "2", GHN_PRODUCTION_FROM_DISTRICT_ID: "",
+        GHN_PRODUCTION_FROM_WARD_CODE: "", GHN_PRODUCTION_FROM_DISTRICT_NAME: "", GHN_PRODUCTION_FROM_WARD_ID_V2: "1003509" };
+      Object.assign(process.env, v2);
+      try {
+        mock.mode("production-shop-wrong-address");
+        expect(await quoteOrder(cart(modernId)), 503, "GHN_SHIPPING_NOT_CONFIGURED");
+        mock.mode("normal");
+        const start = mock.productionRequests.length;
+        const created = await book(cart(modernId));
+        const purchased = expect(await getOrder(created.ma_dh), 200);
+        const saved = purchased.shipping_quote_snapshot;
+        assert.equal(saved.environment, "PRODUCTION");
+        assert.equal(saved.pickup.address_version, 2);
+        assert.equal(saved.pickup.ward_id_v2, 1003509);
+        assert.equal(saved.estimated_delivery_at, null);
+        assert.equal(purchased.estimated_delivery_at, null);
+        for (const row of mock.productionRequests.slice(start).filter(row => row.payload)) {
+          const fields = row.payload;
+          assert.equal(fields.is_new_from_address, true);
+          assert.equal(fields.is_new_to_address, true);
+          assert.equal(fields.from_ward_id_v2, 1003509);
+          assert.equal(fields.to_ward_id_v2, 1003509);
+          assert.ok(!Object.keys(fields).some(key => /district|ward_code/.test(key)));
+        }
+        assert.ok(!mock.productionRequests.slice(start).some(row => row.path.endsWith("/leadtime")));
+        expect(await status(created.ma_dh, "CONFIRMED"), 200);
+        const row = expect(await create(created.ma_dh), 201);
+        assert.ok(row.estimated_delivery_at);
+        assert.equal(sent().is_new_from_address, true);
+        assert.equal(sent().is_new_to_address, true);
+        assert.equal(sent().from_address, "20 Synthetic Street, Fixture Ward, Fixture Province");
+        assert.ok(!Object.hasOwn(sent(), "from_district_name"));
+      } finally {
+        for (const key of Object.keys(v2)) process.env[key] = profile[key];
+      }
+    });
+
+    await test("PROD-05", "Staging quote, waybill and verified delivery status cannot be reused in Production", async () => {
+      const stable = await withEnv("GHN_ENVIRONMENT", "STAGING", async () => {
+        const id = await order();
+        const row = expect(await create(id), 201);
+        const priced = expect(await quoteOrder(cart(legacyId)), 200);
+        return { id, row, priced };
+      });
+      const start = mock.productionRequests.length;
+      expect(await create(await order()), 409, "SHIPMENT_QUOTE_SCOPE_MISMATCH");
+      expect(await reconcile(stable.id, stable.row.ma_van_don), 409, "SHIPMENT_SCOPE_MISMATCH");
+      expect(await cancel(stable.id, stable.row.ma_van_don), 409, "SHIPMENT_SCOPE_MISMATCH");
+      expect(await status(stable.id, "SHIPPING"), 409, "SHIPMENT_ORDER_STATUS_CONFLICT");
+      expect(await checkout(cart(legacyId), stable.priced.pricing, stable.priced.shipping_quote), 409, "SHIPPING_QUOTE_CHANGED");
+      assert.equal(mock.productionRequests.length, start);
+    });
+
+    await test("PROD-06", "concurrent Production create reserves one COD waybill and keeps order workflow scoped", async () => {
+      const id = await productionOrder();
+      const posts = mock.creates.length;
+      const attempts = await Promise.all([create(id), create(id)]);
+      assert.deepEqual(attempts.map(res => res.status).sort(), [201, 409]);
+      const row = attempts.find(res => res.status === 201).data.data;
+      assert.equal(row.environment, "PRODUCTION");
+      assert.equal(row.ghn_shop_id, productionShop);
+      assert.equal(row.cod_amount, "193000.00");
+      assert.equal(sent().cod_amount, 193000);
+      assert.equal(sent().payment_type_id, 1);
+      assert.equal(mock.creates.length, posts + 1);
+      assert.equal(expect(await list(id), 200).length, 1);
+      expect(await status(id, "SHIPPING"), 200);
+      expect(await status(id, "COMPLETED"), 409, "SHIPMENT_ORDER_STATUS_CONFLICT");
+      mock.stored.get(row.client_order_code).status = "delivered";
+      expect(await reconcile(id, row.ma_van_don), 200);
+      expect(await status(id, "COMPLETED"), 200);
+    });
+
+    await test("PROD-07", "Production sync is read-only, cancel is gated and repeat cancel reuses its result", async () => {
+      const id = await productionOrder();
+      const row = expect(await create(id), 201);
+      const posts = mock.cancels.length;
+      const requestId = randomUUID();
+      await withEnv("GHN_PRODUCTION_WRITE_ENABLED", "false", async () => {
+        expect(await reconcile(id, row.ma_van_don), 200);
+        expect(await cancel(id, row.ma_van_don, { requestId }), 503, "GHN_PRODUCTION_WRITE_DISABLED");
+        expect(await readAttempt(id, row.ma_van_don, requestId), 404, "SHIPMENT_CANCEL_REQUEST_NOT_FOUND");
+      });
+      for (let delivery = 0; delivery < 2; delivery++) {
+        expectAttempt(await cancel(id, row.ma_van_don, { requestId }), 200, "CANCELLED", "GHN_CANCEL_CONFIRMED", requestId);
+      }
+      assert.equal(mock.cancels.length, posts + 1);
+    });
+
+    await test("PROD-08", "Production timeout and gateway errors retain UNKNOWN and never resubmit create", async () => {
+      for (const [mode, error] of [["timeout-after", "GHN_SHIPMENT_TIMEOUT"], ["unavailable", "GHN_SHIPMENT_UNCERTAIN"]]) {
+        const id = await productionOrder();
+        const posts = mock.creates.length;
+        mock.mode(mode);
+        const held = expect(await create(id), 202, error);
+        assert.equal(held.trang_thai_xu_ly, "UNKNOWN");
+        assert.equal(held.ghn_order_code, null);
+        mock.mode("normal");
+        expect(await create(id), 409, "SHIPMENT_ACTIVE");
+        const reconcileResult = await reconcile(id, held.ma_van_don);
+        if (mode === "timeout-after") assert.equal(expect(reconcileResult, 200).trang_thai_xu_ly, "CREATED");
+        else assert.equal(expect(reconcileResult, 202, "GHN_SHIPMENT_NOT_FOUND").trang_thai_xu_ly, "UNKNOWN");
+        assert.equal(mock.creates.length, posts + 1);
+      }
+      mock.mode("production-quote-unavailable");
+      const start = mock.productionRequests.length;
+      expect(await quoteOrder(cart(legacyId)), 502, "GHN_SHIPPING_UNAVAILABLE");
+      assert.equal(mock.productionRequests.slice(start).filter(row => row.path.endsWith("/available-services")).length, 2);
+    });
+
+    await test("PROD-09", "Production cancel with a lost acknowledgement reconciles without a second provider POST", async () => {
+      const id = await productionOrder();
+      const row = expect(await create(id), 201);
+      const requestId = randomUUID();
+      const posts = mock.cancels.length;
+      mock.mode("cancel-timeout-after");
+      expectAttempt(await cancel(id, row.ma_van_don, { requestId }), 202, "UNKNOWN", "GHN_SHIPMENT_TIMEOUT", requestId);
+      expectAttempt(await cancel(id, row.ma_van_don, { requestId }), 202, "UNKNOWN", "GHN_SHIPMENT_TIMEOUT", requestId);
+      mock.mode("normal");
+      expectAttempt(await reconcileAttempt(id, row.ma_van_don, requestId), 200, "CANCELLED", "GHN_CANCEL_CONFIRMED", requestId);
+      assert.equal(mock.cancels.length, posts + 1);
+    });
+
+    await test("PROD-10", "only verified SePay LIVE settlement can create Production waybill with COD zero", async () => {
+      assert.ok(verified && database.startsWith("eva_shipment_") && port !== 3306);
+      const migration = await readFile(new URL("../migrations/010_create_sepay_payment_tables.sql", import.meta.url), "utf8");
+      for (const ddl of migration.replace(/^--[^\r\n]*$/gm, "").split(";").map(sql => sql.trim()).filter(Boolean)) {
+        await admin.query(ddl);
+      }
+      const settle = async mode => withEnv("SEPAY_MODE", mode, async () => {
+        const created = await book(cart(legacyId, "BANKING"), randomUUID());
+        const orderId = created.ma_dh;
+        const [[{ ma_chuyen_khoan: paymentCode, amount, bank_time: bankTime }]] = await admin.execute(`SELECT ma_chuyen_khoan,
+          CAST(tien_vnd AS CHAR) AS amount, DATE_FORMAT(UTC_TIMESTAMP() + INTERVAL 7 HOUR,'%Y-%m-%d %H:%i:%s') AS bank_time
+          FROM yeu_cau_thanh_toan WHERE ma_yeu_cau=CAST(? AS UNSIGNED)`, [created.payment.request_id]);
+        // Put the fixture's second-resolution bank timestamp inside the payment window.
+        await admin.execute(`UPDATE yeu_cau_thanh_toan SET tao_luc=UTC_TIMESTAMP(6)-INTERVAL 1 MINUTE,
+          het_han_luc=tao_luc+INTERVAL 15 MINUTE, thu_lai_sau=het_han_luc, cap_nhat_luc=tao_luc
+          WHERE ma_yeu_cau=CAST(? AS UNSIGNED)`, [created.payment.request_id]);
+        const raw = JSON.stringify({ id: 11001, gateway: profile.SEPAY_BANK_CODE, accountNumber: profile.SEPAY_ACCOUNT_NUMBER,
+          transferType: "in", transferAmount: Number(amount), content: paymentCode, code: paymentCode,
+          subAccount: null, transactionDate: bankTime });
+        const timestamp = String(Math.floor(Date.now() / 1000));
+        const signature = "sha256=" + createHmac("sha256", profile.SEPAY_WEBHOOK_SECRET).update(timestamp + "." + raw).digest("hex");
+        const response = await realFetch(`http://${address}:${local.port}/api/payment/sepay/webhook`, { method: "POST", body: raw,
+          headers: { "Content-Type": "application/json", "X-SePay-Timestamp": timestamp, "X-SePay-Signature": signature } });
+        assert.equal(response.status, 200);
+        assert.equal(expect(await getOrder(orderId), 200).trang_thai_thanh_toan, "PAID");
+        expect(await status(orderId, "CONFIRMED"), 200);
+        return orderId;
+      });
+      const posts = mock.creates.length;
+      expect(await create(await settle("TEST")), 422, "SHIPMENT_PAYMENT_INVALID");
+      assert.equal(mock.creates.length, posts);
+      const row = expect(await create(await settle("LIVE")), 201);
+      assert.equal(row.cod_amount, "0.00");
+      assert.equal(sent().cod_amount, 0);
+      assert.equal(sent().payment_type_id, 1);
+    });
+  } finally {
+    for (const [key, value] of Object.entries(previous)) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+  }
+}
+
 async function verifyFinalAudit() {
   await test("4C48-01", "any unverified FAILED history prevents new shipment, status changes and Cancel", async () => {
     const id = await order();
@@ -1764,29 +2064,35 @@ if (workerMode) {
   process.send(worker.port);
 } else {
   const migrationOnly = process.argv.includes("--migration-only");
+  const productionOnly = process.argv.includes("--production-only");
   try {
     const [executable, ddlPath] = process.argv.slice(2);
     assert.ok(executable && ddlPath, "Usage: node server/scripts/verify-shipments.mjs <mysqld> <migration-007 schema-only JSON>");
     const fixture = await setup(executable, ddlPath);
-    if (migrationOnly) {
+    if (migrationOnly || productionOnly) {
       await admin.query(await readFile(new URL("../migrations/008_create_shipments.sql", import.meta.url), "utf8"));
     } else {
       await verify(fixture);
     }
-    await verifyCancelMigration(executable);
-    if (!migrationOnly) {
+    if (productionOnly) {
+      await admin.query(await readFile(new URL("../migrations/009_create_shipment_cancel_attempts.sql", import.meta.url), "utf8"));
+    } else {
+      await verifyCancelMigration(executable);
+    }
+    if (!migrationOnly && !productionOnly) {
       await verifyCancellation(fixture);
       await verifyFinalAudit();
       await verifyOrderLifecycle(fixture);
       await verifyCancelAttempts(fixture);
       await verifyEmptyCancelReference();
     }
+    if (!migrationOnly) await verifyProduction();
   } catch (error) {
     console.error("Harness error", error.code || error.name, error.stack?.split("\n").slice(0, 5).join("\n"));
     process.exitCode = 1;
   } finally {
     await cleanup();
     console.log(`ISOLATED_MYSQL=${verified} PORT=${port} PASSED=${passed}/${cases}`);
-    if (passed !== cases || cases !== (migrationOnly ? 1 : 104)) process.exitCode = 1;
+    if (passed !== cases || cases !== (migrationOnly ? 1 : productionOnly ? 10 : 114)) process.exitCode = 1;
   }
 }

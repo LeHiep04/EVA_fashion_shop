@@ -1,6 +1,6 @@
 import { createHash, randomBytes } from "node:crypto";
 import db from "../config/database.js";
-import { GHN_STAGING_BASE_URL } from "./ghn.service.js";
+import { matchesGhnPickup } from "./ghn-pickup.service.js";
 import { getCustomerId, hasShippingAddressSchema, isStandardizedAddress } from "./address.service.js";
 import { calculateOrderPricing, normalizeCartItems, readCartInteger } from "./cart-pricing.service.js";
 import { getGhnShippingQuote, readGhnShippingConfig } from "./ghn-shipping.service.js";
@@ -60,7 +60,7 @@ function fingerprint({ address, normalizedItems, pricing, parcel, method = "COD"
   ])).digest("hex");
 }
 
-function storeQuote(customerId, context, { pickup, baseUrl, ...result }, ttlSeconds) {
+function storeQuote(customerId, context, { pickup, baseUrl, environment, ...result }, ttlSeconds) {
   const now = Date.now();
   for (const [id, quote] of quotes) {
     if (quote.state !== "reserved" && quote.expiresAt <= now) quotes.delete(id);
@@ -83,7 +83,7 @@ function storeQuote(customerId, context, { pickup, baseUrl, ...result }, ttlSeco
   });
   quotes.set(quote.quote_id, {
     state: "ready", customerId, fingerprint: fingerprint(context), expiresAt, quote,
-    quotedAt: new Date(now).toISOString(), pickup: Object.freeze(pickup), baseUrl,
+    quotedAt: new Date(now).toISOString(), pickup: Object.freeze(pickup), baseUrl, environment,
   });
   return quote;
 }
@@ -128,9 +128,9 @@ export function assertShippingQuoteAvailable(quoteId, customerId, checkout) {
 
 export function validateShippingQuote(quoteId, { customerId, ...context }, checkout) {
   const record = findAvailableQuote(quoteId, customerId, checkout);
-  const { baseUrl, shopId, district, ward } = readGhnShippingConfig();
+  const { baseUrl, environment, pickup } = readGhnShippingConfig();
   if (record.fingerprint !== fingerprint(context) || record.baseUrl !== baseUrl
-      || record.pickup.shop_id !== shopId || record.pickup.district_id !== district || record.pickup.ward_code !== ward) {
+      || record.environment !== environment || !matchesGhnPickup(record.pickup, pickup.snapshot)) {
     throw new ShippingAddressError(409, "SHIPPING_QUOTE_CHANGED", "Thông tin đơn hàng đã thay đổi. Vui lòng lấy báo giá mới.");
   }
   return record.quote;
@@ -142,15 +142,19 @@ export function reserveShippingQuote(quoteId, context, checkout) {
   const quote = validateShippingQuote(quoteId, context, checkout);
   const record = quotes.get(quoteId);
   const { estimated_delivery_at: eta, service_id: service, service_type_id: type, fee } = quote;
+  const canOmitEta = record.environment === "PRODUCTION"
+    && (record.pickup.address_version === 2 || context.address.ghn_address_version === 2);
+  const etaValid = (canOmitEta && eta === null)
+    || (typeof eta === "string" && /^[1-9]\d{3}-/.test(eta) && Number.isFinite(Date.parse(eta)));
   if (quote.provider !== "GHN" || !Number.isSafeInteger(service) || service <= 0 || type !== 2
-      || !Number.isSafeInteger(fee) || fee < 0 || !/^[1-9]\d{3}-/.test(eta) || !Number.isFinite(Date.parse(eta))) {
+      || !Number.isSafeInteger(fee) || fee < 0 || !etaValid) {
     throw new ShippingAddressError(409, "SHIPPING_QUOTE_INVALID", "Báo giá vận chuyển không hợp lệ.");
   }
   record.state = "reserved";
   return {
     snapshot: {
       ...quote, quoted_at: record.quotedAt, pickup: record.pickup,
-      environment: record.baseUrl === GHN_STAGING_BASE_URL ? "STAGING" : "PRODUCTION",
+      environment: record.environment,
     },
     assertFresh() {
       if (record.expiresAt <= Date.now()) throw expiredQuote();

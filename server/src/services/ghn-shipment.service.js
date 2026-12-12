@@ -1,6 +1,7 @@
 import {
-  GHN_STAGING_BASE_URL, getDistrict, getProvince, getWards, readGhnConfig, readGhnId, readWardCode,
+  ghnWritesEnabled, readGhnConfig, readGhnId, readWardCode, sameGhnConnection,
 } from "./ghn.service.js";
+import { matchesGhnPickup, readGhnPickup, verifyGhnLocation, verifyGhnPickup } from "./ghn-pickup.service.js";
 import { ShipmentError } from "../utils/shipment-error.js";
 
 const PATH = "/v2/shipping-order";
@@ -25,7 +26,7 @@ const integer = (value, min, max) => Number.isSafeInteger(value) && value >= min
 const object = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
 
 const notConfigured = () => new ShipmentError(
-  503, "GHN_SHIPMENT_NOT_CONFIGURED", "Chưa cấu hình đầy đủ dịch vụ tạo vận đơn GHN staging.",
+  503, "GHN_SHIPMENT_NOT_CONFIGURED", "Chưa cấu hình đầy đủ dịch vụ vận đơn GHN cho môi trường đã chọn.",
 );
 const invalidQuote = () => new ShipmentError(
   422, "SHIPMENT_QUOTE_INVALID", "Snapshot báo giá vận chuyển của đơn hàng không hợp lệ.",
@@ -34,40 +35,20 @@ const invalidAddress = () => new ShipmentError(
   422, "SHIPMENT_ADDRESS_INVALID", "Địa chỉ trong snapshot của đơn hàng không hợp lệ.",
 );
 
-export function requireGhnShipmentConfig({ forCreate = false } = {}) {
+export function requireGhnShipmentConfig({ forCreate = false, forWrite = false } = {}) {
   if (process.env.GHN_SHIPMENT_ENABLED !== "true") {
     throw new ShipmentError(503, "SHIPMENT_DISABLED", "Tính năng vận đơn GHN đang tắt.");
   }
   const config = readGhnConfig();
-  if (!config || config.baseUrl !== GHN_STAGING_BASE_URL) throw notConfigured();
-  const environment = "STAGING";
-  if (!forCreate) return { ...config, environment };
-
-  const provinceId = readGhnId(process.env.GHN_SHIPMENT_FROM_PROVINCE_ID);
-  const districtId = readGhnId(process.env.GHN_FROM_DISTRICT_ID);
-  const wardCode = readWardCode(process.env.GHN_FROM_WARD_CODE);
-  const name = process.env.GHN_SHIPMENT_FROM_NAME?.trim();
-  const senderPhone = process.env.GHN_SHIPMENT_FROM_PHONE?.trim();
-  const street = process.env.GHN_SHIPMENT_FROM_ADDRESS?.trim();
-  const province = process.env.GHN_SHIPMENT_FROM_PROVINCE_NAME?.trim();
-  const district = process.env.GHN_SHIPMENT_FROM_DISTRICT_NAME?.trim();
-  const ward = process.env.GHN_SHIPMENT_FROM_WARD_NAME?.trim();
-  const requiredNote = process.env.GHN_SHIPMENT_REQUIRED_NOTE?.trim();
-  if (!provinceId || !districtId || !wardCode || !text(name, 120) || !phone(senderPhone)
-      || ![street, province, district, ward].every(value => text(value, 255)) || !NOTES.has(requiredNote)) {
-    throw notConfigured();
+  if (!config) throw notConfigured();
+  if ((forCreate || forWrite) && !ghnWritesEnabled(config)) {
+    throw new ShipmentError(503, "GHN_PRODUCTION_WRITE_DISABLED", "Chưa bật quyền tạo và hủy vận đơn GHN Production.");
   }
-  const address = [street, ward, district, province].join(", ");
-  if (!text(address, 1024)) throw notConfigured();
-
-  return {
-    ...config, environment, provinceId, districtId, wardCode, requiredNote,
-    sender: {
-      from_name: name, from_phone: senderPhone, from_address: address,
-      from_ward_name: ward, from_district_name: district, from_province_name: province,
-      is_new_from_address: false,
-    },
-  };
+  if (!forCreate) return config;
+  const pickup = readGhnPickup(config, true);
+  const requiredNote = process.env.GHN_SHIPMENT_REQUIRED_NOTE?.trim();
+  if (!pickup || !NOTES.has(requiredNote)) throw notConfigured();
+  return { ...config, pickup, requiredNote };
 }
 
 function receiver(address) {
@@ -122,8 +103,7 @@ export function buildGhnShipmentPayload(config, order, details, payments, client
   if (!object(address) || !object(quote)) {
     throw new ShipmentError(422, "SHIPMENT_SNAPSHOT_REQUIRED", "Đơn hàng thiếu snapshot địa chỉ hoặc báo giá vận chuyển.");
   }
-  if (quote.environment !== config.environment || quote.pickup?.shop_id !== config.shopId
-      || quote.pickup?.district_id !== config.districtId || quote.pickup?.ward_code !== config.wardCode) {
+  if (quote.environment !== config.environment || !matchesGhnPickup(quote.pickup, config.pickup.snapshot)) {
     throw new ShipmentError(409, "SHIPMENT_QUOTE_SCOPE_MISMATCH", "Không xác minh được cùng môi trường, shop hoặc kho gửi với báo giá đã chốt.");
   }
   if (quote.provider !== "GHN" || quote.service_type_id !== 2 || !readGhnId(quote.service_id)
@@ -145,24 +125,10 @@ export function buildGhnShipmentPayload(config, order, details, payments, client
   if (itemQuantity !== quantity) throw invalidQuote();
 
   return {
-    ...config.sender, ...receiver(address), client_order_code: clientCode, items,
+    ...config.pickup.sender, ...receiver(address), client_order_code: clientCode, items,
     payment_type_id: 1, required_note: config.requiredNote, cod_amount: codAmount(order, payments),
     service_type_id: quote.service_type_id, weight, length, width, height, insurance_value,
   };
-}
-
-async function verifyLocation({ version, provinceId, districtId, wardId, provinceName, districtName, wardName }) {
-  try {
-    const [province, district, wards] = await Promise.all([
-      getProvince(version, provinceId),
-      version === 1 ? getDistrict(provinceId, districtId) : null,
-      getWards(version, provinceId, districtId),
-    ]);
-    return province.name === provinceName && (version === 2 || district.name === districtName)
-      && wards.some(ward => ward.id === wardId && ward.name === wardName);
-  } catch {
-    return false;
-  }
 }
 
 const unknown = (code) => ({ state: "UNKNOWN", code });
@@ -183,6 +149,9 @@ function created(data, eta, createdAt = null, status = null) {
 }
 
 async function request(config, path, { payload, params, prefix = PATH }) {
+  if (payload && (!ghnWritesEnabled(config) || !sameGhnConnection(readGhnConfig(), config))) {
+    return { error: unknown("GHN_SHIPMENT_NOT_CONFIGURED") };
+  }
   const url = new URL(config.baseUrl + prefix + path);
   if (params) url.search = new URLSearchParams(params);
   const signal = AbortSignal.timeout(TIMEOUT_MS);
@@ -205,16 +174,12 @@ async function request(config, path, { payload, params, prefix = PATH }) {
 
 export async function createGhnShipment(config, payload, address) {
   // Catalog reads must use the same staging identity captured for this attempt.
-  const current = readGhnConfig();
-  if (!current || current.shopId !== config.shopId || current.baseUrl !== config.baseUrl || current.token !== config.token) {
+  if (!sameGhnConnection(readGhnConfig(), config)) {
     return failed("GHN_SHIPMENT_PICKUP_UNVERIFIED");
   }
   const [pickupVerified, recipientVerified] = await Promise.all([
-    verifyLocation({
-      version: 1, provinceId: config.provinceId, districtId: config.districtId, wardId: config.wardCode,
-      provinceName: payload.from_province_name, districtName: payload.from_district_name, wardName: payload.from_ward_name,
-    }),
-    verifyLocation({
+    verifyGhnPickup(config, config.pickup),
+    verifyGhnLocation(config, {
       version: address.ghn_address_version, provinceId: readGhnId(address.ghn_province_id),
       districtId: readGhnId(address.ghn_district_id),
       wardId: payload.is_new_to_address ? readGhnId(address.ghn_ward_id_v2) : readWardCode(address.ghn_ward_code),

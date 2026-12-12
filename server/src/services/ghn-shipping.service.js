@@ -1,5 +1,6 @@
 import { setTimeout as delay } from "node:timers/promises";
 import { readGhnConfig, readGhnId, readWardCode } from "./ghn.service.js";
+import { readGhnPickup, verifyGhnLocation, verifyGhnPickup } from "./ghn-pickup.service.js";
 import { ShippingAddressError } from "../utils/shipping-address-error.js";
 
 const LIGHT_SERVICE = 2;
@@ -17,12 +18,11 @@ const temporary = (status) => status === 408 || status === 429 || (status >= 500
 
 export function readGhnShippingConfig() {
   const config = readGhnConfig();
-  const district = readGhnId(process.env.GHN_FROM_DISTRICT_ID);
-  const ward = readWardCode(process.env.GHN_FROM_WARD_CODE);
-  if (!config || !district || !ward) {
+  const pickup = config && readGhnPickup(config);
+  if (!pickup) {
     throw new ShippingAddressError(503, "GHN_SHIPPING_NOT_CONFIGURED", "Chưa cấu hình dịch vụ hoặc kho gửi GHN.");
   }
-  return { ...config, district, ward };
+  return { ...config, pickup };
 }
 
 function destination(address) {
@@ -40,7 +40,6 @@ function destination(address) {
     const parts = [address.dia_chi_chi_tiet, address.phuong_xa, address.tinh_thanh];
     if (ward && parts.every(value => typeof value === "string" && value.trim())) {
       const fields = {
-        is_new_from_address: false,
         is_new_to_address: true,
         to_ward_id_v2: ward,
         to_address_v2: parts.map(value => value.trim()).join(", "),
@@ -133,27 +132,53 @@ function leadtime(data) {
 export async function getGhnShippingQuote(address, parcel) {
   const config = readGhnShippingConfig();
   const recipient = destination(address);
+  const pickup = config.pickup;
+  const production = config.environment === "PRODUCTION";
+  const newPickup = pickup.version === 2;
+  // GHN documents leadtime with legacy district/ward codes only.
+  const canQuoteEta = !production || (!newPickup && address.ghn_address_version === 1);
+  if (production) {
+    const [validPickup, validRecipient] = await Promise.all([
+      verifyGhnPickup(config, pickup),
+      verifyGhnLocation(config, {
+        version: address.ghn_address_version, provinceId: readGhnId(address.ghn_province_id),
+        districtId: address.ghn_district_id == null ? undefined : readGhnId(address.ghn_district_id),
+        wardId: address.ghn_address_version === 2 ? readGhnId(address.ghn_ward_id_v2) : readWardCode(address.ghn_ward_code),
+        provinceName: address.tinh_thanh, districtName: address.quan_huyen, wardName: address.phuong_xa,
+      }),
+    ]);
+    if (!validPickup) throw new ShippingAddressError(503, "GHN_SHIPPING_NOT_CONFIGURED", "Chưa xác minh được shop hoặc kho gửi GHN Production.");
+    if (!validRecipient) throw new ShippingAddressError(422, "ADDRESS_UPDATE_REQUIRED", "Vui lòng xác minh lại địa chỉ theo danh mục GHN Production.");
+  }
+  const originFields = newPickup ? {
+    is_new_from_address: true, from_ward_id_v2: pickup.wardId, from_address_v2: pickup.sender.from_address,
+  } : (address.ghn_address_version === 2 ? { is_new_from_address: false } : {});
   const service = lightService(await post(config, "/available-services", {
     shop_id: config.shopId,
-    from_district: config.district,
+    ...(!newPickup && { from_district: pickup.districtId }),
+    ...originFields,
     ...recipient.available,
   }));
   const { weight, length, width, height, insurance_value } = parcel;
   const payload = {
-    from_district_id: config.district,
-    from_ward_code: config.ward,
+    ...(!newPickup && { from_district_id: pickup.districtId, from_ward_code: pickup.wardId }),
+    ...originFields,
     ...recipient.quote,
     service_type_id: service.service_type_id,
     weight, length, width, height,
   };
   const [fee, estimate] = await Promise.all([
     post(config, "/fee", { ...payload, insurance_value }),
-    post(config, "/leadtime", payload),
+    canQuoteEta ? post(config, "/leadtime", payload) : null,
   ]);
   if (!Number.isSafeInteger(fee?.total) || fee.total < 0) throw invalidResponse();
   return {
-    ...service, fee: fee.total, ...leadtime(estimate),
+    ...service, fee: fee.total,
+    ...(canQuoteEta ? leadtime(estimate) : {
+      estimated_delivery_at: null, estimated_delivery_from: null, estimated_delivery_to: null,
+    }),
     baseUrl: config.baseUrl,
-    pickup: { shop_id: config.shopId, district_id: config.district, ward_code: config.ward },
+    environment: config.environment,
+    pickup: pickup.snapshot,
   };
 }

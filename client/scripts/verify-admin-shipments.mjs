@@ -1145,6 +1145,18 @@ try {
     assert.ok(await statusSelect(page).isDisabled());
     assert.equal(calls.filter(c => c.method === "POST" || c.method === "PATCH").length, 0);
   });
+  await test([101], "disabled Production writes report a definite rejection and leave sync available", async () => {
+    const production = row(11, { environment: "PRODUCTION" });
+    const { page, calls } = await launch([order(11, { shipping_quote_snapshot: { ...quote, environment: "PRODUCTION" } })],
+      { history: { 11: [production] }, cancel: () => fail(503, "GHN_PRODUCTION_WRITE_DISABLED") });
+    await openOrder(page, 11);
+    await openCancel(page);
+    await cancelConfirm(page).click();
+    await text(panel(page), "Chưa bật quyền tạo và hủy vận đơn GHN Production");
+    assert.equal(await marker(page), null);
+    assert.ok(!await reconcile(page).isDisabled());
+    assert.equal(cancelPosts(calls, 11).length, 1);
+  });
   await test([68], "shipment requests stay on fixture API and only Cancel carries a UUID", async () => {
     assert.deepEqual(attemptedGhn, []);
     assert.deepEqual(apiMismatches, []);
@@ -1158,6 +1170,6 @@ try {
   await context?.close();
   await browser.close();
   await new Promise(resolve => http.close(resolve));
-  console.log(`BROWSER MOCK ${total}/100`);
-  if (total !== 100) process.exitCode = 1;
+  console.log(`BROWSER MOCK ${total}/101`);
+  if (total !== 101) process.exitCode = 1;
 }

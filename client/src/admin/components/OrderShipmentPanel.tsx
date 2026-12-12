@@ -109,13 +109,15 @@ export default function OrderShipmentPanel({
     "SHIPMENT_SCHEMA_NOT_READY",
     "GHN_SHIPMENT_NOT_CONFIGURED",
   ].includes(state.notice?.code ?? "");
+  const productionWriteDisabled = state.notice?.code === "GHN_PRODUCTION_WRITE_DISABLED";
 
   const createAllowed = Boolean(
     state.rows &&
     !state.busy &&
     !reason &&
     !orderBusy &&
-    !unavailable
+    !unavailable &&
+    !productionWriteDisabled
   );
 
   const cancelOrderStatusAllowed = [
@@ -134,6 +136,7 @@ export default function OrderShipmentPanel({
     !shipmentFailureBlock(state.rows) &&
     !orderBusy &&
     !unavailable &&
+    !productionWriteDisabled &&
     cancelOrderStatusAllowed
   );
 
@@ -352,6 +355,7 @@ export default function OrderShipmentPanel({
 
       {confirmOpen && (
         <CreateShipmentConfirmModal
+          environment={order.shipping_quote_snapshot?.environment}
           orderId={orderId}
           cod={payment.cod}
           allowed={createAllowed}

@@ -211,7 +211,7 @@ export const createCheckoutOrder = async (ma_tk, data, idempotencyKey) => {
     const snapshot = reservation?.snapshot;
     const shippingSnapshotValues = snapshot ? [
       JSON.stringify(address), JSON.stringify(snapshot),
-      snapshot.estimated_delivery_at.slice(0, 19).replace("T", " "),
+      snapshot.estimated_delivery_at?.slice(0, 19).replace("T", " ") ?? null,
     ] : [];
     const [orderResult] = await connection.execute(
       `INSERT INTO don_hang
