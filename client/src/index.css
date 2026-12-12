@@ -253,19 +253,24 @@ img {
   display: none;
 }
 
-.account-dropdown-link {
+.account-dropdown .account-dropdown-link,
+.account-dropdown .account-logout {
   display: flex;
   align-items: center;
-  gap: 10px;
-  padding: 11px 16px;
-  color: #514a43;
-  font-size: 13px;
-  text-decoration: none;
+  justify-content: flex-start;
+  text-align: left;
+  width: 100%;
+  box-sizing: border-box;
+  gap: 12px;
+  padding: 11px 0;
+  font-size: 14px;
 }
 
-.account-dropdown-link:hover {
-  background: #f8f5f1;
-  color: #9a795c;
+.account-dropdown .account-dropdown-link svg,
+.account-dropdown .account-logout svg {
+  width: 18px;
+  height: 18px;
+  flex-shrink: 0;
 }
 
 .section-eyebrow {

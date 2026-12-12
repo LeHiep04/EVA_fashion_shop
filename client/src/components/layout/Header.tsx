@@ -11,6 +11,7 @@ import {
   ChevronDown,
   MapPin,
   Sparkles,
+  Package,
 } from "lucide-react";
 
 import { useCart } from "../../contexts/useCart";
@@ -200,7 +201,16 @@ const Header = () => {
                     <strong>{user.ho_ten || "Khách hàng"}</strong>
                     <span>{user.email}</span>
                   </div>
-
+                  {user?.vai_tro === "ADMIN" && (
+                    <Link
+                      to="/admin/products"
+                      className="account-dropdown-link"
+                      onClick={() => { setAccountMenuOpen(false); closeMenu(); }}
+                    >
+                      <Package size={18} />
+                      <span>Quản lý sản phẩm</span>
+                    </Link>
+                  )}
                   {user.vai_tro === "CUSTOMER" && <Link to="/profile" className="account-dropdown-link"
                     onClick={() => { setAccountMenuOpen(false); closeMenu(); }}>
                     <UserRound size={16} /> Thông tin tài khoản
