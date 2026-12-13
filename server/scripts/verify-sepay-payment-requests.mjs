@@ -10,6 +10,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import { promisify } from "node:util";
 import jwt from "jsonwebtoken";
 import mysql from "mysql2/promise";
+import { configureFixtureMfa, fixtureAdminLogin, fixtureMfaRequest } from "../test/fixtures/admin-mfa.js";
 
 const [executable, fixturePath] = process.argv.slice(2);
 assert.ok(executable && fixturePath, "Usage: verify-sepay-payment-requests.mjs <mysqld> <migration-009 schema-only JSON>");
@@ -24,7 +25,7 @@ const ghCalls = [];
 const unexpected = [];
 const ids = { customer: "9007199254740993", other: "9007199254740994", address: "9007199254741001",
   otherAddress: "9007199254741002", variant: "9007199254741005", flash: "9007199254741011", voucher: "9007199254741012" };
-let directory, engine, engineExit, admin, pool, http, origin, port;
+let directory, engine, engineExit, admin, pool, http, origin, port, adminToken;
 let safeFixture = false, passed = 0, failed = 0, dropResponse = false;
 
 async function check(id, title, work) {
@@ -80,6 +81,7 @@ async function startFixture() {
   await admin.query("CREATE USER 'eva_sepay_fixture'@'localhost' IDENTIFIED BY ?", [password]);
   await admin.query(`GRANT SELECT, INSERT, UPDATE, DELETE ON \`${name}\`.* TO 'eva_sepay_fixture'@'localhost'`);
   await seed();
+  await configureFixtureMfa(admin, name);
   Object.assign(process.env, profile, {
     NODE_ENV: "test", DB_HOST: host, DB_PORT: String(port), DB_NAME: name, DB_USER: "eva_sepay_fixture", DB_PASSWORD: password,
     JWT_SECRET: secret, GEMINI_API_KEY: "fixture-only", GHN_TOKEN: "fixture-ghn", GHN_SHOP_ID: "888",
@@ -117,6 +119,7 @@ async function startFixture() {
   }).listen(0, host);
   await once(http, "listening");
   origin = `http://${host}:${http.address().port}`;
+  ({ token: adminToken } = await fixtureAdminLogin({ sql: admin, request: fixtureMfaRequest(origin, realFetch) }));
 }
 
 async function seed() {
@@ -142,7 +145,7 @@ async function seed() {
   for (const sql of statements) await admin.query(sql);
 }
 
-const token = (account, role = "CUSTOMER") => jwt.sign({ ma_tk: account, vai_tro: role }, secret);
+const token = (account, role = "CUSTOMER") => role === "ADMIN" ? adminToken : jwt.sign({ ma_tk: account, vai_tro: role }, secret);
 async function request(path, { body, key, owner = ids.customer, role, method = body === undefined ? "GET" : "POST" } = {}) {
   const headers = { ...(owner && { Authorization: `Bearer ${token(owner, role)}` }),
     ...(key !== undefined && { "Idempotency-Key": key }), ...(body !== undefined && { "Content-Type": "application/json" }) };

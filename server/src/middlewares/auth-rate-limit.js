@@ -98,6 +98,10 @@ export function createAuthRateLimiter(config, { store = createMemoryAuthStore(co
   }
 
   return {
+    async remember(res, email) {
+      const identity = readAuthEmailIdentity({ body: { email } });
+      if (identity && res.locals.authSource) await store.remember(key("known", res.locals.authSource, identity));
+    },
     edge(action) {
       return async (req, res, next) => {
         try {

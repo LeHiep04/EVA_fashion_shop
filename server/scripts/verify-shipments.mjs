@@ -11,6 +11,7 @@ import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import jwt from "jsonwebtoken";
 import mysql from "mysql2/promise";
+import { configureFixtureMfa, fixtureAdminLogin, fixtureMfaRequest } from "../test/fixtures/admin-mfa.js";
 
 const realFetch = globalThis.fetch;
 const address = "127.0.0.1";
@@ -244,7 +245,7 @@ async function waitFor(fn, attempts = 100, interval = 50) {
   throw new Error("FIXTURE_TIMEOUT");
 }
 
-let admin, engine, work, dataDir, local, mock, verified = false, port;
+let admin, engine, work, dataDir, local, mock, verified = false, port, adminToken;
 const children = new Set();
 
 async function shutdownChild(child) {
@@ -319,11 +320,13 @@ async function setup(executable, ddlPath) {
      (2,'NORMAL','Fixture Voucher','FIXED',10000,100,20,NOW()-INTERVAL 1 HOUR,NOW()+INTERVAL 1 HOUR,0)`,
   ];
   for (const sql of seed) await admin.query(sql);
-  const env = { ...shipmentEnv, DB_HOST: address, DB_PORT: String(port), DB_USER: fixtureUser, DB_PASSWORD: fixturePassword, DB_NAME: database };
+  const mfaEnv = await configureFixtureMfa(admin, database);
+  const env = { ...shipmentEnv, ...mfaEnv, DB_HOST: address, DB_PORT: String(port), DB_USER: fixtureUser, DB_PASSWORD: fixturePassword, DB_NAME: database };
   Object.assign(process.env, env);
   mock = makeGhnMock();
   const mockPort = await listen(mock.server);
   local = await backend(mockPort, dataDir);
+  ({ token: adminToken } = await fixtureAdminLogin({ sql: admin, request: fixtureMfaRequest(`http://${address}:${local.port}`, realFetch) }));
   return { env, mockPort };
 }
 
@@ -343,7 +346,7 @@ async function order({ id, addressSnapshot = receiver, quoteSnapshot = quote, st
   return ma_dh;
 }
 
-const auth = (role) => jwt.sign({ ma_tk: role === "ADMIN" ? 1 : 2, vai_tro: role }, secret);
+const auth = (role) => role === "ADMIN" ? adminToken : jwt.sign({ ma_tk: 2, vai_tro: role }, secret);
 async function call(method, path, { target = local.port, role = "ADMIN", prefix = "orders/", body, raw, bearer, key } = {}) {
   const headers = role ? { Authorization: `Bearer ${bearer ?? auth(role)}` } : {};
   if (body !== undefined || raw !== undefined) headers["Content-Type"] = "application/json";
@@ -1445,7 +1448,8 @@ async function verifyCancelAttempts({ mockPort, env }) {
     const { id, sid, requestId } = await fixture();
     const worker = await startWorker(mockPort, env);
     await admin.query("INSERT IGNORE INTO tai_khoan (ma_tk,email,mat_khau,vai_tro) VALUES (3,'admin2@example.invalid','synthetic','ADMIN')");
-    const bearer = jwt.sign({ ma_tk: 3, vai_tro: "ADMIN" }, secret);
+    const { token: bearer } = await fixtureAdminLogin({ sql: admin, id: 3,
+      request: fixtureMfaRequest(`http://${address}:${local.port}`, realFetch) });
     const count = mock.cancels.length;
     const reads = mock.reads.length;
     mock.mode("hold-detail");

@@ -13,6 +13,7 @@ import mysql from "mysql2/promise";
 import sharp from "sharp";
 import { inferTryOnCategory } from "../../client/src/utils/tryOnCategory.ts";
 import { normalizeTryOnImage } from "../src/middlewares/tryon-upload.middleware.js";
+import { configureFixtureMfa, fixtureAdminLogin, fixtureMfaRequest } from "./fixtures/admin-mfa.js";
 
 const mysqld = process.env.EVA_TRYON_MYSQLD;
 const localFetch = globalThis.fetch;
@@ -97,9 +98,10 @@ before(async () => {
   await admin.query("USE " + schema);
   for (let id = 1; id <= 25; id++) {
     await admin.execute("INSERT INTO tai_khoan (ma_tk) VALUES (?)", [id]);
-    await admin.execute("INSERT INTO khach_hang VALUES (?, ?)", [id, id]);
+    await admin.execute("INSERT INTO khach_hang (ma_kh,ma_tk) VALUES (?, ?)", [id, id]);
   }
-  await admin.query("INSERT INTO tai_khoan (ma_tk, vai_tro) VALUES (99, 'ADMIN')");
+  await admin.query("INSERT INTO tai_khoan (ma_tk, email, vai_tro) VALUES (99, 'admin@example.invalid', 'ADMIN')");
+  await configureFixtureMfa(admin, schema);
 
   Object.assign(process.env, {
     NODE_ENV: "test", DB_HOST: host, DB_PORT: String(port), DB_NAME: schema, DB_USER: "root", DB_PASSWORD: "",
@@ -114,7 +116,7 @@ before(async () => {
   pool = (await import("../src/config/database.js")).default;
   const { issueAuthToken } = await import("../src/services/auth-session.js");
   const [accounts] = await admin.query("SELECT * FROM tai_khoan");
-  for (const account of accounts) tokens.set(account.ma_tk, issueAuthToken(account));
+  for (const account of accounts.filter(value => value.vai_tro === "CUSTOMER")) tokens.set(account.ma_tk, issueAuthToken(account));
   const { createIsolatedTryOnRuntime } = await import("../src/services/tryon-runtime.js");
   const { createPrivateTryOnStorage } = await import("../src/services/tryon-storage.js");
   const { createFalTryOnProvider } = await import("../src/services/tryon-fal.js");
@@ -149,6 +151,8 @@ before(async () => {
   http = app.listen(0, host);
   await once(http, "listening");
   origin = "http://" + host + ":" + http.address().port;
+  const session = await fixtureAdminLogin({ sql: admin, id: 99, request: fixtureMfaRequest(origin, localFetch) });
+  tokens.set(99, session.token);
 }, { timeout: 90000 });
 
 after(async () => {

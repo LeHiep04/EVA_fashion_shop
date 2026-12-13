@@ -38,6 +38,7 @@ const menuGroups = [
       { label: "Clothing Rack", path: "/admin/clothing-rack", icon: Shirt },
       { label: "Banner", path: "/admin/banners", icon: Image },
       { label: "Cài đặt", path: "/admin/settings", icon: Settings },
+      { label: "Bảo mật", path: "/admin/security", icon: Settings },
     ],
   },
 ];

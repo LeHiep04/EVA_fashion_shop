@@ -25,6 +25,8 @@ import AdminClothingRack from "./admin/pages/AdminClothingRack";
 import AdminInventory from "./admin/pages/AdminInventory";
 import AdminOrders from "./admin/pages/AdminOrders";
 import AdminCustomers from "./admin/pages/AdminCustomers";
+import AdminSecurity from "./admin/pages/AdminSecurity";
+import MfaRecoveryCodes from "./pages/MfaRecoveryCodes";
 import { CartProvider } from "./contexts/CartContext";
 
 const Products = lazy(() => import("./pages/Products"));
@@ -45,6 +47,7 @@ function App() {
       <AuthProvider>
         <CartProvider>
           <Routes>
+            <Route path="/mfa/recovery-codes" element={<MfaRecoveryCodes />} />
             {/* Khu vực khách hàng */}
             <Route element={<MainLayout />}>
               <Route path="/" element={<Home />} />
@@ -75,6 +78,7 @@ function App() {
                 <Route path="orders" element={<AdminOrders />} />
                 <Route path="sepay" element={<Suspense fallback={adminLoading}><AdminSepayTransactions /></Suspense>} />
                 <Route path="customers" element={<AdminCustomers />} />
+                <Route path="security" element={<AdminSecurity />} />
                 <Route path="sales" element={<Suspense fallback={adminLoading}><AdminSales /></Suspense>} />
               </Route>
             </Route>

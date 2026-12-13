@@ -1,0 +1,111 @@
+body:has(.mfa-form, .mfa-code-list, .mfa-security) {
+  min-width: 0;
+}
+
+.auth-page:has(.mfa-form, .mfa-code-list) .auth-visual {
+  background: linear-gradient(135deg, #202a3d, #454f67);
+}
+
+body:has(.mfa-form) .eva-chatbot {
+  display: none;
+}
+
+.mfa-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px 18px;
+  margin-top: 16px;
+}
+
+.mfa-actions button:not(.auth-submit) {
+  border: 0;
+  background: transparent;
+  color: #65343d;
+  padding: 5px 0;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+
+.mfa-actions-end {
+  justify-content: space-between;
+}
+
+.mfa-actions-end .auth-submit {
+  width: auto;
+  max-width: 100%;
+  padding-inline: 14px;
+}
+
+.mfa-setup {
+  display: grid;
+  gap: 14px;
+}
+
+.mfa-qr {
+  display: block;
+  justify-self: center;
+  width: min(100%, 220px);
+  height: auto;
+  border-radius: 8px;
+}
+
+.mfa-manual {
+  border: 1px solid #e2d7d6;
+  border-radius: 8px;
+  padding: 12px;
+}
+
+.mfa-manual summary {
+  cursor: pointer;
+}
+
+.mfa-manual code {
+  overflow-wrap: anywhere;
+}
+
+.mfa-code-list {
+  list-style: none;
+  padding: 0;
+  display: grid;
+  gap: 8px;
+}
+
+.mfa-code-list li {
+  padding: 8px 10px;
+  border: 1px solid #efe3e3;
+  background: #fff9f8;
+  border-radius: 6px;
+  overflow-wrap: anywhere;
+}
+
+.mfa-security {
+  display: grid;
+  gap: 16px;
+}
+
+.mfa-security-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr));
+  gap: 16px;
+}
+
+.mfa-security article {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+  padding: clamp(14px, 3vw, 24px);
+  border: 1px solid #eadedd;
+  border-radius: 12px;
+  background: #fff;
+}
+
+.mfa-security-form {
+  width: min(100%, 540px);
+}
+
+.mfa-security button,
+.mfa-form button {
+  white-space: normal;
+}

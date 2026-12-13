@@ -6,6 +6,8 @@ import SocialLogin from "../components/auth/SocialLogin";
 import AuthLayout from "../components/auth/AuthLayout";
 import { useAuth } from "../contexts/useAuth";
 import { useAuthRequest } from "../hooks/useAuthRequest";
+import AdminMfaLogin from "../components/auth/AdminMfaLogin";
+import type { AdminLoginChallenge } from "../services/authService";
 
 const Login = () => {
   const { login } = useAuth();
@@ -14,6 +16,7 @@ const Login = () => {
   const [email, setEmail] = useState("");
   const [matKhau, setMatKhau] = useState("");
   const [showPassword, setShowPassword] = useState(false);
+  const [adminProof, setAdminProof] = useState<AdminLoginChallenge | null>(null);
   const { run, error, loading, waiting } = useAuthRequest();
   const [passwordChanged] = useState(() => {
     try { return sessionStorage.getItem("eva_password_changed") === "1"; } catch { return false; }
@@ -26,12 +29,15 @@ const Login = () => {
   const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     await run(async () => {
-      await login({
+      const proof = await login({
         email,
         mat_khau: matKhau,
       });
 
-      navigate("/");
+      if (proof) {
+        setMatKhau("");
+        setAdminProof(proof);
+      } else navigate("/");
     }, "Đăng nhập thất bại. Vui lòng thử lại.");
   };
     const location = useLocation();
@@ -39,6 +45,8 @@ const Login = () => {
     const successMessage = (
     location.state as { message?: string } | null
     )?.message ?? (passwordChanged ? "Đã đổi mật khẩu. Vui lòng đăng nhập lại." : undefined);
+
+  if (adminProof) return <AdminMfaLogin proof={adminProof} restart={() => setAdminProof(null)} />;
 
   return (
     <AuthLayout

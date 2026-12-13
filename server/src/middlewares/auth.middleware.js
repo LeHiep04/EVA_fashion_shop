@@ -32,7 +32,7 @@ export const authenticateToken = async (req, res, next) => {
 
 export const authorizeRoles = (...roles) => {
   return (req, res, next) => {
-    if (!req.user || !roles.includes(req.user.vai_tro)) {
+    if (!req.user || !roles.includes(req.user.vai_tro) || (req.user.vai_tro === "ADMIN" && req.user.mfaVerified !== true)) {
       return res.status(403).json({
         success: false,
       ...(res.locals.shipmentEndpoint || res.locals.paymentEndpoint || res.locals.tryOnEndpoint ? { code: "AUTH_FORBIDDEN" } : {}),

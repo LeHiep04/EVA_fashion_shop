@@ -61,10 +61,10 @@ const AuthLayout = ({
 
           {children}
 
-          <div className="auth-footer">
+          {(footerText || footerLinkText) && <div className="auth-footer">
             {footerText}{" "}
             <Link to={footerLink}>{footerLinkText}</Link>
-          </div>
+          </div>}
         </div>
       </section>
     </main>

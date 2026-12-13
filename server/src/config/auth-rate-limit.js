@@ -5,6 +5,8 @@ const defaults = {
   register: { ip: 6, pair: 3, account: 12, window: 600, accountWindow: 60 },
   google: { ip: 30, pair: 8, account: 16, window: 60, accountWindow: 60 },
   password: { ip: 20, pair: 5, account: 10, window: 600, accountWindow: 600 },
+  mfa_verify: { ip: 30, pair: 5, account: 10, window: 60, accountWindow: 600 },
+  mfa_setup: { ip: 12, pair: 5, account: 10, window: 60, accountWindow: 600 },
 };
 
 function integer(env, name, fallback, minimum, maximum) {

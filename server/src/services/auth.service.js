@@ -5,6 +5,7 @@ import { randomBytes } from "node:crypto";
 import { accountHasPassword, accountIdSql, bcryptHash, canComparePassword, issueAuthToken, localPasswordPrefix } from "./auth-session.js";
 import { serializeOrderId } from "../utils/order-id.js";
 import { normalizeAuthEmail } from "../utils/auth-input.js";
+import { startAdminLogin } from "./admin-mfa.service.js";
 
 export const SALT_ROUNDS = 10;
 const dummyPasswordHash = bcrypt.hashSync(randomBytes(32), SALT_ROUNDS);
@@ -98,6 +99,8 @@ export const login = async ({ email, mat_khau }) => {
     error.status = 401;
     throw error;
   }
+
+  if (account.vai_tro === "ADMIN") return startAdminLogin(account);
 
   const token = issueAuthToken({ ...account, ma_tk: serializeOrderId(account.ma_tk) });
 

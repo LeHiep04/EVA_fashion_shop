@@ -11,6 +11,9 @@ const publicMessages = new Set([
   "Mật khẩu mới phải khác mật khẩu hiện tại.",
   "Thông tin đăng nhập đã thay đổi. Vui lòng đăng nhập lại.",
   "Token không hợp lệ hoặc đã hết hạn.",
+  "Phiên xác thực không hợp lệ. Vui lòng đăng nhập lại.",
+  "Phiên xác thực đã hết hạn hoặc đã kết thúc. Vui lòng đăng nhập lại.",
+  "Thông tin xác thực không chính xác hoặc đã được sử dụng.",
 ]);
 
 function retrySeconds(header: unknown) {
@@ -54,7 +57,7 @@ export function useAuthRequest() {
         setError(seconds ? `Có quá nhiều yêu cầu. Vui lòng thử lại sau ${seconds} giây.` : "Có quá nhiều yêu cầu. Vui lòng thử lại sau.");
       } else {
         const message = response?.data?.message;
-        setError(response && [400, 401, 403, 409].includes(response.status)
+        setError(response && [400, 401, 403, 409, 410].includes(response.status)
           && typeof message === "string" && publicMessages.has(message) ? message : fallback);
       }
     } finally {

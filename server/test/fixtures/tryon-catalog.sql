@@ -1,5 +1,6 @@
 CREATE TABLE tai_khoan (
   ma_tk BIGINT UNSIGNED PRIMARY KEY,
+  email VARCHAR(150) NULL UNIQUE,
   mat_khau VARCHAR(128) NOT NULL DEFAULT 'fixture',
   vai_tro ENUM('CUSTOMER', 'ADMIN') NOT NULL DEFAULT 'CUSTOMER',
   trang_thai VARCHAR(16) NOT NULL DEFAULT 'ACTIVE'
@@ -7,7 +8,22 @@ CREATE TABLE tai_khoan (
 
 CREATE TABLE khach_hang (
   ma_kh BIGINT UNSIGNED PRIMARY KEY,
-  ma_tk BIGINT UNSIGNED NOT NULL UNIQUE
+  ma_tk BIGINT UNSIGNED NOT NULL UNIQUE,
+  ho_ten VARCHAR(120),
+  so_dien_thoai VARCHAR(20),
+  gioi_tinh VARCHAR(4),
+  ngay_sinh DATE,
+  chieu_cao DECIMAL(6,2),
+  can_nang DECIMAL(6,2),
+  dang_nguoi VARCHAR(80),
+  gu_thoi_trang VARCHAR(80)
+) ENGINE=InnoDB;
+
+CREATE TABLE tai_khoan_mang_xa_hoi (
+  ma_tk BIGINT UNSIGNED NOT NULL,
+  nha_cung_cap VARCHAR(30) NOT NULL,
+  provider_user_id VARCHAR(255) NOT NULL,
+  PRIMARY KEY (nha_cung_cap, provider_user_id)
 ) ENGINE=InnoDB;
 
 CREATE TABLE danh_muc (

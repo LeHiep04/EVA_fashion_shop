@@ -3,6 +3,8 @@ import jwt from "jsonwebtoken";
 import db from "../config/database.js";
 import { readOrderId } from "../utils/order-id.js";
 import { isExistingPassword } from "../utils/auth-input.js";
+import { adminAccessSeconds, adminAudience, adminMfaConfig as mfa } from "../config/admin-mfa.js";
+import { equalBuffer, openTotp, passwordBinding } from "./admin-mfa-crypto.js";
 
 export const localPasswordPrefix = "eva:bcrypt:v1:";
 export const googleOnlyPassword = "eva:google-only:v1";
@@ -28,16 +30,45 @@ function binding(account) {
 }
 
 export function issueAuthToken(account) {
+  if (account.vai_tro !== "CUSTOMER") throw new Error("Customer JWT requires the Customer role");
   return jwt.sign({ ma_tk: account.ma_tk, vai_tro: account.vai_tro, session: binding(account) }, process.env.JWT_SECRET,
     { algorithm: "HS256", expiresIn: process.env.JWT_EXPIRES_IN || "7d" });
 }
 
+async function verifyAdminSession(token) {
+  if (!mfa.enabled) return null;
+  let claims;
+  try {
+    claims = jwt.verify(token, mfa.jwtKey, { algorithms: ["HS256"], issuer: mfa.issuer, audience: adminAudience });
+  } catch { return null; }
+  const id = readOrderId(claims?.ma_tk);
+  if (!id || claims.vai_tro !== "ADMIN" || claims.token_use !== "admin_access" ||
+      !Array.isArray(claims.amr) || claims.amr.length !== 2 || claims.amr[0] !== "pwd" || claims.amr[1] !== "otp" ||
+      !Number.isSafeInteger(claims.iat) || !Number.isSafeInteger(claims.exp) ||
+      !Number.isSafeInteger(claims.mfa_at) || Math.abs(claims.mfa_at - claims.iat) > 2 ||
+      claims.iat > Math.floor(Date.now() / 1000) + 5 || claims.exp - claims.iat !== adminAccessSeconds ||
+      typeof claims.mfa_version !== "string" || !/^[1-9]\d{0,19}$/.test(claims.mfa_version) ||
+      typeof claims.session !== "string" || !/^[a-f0-9]{64}$/.test(claims.session)) return null;
+  const [[account]] = await db.execute(`SELECT CAST(t.ma_tk AS CHAR) ma_tk,t.mat_khau,t.vai_tro,t.trang_thai,
+    s.status,CAST(s.mfa_version AS CHAR) version,s.factor_id,s.secret_key_id,s.secret_iv,s.secret_ciphertext,s.secret_tag
+    FROM tai_khoan t JOIN admin_mfa_state s ON t.ma_tk=s.ma_tk WHERE t.ma_tk=${accountIdSql}`, [id]);
+  if (account?.vai_tro !== "ADMIN" || account.trang_thai !== "ACTIVE" || account.status !== "ACTIVE" ||
+      account.version !== claims.mfa_version || !equalBuffer(Buffer.from(claims.session, "hex"), passwordBinding(account, "access"))) return null;
+  openTotp(id, account.factor_id, account.secret_key_id, account.secret_iv, account.secret_ciphertext, account.secret_tag);
+  return { ma_tk: id, vai_tro: "ADMIN", mfaVerified: true, mfaVersion: account.version };
+}
+
 export async function verifyAuthSession(token) {
+  if (typeof token !== "string" || token.length > 4096) return null;
+  // The untrusted type is only a dispatch hint. Each verifier checks its own signed profile.
+  let profile;
+  try { profile = jwt.decode(token)?.token_use; } catch { return null; }
+  if (profile === "admin_access") return verifyAdminSession(token);
   let claims;
   try { claims = jwt.verify(token, process.env.JWT_SECRET, { algorithms: ["HS256"] }); }
   catch { return null; }
   const id = readOrderId(claims?.ma_tk);
-  if (!id || !["CUSTOMER", "ADMIN"].includes(claims.vai_tro)) return null;
+  if (!id || claims.vai_tro !== "CUSTOMER") return null;
   const [[account]] = await db.execute(`SELECT CAST(ma_tk AS CHAR) ma_tk, mat_khau, vai_tro, trang_thai
     FROM tai_khoan WHERE ma_tk=${accountIdSql}`, [id]);
   if (!account || account.vai_tro !== claims.vai_tro || account.trang_thai !== "ACTIVE") return null;

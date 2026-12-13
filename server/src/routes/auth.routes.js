@@ -14,6 +14,7 @@ import {
 import { authenticateToken, authorizeRoles } from "../middlewares/auth.middleware.js";
 import { readAuthRateConfig } from "../config/auth-rate-limit.js";
 import { createAuthRateLimiter, readAuthEmailIdentity } from "../middlewares/auth-rate-limit.js";
+import { finishEnrollment, managementProof, recover, regenerate, rotate, startEnrollment, verifyAdmin } from "../controllers/admin-mfa.controller.js";
 
 const router = express.Router();
 const limits = createAuthRateLimiter(readAuthRateConfig());
@@ -28,6 +29,16 @@ router.get("/me", authenticateToken, getMe);
 router.put("/me/profile", express.json({ limit: "1mb" }), authenticateToken, authorizeRoles("CUSTOMER"), updateProfile);
 router.put("/me/password", limits.edge("password"), authenticateToken, authorizeRoles("CUSTOMER"), parse,
   limits.handle("password", changePassword, req => String(req.user.ma_tk)));
+
+router.use("/mfa", (_req, res, next) => { res.set("Referrer-Policy", "no-referrer").vary("Authorization"); next(); });
+router.post("/mfa/verify", limits.edge("mfa_verify"), parse, limits.handle("mfa_verify", verifyAdmin(limits.remember)));
+router.post("/mfa/recover", limits.edge("mfa_verify"), parse, limits.handle("mfa_verify", recover));
+router.post("/mfa/enroll/start", limits.edge("mfa_setup"), parse, limits.handle("mfa_setup", startEnrollment));
+router.post("/mfa/enroll/confirm", limits.edge("mfa_setup"), parse, limits.handle("mfa_setup", finishEnrollment));
+router.use("/mfa/manage", limits.edge("mfa_setup"), authenticateToken, authorizeRoles("ADMIN"), parse);
+router.post("/mfa/manage/challenge", limits.handle("mfa_setup", managementProof));
+router.post("/mfa/manage/rotate", limits.handle("mfa_setup", rotate));
+router.post("/mfa/manage/recovery-codes", limits.handle("mfa_setup", regenerate));
 
 router.use((error, _req, res, next) => {
   if (res.headersSent || ![400, 413, 415].includes(error.status)) return next(error);

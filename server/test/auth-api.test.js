@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { execFile, spawn } from "node:child_process";
+import { execFile, fork, spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { once } from "node:events";
 import { mkdir, mkdtemp, readFile, realpath, rm } from "node:fs/promises";
@@ -9,10 +9,12 @@ import { basename, dirname, join } from "node:path";
 import { after, before, test } from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
 import { promisify } from "node:util";
+import { fileURLToPath } from "node:url";
 import bcrypt from "bcrypt";
 import { OAuth2Client } from "google-auth-library";
 import jwt from "jsonwebtoken";
 import mysql from "mysql2/promise";
+import { configureFixtureMfa, fixtureAdminLogin, fixtureGrant, fixtureOtp } from "./fixtures/admin-mfa.js";
 
 const mysqld = process.env.EVA_AUTH_MYSQLD;
 const skip = !mysqld && "Set EVA_AUTH_MYSQLD to run with disposable MySQL";
@@ -28,6 +30,7 @@ const googleFixtures = new Map();
 const prefix = "eva:bcrypt:v1:";
 const credentials = (label, mat_khau = password) => ({ email: label + "@example.test", mat_khau });
 let base, temp, child, childExit, admin, pool, listener, origin, ownsMySQL, originalVerify;
+let adminAccess, customerAccess;
 
 before(async () => {
   if (!mysqld) return;
@@ -65,12 +68,16 @@ before(async () => {
   await admin.query("CREATE DATABASE " + database + " CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci");
   await admin.changeUser({ database });
   await admin.query(await readFile(new URL("fixtures/auth-accounts.sql", import.meta.url), "utf8"));
+  await configureFixtureMfa(admin, database);
 
   const normalHash = await bcrypt.hash(password, 10);
   for (const [label, hash, role, state] of [
     ["admin", normalHash, "ADMIN", "ACTIVE"], ["customer", prefix + normalHash, "CUSTOMER", "ACTIVE"],
     ["locked", prefix + normalHash, "CUSTOMER", "LOCKED"], ["legacy", await bcrypt.hash(legacy, 10), "CUSTOMER", "ACTIVE"],
     ["legacy-change", await bcrypt.hash(legacy, 10), "CUSTOMER", "ACTIVE"],
+    ...["admin-deny", "admin-race", "admin-same", "admin-reset", "admin-recovery", "admin-rotate", "admin-rate", "admin-issue",
+      "admin-audit", "admin-ui", "admin-profile"]
+      .map(label => [label, normalHash, "ADMIN", "ACTIVE"]),
   ]) {
     const [account] = await admin.execute("INSERT INTO tai_khoan (email,mat_khau,vai_tro,trang_thai) VALUES (?,?,?,?)",
       [credentials(label).email, hash, role, state]);
@@ -127,8 +134,8 @@ after(async () => {
   }
 }, { timeout: 30000 });
 
-async function request(path, { body, raw, ip = "192.0.2.1", token, method = body || raw ? "POST" : "GET" } = {}) {
-  const response = await fetchLocal(origin + "/api" + path, {
+async function request(path, { body, raw, ip = "192.0.2.1", token, target = origin, method = body || raw ? "POST" : "GET" } = {}) {
+  const response = await fetchLocal(target + "/api" + path, {
     method, headers: {
       "X-Forwarded-For": ip, Origin: "http://localhost:5176",
       ...(body || raw ? { "Content-Type": "application/json" } : {}),
@@ -150,15 +157,62 @@ function assertLimited(result) {
   assert.match(result.headers.get("cache-control"), /no-store/);
 }
 
+const postMfa = (path, challenge, code, options) => request("/auth/mfa/" + path, { body: { challenge, code }, ...options });
+const fixturePost = (path, body, ip) => request(path, { body, ip });
+
+async function fixtureId(label) {
+  const [[row]] = await admin.execute("SELECT CAST(ma_tk AS CHAR) AS id FROM tai_khoan WHERE email=?", [credentials(label).email]);
+  return row.id;
+}
+
+async function challengeFor(label, ip) {
+  const result = await login(credentials(label), ip);
+  assert.equal(result.status, 202, label);
+  assert.equal(result.data.expiresIn, 180);
+  assert.equal(Object.hasOwn(result.data, "token"), false);
+  return result.data.challenge;
+}
+
+async function enrollFixture(label, ip) {
+  const id = await fixtureId(label);
+  const grant = await fixtureGrant("bootstrap", id);
+  const challenge = await challengeFor(label, ip);
+  const setup = await request("/auth/mfa/enroll/start", { body: { challenge, grant }, ip });
+  assert.equal(setup.status, 200);
+  assert.match(setup.data.qr.slice(0, 40), /^data:image\/png;base64,/);
+  assert.equal((await request("/auth/mfa/enroll/start", { body: { challenge, grant }, ip })).status, 410);
+  const confirmation = await postMfa("enroll/confirm", setup.data.challenge, await fixtureOtp(admin, setup.data.setupKey, -1), { ip });
+  assert.equal(confirmation.status, 200);
+  assert.equal(new Set(confirmation.data.recoveryCodes).size, 8);
+  return { id, secret: setup.data.setupKey, recoveryCodes: confirmation.data.recoveryCodes };
+}
+
+async function startReplica(t, overrides = {}) {
+  const worker = fork(fileURLToPath(new URL("fixtures/admin-mfa-worker.js", import.meta.url)), [join(temp, "mysql")],
+    { env: { ...process.env, ...overrides }, stdio: ["ignore", "ignore", "ignore", "ipc"], windowsHide: true });
+  const exited = once(worker, "exit");
+  const stop = async () => {
+    if (worker.connected) worker.send("stop");
+    await exited;
+  };
+  t.after(stop);
+  const ready = await Promise.race([once(worker, "message").then(([message]) => message), exited.then(() => null)]);
+  assert.ok(ready?.port, "Isolated replica failed to start");
+  return { target: "http://127.0.0.1:" + ready.port, worker, stop };
+}
+
 test("local Admin and Customer JWTs preserve role, signature and expiry checks", { skip }, async () => {
-  const a = await login(credentials("admin"), "192.0.2.2");
+  const a = { data: await fixtureAdminLogin({ sql: admin, request: (path, body, ip) => request(path, { body, ip }),
+    id: 1, ip: "192.0.2.2", password, prepare: false }) };
   const c = await login(credentials("customer"), "192.0.2.3");
-  assert.equal(a.status, 200);
   assert.equal(c.status, 200);
+  adminAccess = a.data.token;
+  customerAccess = c.data.token;
   for (const [result, role] of [[a, "ADMIN"], [c, "CUSTOMER"]]) {
-    const claims = jwt.verify(result.data.token, fixtureSecret, { algorithms: ["HS256"] });
+    const signingKey = role === "ADMIN" ? Buffer.from(process.env.ADMIN_MFA_JWT_SECRET, "base64url") : fixtureSecret;
+    const claims = jwt.verify(result.data.token, signingKey, { algorithms: ["HS256"] });
     assert.equal(claims.vai_tro, role);
-    assert.equal(claims.exp - claims.iat, 604800);
+    assert.equal(claims.exp - claims.iat, role === "ADMIN" ? 1800 : 604800);
     const me = await request("/auth/me", { token: result.data.token });
     assert.equal(me.status, 200);
     assert.equal(me.data.user.vai_tro, role);
@@ -301,4 +355,268 @@ test("password update enforces identity quota, Unicode bytes and legacy session 
   const result = await login(credentials("legacy-change", unicode72), "203.0.113.24");
   assert.equal(result.status, 200);
   assert.equal((await request("/auth/me", { token: result.data.token })).status, 200);
+});
+
+test("migration 012 creates five InnoDB tables and keeps unenrolled Admin closed", { skip }, async () => {
+  const [tables] = await admin.query(`SELECT TABLE_NAME name, ENGINE engine FROM information_schema.tables
+    WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME LIKE 'admin_mfa_%' ORDER BY TABLE_NAME`);
+  assert.deepEqual(tables.map(row => row.name), ["admin_mfa_audit", "admin_mfa_challenges", "admin_mfa_otp_uses",
+    "admin_mfa_recovery_codes", "admin_mfa_state"]);
+  assert.ok(tables.every(row => row.engine === "InnoDB"));
+  const ip = "198.51.100.65";
+  const challenge = await challengeFor("admin-deny", ip);
+  assert.equal((await request("/auth/mfa/enroll/start", { body: { challenge, grant: "x".repeat(43) }, ip })).status, 401);
+  assert.equal((await postMfa("verify", challenge, "000000", { ip })).status, 401);
+  const legacyAdmin = jwt.sign({ ma_tk: await fixtureId("admin-deny"), vai_tro: "ADMIN" }, fixtureSecret, { expiresIn: 900 });
+  const routes = [
+    ["GET", "/products/admin"], ["GET", "/products/admin/1"], ["POST", "/products/quick-option"],
+    ["PUT", "/products/1"], ["DELETE", "/products/1"], ["PATCH", "/products/1/restore"],
+    ["POST", "/categories"], ["PUT", "/categories/1"], ["PATCH", "/categories/1/hide"], ["PATCH", "/categories/1/restore"],
+    ...["clothing-rack", "banners", "vouchers"].flatMap(name => [
+      ["GET", "/" + name + "/admin"], ["POST", "/" + name + "/admin"],
+      ["PUT", "/" + name + "/admin/1"], ["DELETE", "/" + name + "/admin/1"],
+      ...((name === "vouchers" ? ["status"] : ["visibility", "order"]).map(part => ["PATCH", "/" + name + "/admin/1/" + part])),
+    ]),
+    ["GET", "/store-settings/admin"], ["PUT", "/store-settings/admin"], ["GET", "/inventory"], ["GET", "/inventory/stats"],
+    ["PATCH", "/inventory/1"], ["GET", "/dashboard/stats"], ["GET", "/customers"], ["GET", "/customers/1"],
+    ["GET", "/customers/stats"], ["GET", "/orders"], ["GET", "/orders/stats"], ["GET", "/orders/1"],
+    ["PATCH", "/orders/1/status"], ["POST", "/orders/1/shipments"], ["GET", "/orders/1/shipments"],
+    ["GET", "/orders/1/shipments/1"], ["POST", "/orders/1/shipments/1/reconcile"], ["POST", "/orders/1/shipments/1/cancel"],
+    ["GET", "/orders/1/shipments/1/cancel-attempts/1"], ["POST", "/orders/1/shipments/1/cancel-attempts/1/reconcile"],
+    ["GET", "/admin/payments/sepay/transactions"], ["GET", "/admin/payments/sepay/review"], ["GET", "/admin/payments/sepay/transactions/1"],
+  ];
+  for (const [method, path] of routes) {
+    for (const token of [undefined, challenge, legacyAdmin, customerAccess]) {
+      const result = await request(path, { method, token });
+      assert.equal(result.status, token === customerAccess ? 403 : 401, method + " " + path);
+    }
+  }
+  assert.equal((await request("/auth/me", { token: challenge })).status, 401);
+  assert.equal((await request("/customers/stats", { token: adminAccess })).status, 200);
+});
+
+test("two genuine instances reject reuse of one OTP across two challenges and across restart", { skip }, async t => {
+  const { secret } = await enrollFixture("admin-race", "198.51.100.71");
+  const first = await challengeFor("admin-race", "198.51.100.71");
+  const second = await challengeFor("admin-race", "198.51.100.72");
+  const replica = await startReplica(t);
+  const code = await fixtureOtp(admin, secret);
+  const replies = await Promise.all([
+    postMfa("verify", first, code, { ip: "198.51.100.71" }),
+    postMfa("verify", second, code, { target: replica.target, ip: "198.51.100.72" }),
+  ]);
+  assert.deepEqual(replies.map(reply => reply.status).sort(), [200, 401]);
+  const winner = replies.find(reply => reply.status === 200);
+  assert.equal((await request("/auth/me", { target: replica.target, token: winner.data.token })).status, 200);
+  await replica.stop();
+  const restarted = await startReplica(t);
+  assert.equal((await request("/auth/me", { target: restarted.target, token: winner.data.token })).status, 200);
+  assert.equal((await postMfa("verify", replies[0].status === 200 ? first : second, code, { target: restarted.target })).status, 410);
+  assert.equal((await postMfa("verify", replies[0].status === 200 ? second : first, code, { target: restarted.target })).status, 401);
+});
+
+test("two requests against one challenge commit exactly one success", { skip }, async t => {
+  const { secret } = await enrollFixture("admin-same", "198.51.100.81");
+  const challenge = await challengeFor("admin-same", "198.51.100.82");
+  const replica = await startReplica(t);
+  const code = await fixtureOtp(admin, secret);
+  const results = await Promise.all([postMfa("verify", challenge, code), postMfa("verify", challenge, code, { target: replica.target })]);
+  assert.deepEqual(results.map(result => result.status).sort(), [200, 410]);
+});
+
+test("MFA validates purpose, time windows, attempt budgets, and expired storage", { skip }, async () => {
+  const { id, secret } = await enrollFixture("admin-rate", "198.51.100.83");
+  const first = await challengeFor("admin-rate", "198.51.100.83");
+  const second = await challengeFor("admin-rate", "198.51.100.84");
+  assert.equal((await postMfa("enroll/confirm", first, await fixtureOtp(admin, secret))).status, 401);
+  const accepted = await Promise.all([-1, 0, 1].map(offset => fixtureOtp(admin, secret, offset)));
+  const wrong = Array.from({ length: 10 }, (_, i) => String(i).padStart(6, "0")).find(candidate => !accepted.includes(candidate));
+  for (let i = 1; i <= 5; i++) {
+    const failure = await postMfa("verify", first, wrong);
+    assert.equal(failure.status, i === 5 ? 410 : 401);
+    assert.doesNotMatch(JSON.stringify(failure.data), /mat_khau|otp_mac|setupKey|token_hash/i);
+  }
+  for (let i = 1; i <= 5; i++) {
+    const failure = await postMfa("verify", second, wrong);
+    if (i === 5) assertLimited(failure);
+    else assert.equal(failure.status, 401);
+  }
+  const third = await challengeFor("admin-rate", "198.51.100.85");
+  assertLimited(await postMfa("verify", third, await fixtureOtp(admin, secret)));
+  await admin.execute(`UPDATE admin_mfa_state SET failed_window_started_at=UTC_TIMESTAMP(6)-INTERVAL 11 MINUTE
+    WHERE ma_tk=?`, [id]);
+  assert.equal((await postMfa("verify", third, await fixtureOtp(admin, secret))).status, 200);
+  await admin.execute(`UPDATE admin_mfa_challenges SET created_at=UTC_TIMESTAMP(6)-INTERVAL 10 MINUTE,
+    expires_at=UTC_TIMESTAMP(6)-INTERVAL 1 MINUTE WHERE ma_tk=?`, [id]);
+  await admin.execute("UPDATE admin_mfa_otp_uses SET expires_at=UTC_TIMESTAMP(6)-INTERVAL 1 SECOND WHERE ma_tk=?", [id]);
+  const { cleanupAdminMfa } = await import("../src/services/admin-mfa.service.js");
+  await cleanupAdminMfa();
+  for (const table of ["admin_mfa_challenges", "admin_mfa_otp_uses"]) {
+    const [[row]] = await admin.execute("SELECT COUNT(*) AS n FROM " + table + " WHERE ma_tk=?", [id]);
+    assert.equal(row.n, 0);
+  }
+});
+
+test("CLI reset requires an independent grant and revokes all prior MFA evidence", { skip }, async () => {
+  const id = await fixtureId("admin-reset");
+  const ip = "198.51.100.87";
+  const previous = await fixtureAdminLogin({ sql: admin, request: fixturePost, id, password, ip, prepare: false });
+  const { runOperator } = await import("../scripts/admin-mfa-operator.mjs");
+  await assert.rejects(runOperator(["reset"], { isTTY: false }), /INTERACTIVE_OPERATOR_REQUIRED/);
+  await assert.rejects(runOperator(["reset", "--account", id, "--database", "fixture-wrong",
+    "--environment", "fixture", "--ticket", "fixture-ticket"], { isTTY: true }), /VERIFY_ACCOUNT/);
+  assert.equal((await request("/auth/me", { token: previous.token })).status, 200);
+  const stale = await challengeFor("admin-reset", "198.51.100.88");
+  const grant = await fixtureGrant("reset", id);
+  assert.equal((await request("/auth/me", { token: previous.token })).status, 401);
+  assert.equal((await postMfa("verify", stale, await fixtureOtp(admin, previous.secret, 1))).status, 410);
+  const fresh = await challengeFor("admin-reset", "198.51.100.89");
+  assert.equal((await postMfa("recover", fresh, previous.recoveryCodes[0])).status, 401);
+  const setup = await request("/auth/mfa/enroll/start", { body: { challenge: fresh, grant } });
+  assert.equal(setup.status, 200);
+  assert.equal((await postMfa("enroll/confirm", setup.data.challenge, await fixtureOtp(admin, setup.data.setupKey, -1))).status, 200);
+  const [events] = await admin.execute(`SELECT event_type,actor_kind,approval_ref FROM admin_mfa_audit
+    WHERE target_ma_tk=? AND event_type='RESET_GRANT'`, [id]);
+  assert.deepEqual(events, [{ event_type: "RESET_GRANT", actor_kind: "OPERATOR", approval_ref: "fixture-ticket" }]);
+});
+
+test("recovery consumes one code across instances and requires a new verified factor", { skip }, async t => {
+  const fixture = await enrollFixture("admin-recovery", "198.51.100.91");
+  const first = await challengeFor("admin-recovery", "198.51.100.91");
+  const second = await challengeFor("admin-recovery", "198.51.100.92");
+  const replica = await startReplica(t);
+  const code = fixture.recoveryCodes[0];
+  const replies = await Promise.all([
+    postMfa("recover", first, code), postMfa("recover", second, code, { target: replica.target }),
+  ]);
+  assert.deepEqual(replies.map(result => result.status).sort(), [200, 410]);
+  const enrollment = replies.find(result => result.status === 200).data;
+  assert.equal(enrollment.token, undefined);
+  assert.equal((await request("/auth/me", { token: enrollment.challenge })).status, 401);
+  const third = await challengeFor("admin-recovery", "198.51.100.93");
+  assert.equal((await postMfa("recover", third, code)).status, 401);
+  assert.equal((await postMfa("enroll/confirm", enrollment.challenge, await fixtureOtp(admin, enrollment.setupKey, -1))).status, 200);
+  const [[{ count }]] = await admin.execute("SELECT COUNT(*) AS count FROM admin_mfa_recovery_codes WHERE ma_tk=?", [fixture.id]);
+  assert.equal(count, 8);
+});
+
+test("device replacement and recovery-code regeneration revoke old Admin sessions", { skip }, async () => {
+  const id = await fixtureId("admin-rotate");
+  const previous = await fixtureAdminLogin({ sql: admin, request: fixturePost, id, password, ip: "198.51.100.95", prepare: false });
+  const manage = { token: previous.token, ip: "198.51.100.95" };
+  assert.equal((await request("/auth/mfa/manage/challenge", { ...manage, body: { action: "rotate", password: "wrong" } })).status, 401);
+  const starter = await request("/auth/mfa/manage/challenge", { ...manage, body: { action: "rotate", password } });
+  assert.equal(starter.status, 200);
+  const rotation = await postMfa("manage/rotate", starter.data.challenge, await fixtureOtp(admin, previous.secret, 1), manage);
+  assert.equal(rotation.status, 200);
+  assert.equal((await request("/auth/me", { token: previous.token })).status, 200);
+  const activated = await postMfa("enroll/confirm", rotation.data.challenge, await fixtureOtp(admin, rotation.data.setupKey, -1));
+  assert.equal(activated.status, 200);
+  assert.equal((await request("/auth/me", { token: previous.token })).status, 401);
+  const loginProof = await challengeFor("admin-rotate", "198.51.100.96");
+  const verified = await postMfa("verify", loginProof, await fixtureOtp(admin, rotation.data.setupKey));
+  assert.equal(verified.status, 200);
+  const newManage = { token: verified.data.token, ip: "198.51.100.96" };
+  const regen = await request("/auth/mfa/manage/challenge", { ...newManage, body: { action: "recoveryCodes", password } });
+  assert.equal(regen.status, 200);
+  const codes = await postMfa("manage/recovery-codes", regen.data.challenge, await fixtureOtp(admin, rotation.data.setupKey, 1), newManage);
+  assert.equal(codes.status, 200);
+  assert.equal(codes.data.recoveryCodes.length, 8);
+  assert.equal((await request("/auth/me", { token: verified.data.token })).status, 401);
+  const newChallenge = await challengeFor("admin-rotate", "198.51.100.97");
+  for (const code of [previous.recoveryCodes[0], activated.data.recoveryCodes[0]]) {
+    assert.equal((await postMfa("recover", newChallenge, code)).status, 401);
+  }
+});
+
+test("expired challenge, missing/wrong key and lost DB fail closed on an isolated replica", { skip }, async t => {
+  const id = await fixtureId("admin-issue");
+  const current = await fixtureAdminLogin({ sql: admin, request: fixturePost, id, password, ip: "198.51.100.98", prepare: false });
+  const stale = await challengeFor("admin-issue", "198.51.100.99");
+  const { digestChallenge } = await import("../src/services/admin-mfa-crypto.js");
+  await admin.execute(`UPDATE admin_mfa_challenges SET created_at=UTC_TIMESTAMP(6)-INTERVAL 4 MINUTE,
+    expires_at=UTC_TIMESTAMP(6)-INTERVAL 1 MINUTE WHERE token_hash=?`, [digestChallenge(stale)]);
+  assert.equal((await postMfa("verify", stale, await fixtureOtp(admin, current.secret, 1))).status, 410);
+  const { readAdminMfaConfig } = await import("../src/config/admin-mfa.js");
+  assert.throws(() => readAdminMfaConfig({ ...process.env, ADMIN_MFA_ENCRYPTION_KEYS: "" }), /ADMIN_MFA_ENCRYPTION_KEYS/);
+  const missing = await startReplica(t, { ADMIN_MFA_ACTIVE_KEY_ID: "next",
+    ADMIN_MFA_ENCRYPTION_KEYS: JSON.stringify({ next: randomBytes(32).toString("base64url") }) });
+  assert.equal((await request("/auth/me", { target: missing.target, token: current.token })).status, 503);
+  const wrong = await startReplica(t, { ADMIN_MFA_ENCRYPTION_KEYS:
+    JSON.stringify({ "fixture-key": randomBytes(32).toString("base64url") }) });
+  assert.equal((await request("/auth/me", { target: wrong.target, token: current.token })).status, 503);
+  const replica = await startReplica(t);
+  const ack = once(replica.worker, "message");
+  replica.worker.send("db-down");
+  assert.deepEqual((await ack)[0], { disconnected: true });
+  assert.equal((await request("/auth/me", { target: replica.target, token: current.token })).status, 503);
+});
+
+test("Google mock rejects both an existing Admin email and a linked Admin identity", { skip }, async () => {
+  const id = await fixtureId("admin-deny");
+  const email = credentials("admin-deny").email;
+  googleFixtures.set("fixture.google.adminemail", { sub: "9991", email, hd: "example.test" });
+  googleFixtures.set("fixture.google.adminlink", { sub: "9992", email, hd: "example.test" });
+  await admin.execute("INSERT INTO tai_khoan_mang_xa_hoi VALUES (?,'GOOGLE','9992')", [id]);
+  for (const [i, value] of ["fixture.google.adminemail", "fixture.google.adminlink"].entries()) {
+    const result = await request("/auth/google", { body: { credential: value }, ip: "203.0.113." + (80 + i) });
+    assert.equal(result.status, 401);
+    assert.equal(result.data.token, undefined);
+  }
+});
+
+test("TOTP tolerance and an audit write failure preserve the single-commit invariant", { skip }, async () => {
+  const { findTotpStep } = await import("../src/services/admin-mfa-crypto.js");
+  // Public RFC 6238 SHA-1 test seed and the six-digit truncation of its step-1 result.
+  const rfcSeed = "GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ";
+  for (const epoch of [29, 59, 89]) assert.equal(await findTotpStep(rfcSeed, "287082", epoch), 1);
+  assert.equal(await findTotpStep(rfcSeed, "287082", 119), null);
+  const ip = "198.51.100.105";
+  const { id, secret } = await enrollFixture("admin-audit", ip);
+  const challenge = await challengeFor("admin-audit", ip);
+  const code = await fixtureOtp(admin, secret);
+  assert.match(id, /^[0-9]+$/);
+  await admin.query(`CREATE TRIGGER fixture_audit_failure BEFORE INSERT ON admin_mfa_audit
+    FOR EACH ROW BEGIN IF NEW.target_ma_tk=${id} AND NEW.event_type='LOGIN_TOTP' THEN
+      SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='fixture-audit-unavailable'; END IF; END`);
+  try {
+    const failed = await postMfa("verify", challenge, code, { ip });
+    assert.equal(failed.status, 503);
+    assert.equal(failed.data.token, undefined);
+    assert.doesNotMatch(JSON.stringify(failed.data), /fixture-audit-unavailable/);
+  } finally { await admin.query("DROP TRIGGER fixture_audit_failure"); }
+  assert.equal((await postMfa("verify", challenge, code, { ip })).status, 200);
+  assert.equal((await postMfa("verify", challenge, code, { ip })).status, 410);
+});
+
+test("Admin JWT claims, account changes and ciphertext swaps cannot authorize a session", { skip }, async () => {
+  const id = await fixtureId("admin-profile");
+  const ip = "198.51.100.110";
+  const { token, secret } = await fixtureAdminLogin({ sql: admin, request: fixturePost, id, password, ip, prepare: false });
+  const payload = jwt.decode(token);
+  const signingKey = Buffer.from(process.env.ADMIN_MFA_JWT_SECRET, "base64url");
+  for (const override of [{ iss: "fixture-other" }, { aud: "customer-api" }, { amr: ["pwd"] },
+    { token_use: "challenge" }, { mfa_version: "999999" }, { exp: payload.iat - 1 }]) {
+    const rejected = jwt.sign({ ...payload, ...override }, signingKey, { algorithm: "HS256" });
+    assert.equal((await request("/auth/me", { token: rejected })).status, 401);
+  }
+  const [[original]] = await admin.execute("SELECT secret_ciphertext,secret_iv,secret_tag FROM admin_mfa_state WHERE ma_tk=?", [id]);
+  await admin.execute(`UPDATE admin_mfa_state a JOIN admin_mfa_state b ON b.ma_tk=1
+    SET a.secret_ciphertext=b.secret_ciphertext,a.secret_iv=b.secret_iv,a.secret_tag=b.secret_tag WHERE a.ma_tk=?`, [id]);
+  assert.equal((await request("/auth/me", { token })).status, 503);
+  await admin.execute("UPDATE admin_mfa_state SET secret_ciphertext=?,secret_iv=?,secret_tag=? WHERE ma_tk=?",
+    [original.secret_ciphertext, original.secret_iv, original.secret_tag, id]);
+  assert.equal((await request("/auth/me", { token })).status, 200);
+  const loginProof = await challengeFor("admin-profile", "198.51.100.111");
+  await admin.execute("UPDATE tai_khoan SET mat_khau=? WHERE ma_tk=?", [await bcrypt.hash("Changed fixture password", 10), id]);
+  assert.equal((await request("/auth/me", { token })).status, 401);
+  assert.equal((await postMfa("verify", loginProof, await fixtureOtp(admin, secret, 1))).status, 410);
+});
+
+test("browser Admin bootstrap, OTP, recovery, rotation and responsive screenshots", {
+  skip: skip || (!process.env.EVA_MFA_PLAYWRIGHT_MODULE || !process.env.EVA_MFA_CHROME_PATH) && "Set the Playwright module and Chrome paths",
+  timeout: 120000,
+}, async () => {
+  const { verifyMfaBrowser } = await import("./fixtures/admin-mfa-browser.js");
+  await verifyMfaBrowser({ apiOrigin: origin, admin, password, id: await fixtureId("admin-ui") });
 });

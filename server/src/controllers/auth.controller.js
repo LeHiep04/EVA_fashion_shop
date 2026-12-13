@@ -8,6 +8,8 @@ import { loginWithGoogle, googleEnabled, readGoogleIdentity } from "../services/
 import { AccountError, changeCustomerPassword, updateCustomerProfile } from "../services/profile.service.js";
 import { authRateLimited } from "../middlewares/auth-rate-limit.js";
 import { isExistingPassword, isNewPassword } from "../utils/auth-input.js";
+import { sendMfaError } from "./admin-mfa.controller.js";
+import { MfaError } from "../services/admin-mfa-store.js";
 
 export const registerAccount = async (req, res) => {
   try {
@@ -66,12 +68,14 @@ export const loginAccount = async (req, res) => {
 
     const result = await login({ email, mat_khau });
 
+    if (result.mfaRequired) return res.status(202).json({ success: true, ...result });
     return res.json({
       success: true,
       message: "Đăng nhập thành công.",
       ...result,
     });
   } catch (error) {
+    if (error instanceof MfaError && error.status !== 401) return sendMfaError(res, error);
     const invalid = error.status === 401;
     return res.status(invalid ? 401 : 500).json({
       success: false,
