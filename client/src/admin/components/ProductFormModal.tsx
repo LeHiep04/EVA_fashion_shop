@@ -617,6 +617,11 @@ function ProductFormModal({
       return;
     }
 
+    if (sizeGuides.some(guide => !variants.some(v => Number(v.ma_size) === Number(guide.ma_size)))) {
+      setError("Bảng size phải thuộc kích thước của biến thể sản phẩm.");
+      return;
+    }
+
     const invalidSizeGuide = sizeGuides.some(
       (item) =>
         !item.ma_size ||
@@ -1263,7 +1268,7 @@ function ProductFormModal({
 
               {sizeGuides.length === 0 ? (
                 <p className="product-form-hint">
-                  Chưa có dữ liệu tư vấn size. Mày có thể thêm bảng size
+                  Chưa có dữ liệu tư vấn size. Bạn có thể thêm bảng size
                   nếu muốn chatbot tư vấn kích thước cho sản phẩm này.
                 </p>
               ) : (
@@ -1299,7 +1304,7 @@ function ProductFormModal({
                           required
                         >
                           <option value="">Chọn size</option>
-                          {options.sizes.map((size) => (
+                          {options.sizes.filter(size => variants.some(v => Number(v.ma_size) === Number(size.ma_size)) || Number(item.ma_size) === Number(size.ma_size)).map((size) => (
                             <option
                               key={size.ma_size}
                               value={size.ma_size}

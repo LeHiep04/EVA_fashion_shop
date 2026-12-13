@@ -1,3 +1,4 @@
+import { getPublicSizeGuides } from "../services/product-size.service.js";
 import db from "../config/database.js";
 import fs from "fs/promises";
 import {
@@ -85,7 +86,7 @@ export async function getProductById(req, res) {
       activeCampaigns
     );
 
-    const [variantResult, imageResult] = await Promise.all([
+    const [variantResult, imageResult, sizeGuides] = await Promise.all([
       db.query(
         `
           SELECT
@@ -118,6 +119,7 @@ export async function getProductById(req, res) {
          ORDER BY la_anh_chinh DESC, thu_tu ASC, ma_anh ASC`,
         [product.ma_sp]
       ),
+      getPublicSizeGuides(product.ma_sp),
     ]);
     const [variants] = variantResult;
     const [images] = imageResult;
@@ -127,6 +129,7 @@ export async function getProductById(req, res) {
       data: {
         ...product,
         hinh_anh: images[0]?.url_anh ?? null,
+        sizeGuides,
         variants,
         images,
       },
@@ -440,6 +443,10 @@ export async function createProduct(req, res) {
         success: false,
         message: "Sản phẩm cần có ít nhất một biến thể.",
       });
+    }
+
+    if (sizeGuide.some(item => !parsedVariants.some(v => v && Number(v.ma_size) === Number(item.ma_size)))) {
+      return res.status(400).json({ success: false, message: "Bảng size phải thuộc kích thước của biến thể sản phẩm." });
     }
 
     const productPrice = Number(gia);
@@ -888,6 +895,10 @@ export async function updateProduct(req, res) {
       });
     }
 
+    if (sizeGuide.some(item => !variants.some(v => v && Number(v.ma_size) === Number(item.ma_size)))) {
+      return res.status(400).json({ success: false, message: "Bảng size phải thuộc kích thước của biến thể sản phẩm." });
+    }
+
     if (!Array.isArray(existingImageIds)) {
       return res.status(400).json({
         success: false,
@@ -976,13 +987,11 @@ export async function updateProduct(req, res) {
         message: "Không tìm thấy sản phẩm.",
       });
     }
-    // Cập nhật bảng size tư vấn
-    await connection.query(
-      `DELETE FROM bang_size_san_pham WHERE ma_sp = ?`,
-      [id]
-    );
-
-    await saveProductSizeGuide(connection, id, sizeGuide);
+    // Only replace size data when explicitly supplied by the admin form.
+    if (req.body.sizeGuide !== undefined) {
+      await connection.query(`DELETE FROM bang_size_san_pham WHERE ma_sp = ?`, [id]);
+      await saveProductSizeGuide(connection, id, sizeGuide);
+    }
     // Cập nhật thông tin cơ bản
     await connection.query(
       `UPDATE san_pham

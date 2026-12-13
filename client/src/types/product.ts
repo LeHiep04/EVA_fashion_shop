@@ -27,7 +27,22 @@ export interface SaleCampaign {
   gia_tri_giam: number;
 }
 
+export interface ProductSizeGuide {
+  ma_size: number;
+  ten_size: string;
+  chieu_cao_min: number | string | null;
+  chieu_cao_max: number | string | null;
+  can_nang_min: number | string | null;
+  can_nang_max: number | string | null;
+  vong_nguc: number | string | null;
+  vong_eo: number | string | null;
+  ghi_chu: string | null;
+  available?: number | boolean;
+}
+
 export interface Product {
+  huong_dan_bao_quan?: string | null;
+  sizeGuides?: ProductSizeGuide[];
   ma_sp: number;
   ma_dm?: number;
   ten_dm?: string | null;

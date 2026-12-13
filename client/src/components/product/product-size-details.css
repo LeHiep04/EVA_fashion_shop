@@ -1,0 +1,18 @@
+.eva-size-details { margin: 24px 0; border-top: 1px solid #e8e5e3; }
+.eva-size-details details { border-bottom: 1px solid #e8e5e3; padding: 17px 0; }
+.eva-size-details summary { display: flex; align-items: center; gap: 10px; cursor: pointer; list-style: none; font-size: 15px; font-weight: 600; color: #252525; }
+.eva-size-details summary::-webkit-details-marker { display: none; }
+.eva-size-details summary > svg:first-child { color: #ad7180; flex-shrink: 0; }
+.eva-size-chevron { margin-left: auto; color: #777; flex-shrink: 0; }
+.eva-size-details details[open] .eva-size-chevron { transform: rotate(180deg); }
+.eva-care-text { white-space: pre-line; color: #666; font-size: 14px; line-height: 1.85; margin: 14px 0 0; }
+.eva-size-scroll { overflow-x: auto; border: 1px solid #e8e5e3; border-radius: 7px; margin-top: 14px; }
+.eva-size-scroll table { width: 100%; border-collapse: collapse; font-size: 13px; text-align: center; }
+.eva-size-scroll th, .eva-size-scroll td { padding: 10px 12px; border-bottom: 1px solid #e8e5e3; white-space: nowrap; }
+.eva-size-scroll td:last-child { white-space: normal; min-width: 90px; }
+.eva-size-scroll thead { background: #f8f5f3; }
+.eva-size-scroll tbody tr:last-child > * { border-bottom: 0; }
+.eva-size-scroll .eva-size-selected { background: #fbf3f4; }
+.eva-size-selected th { color: #ad596e; }
+.eva-size-scroll th small { display: block; font-size: 10px; font-weight: normal; color: #777; }
+.eva-size-note { color: #777; font-size: 12px; line-height: 1.6; margin: 9px 0 0; }

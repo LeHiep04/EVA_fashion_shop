@@ -1,5 +1,6 @@
-
+import { getPublicSizeGuides } from "./product-size.service.js";
 import db from "../config/database.js";
+import { compareUnsignedIds, readOrderId, serializeOrderId } from "../utils/order-id.js";
 import { getActiveSaleCampaigns, applyActiveSaleToProducts } from "./product-sale.service.js";
 
 const CHAT_PRODUCT_LIMIT = 3;
@@ -13,7 +14,7 @@ const categoryNames = {
 };
 
 const recommendationFields = `
-  sp.ma_sp,
+  CAST(sp.ma_sp AS CHAR) AS ma_sp,
   sp.ma_dm,
   sp.ten_sp,
   sp.gia,
@@ -28,14 +29,14 @@ const recommendationFields = `
 `;
 
 function buildRecommendation(product) {
-  return { ...product, url: `/products/${product.ma_sp}` };
+  return { ...product, ma_sp: serializeOrderId(product.ma_sp), url: `/products/${product.ma_sp}` };
 }
 
 // Lấy danh sách sản phẩm từ MySQL
 export async function getFeaturedProducts() {
   const [products] = await db.query(`
     SELECT
-      sp.ma_sp,
+      CAST(sp.ma_sp AS CHAR) AS ma_sp,
       sp.ma_dm,
       sp.ten_sp,
       sp.mo_ta,
@@ -81,32 +82,9 @@ export async function getProductSizeContext(products) {
     return "Chua co thong tin bang size.";
   }
 
-  const productIds = products.map((product) => product.ma_sp);
-  const placeholders = productIds.map(() => "?").join(",");
-
-  const [sizes] = await db.query(
-    `
-      SELECT
-        sp.ma_sp,
-        sp.ten_sp,
-        kt.ten_size,
-        bss.chieu_cao_min,
-        bss.chieu_cao_max,
-        bss.can_nang_min,
-        bss.can_nang_max,
-        bss.vong_nguc,
-        bss.vong_eo,
-        bss.ghi_chu
-      FROM bang_size_san_pham bss
-      JOIN san_pham sp
-        ON sp.ma_sp = bss.ma_sp
-      JOIN kich_thuoc kt
-        ON kt.ma_size = bss.ma_size
-      WHERE bss.ma_sp IN (${placeholders})
-      ORDER BY sp.ma_sp, kt.ma_size
-    `,
-    productIds
-  );
+  const sizes = (await Promise.all(products.map(async product =>
+    (await getPublicSizeGuides(product.ma_sp)).map(row => ({ ...row, ma_sp: product.ma_sp, ten_sp: product.ten_sp }))
+  ))).flat();
 
   if (!sizes.length) {
     return "Chua co bang size cho cac san pham hien tai.";
@@ -117,6 +95,7 @@ export async function getProductSizeContext(products) {
   Ma san pham: ${size.ma_sp}
   San pham: ${size.ten_sp}
   Size: ${size.ten_size}
+  Còn hàng: ${Number(size.available) ? "Có" : "Không"}
   Chieu cao: ${
         size.chieu_cao_min != null && size.chieu_cao_max != null
           ? `${size.chieu_cao_min} - ${size.chieu_cao_max} cm`
@@ -166,16 +145,16 @@ export async function getChatCatalogProducts({ category, price } = {}) {
       return (price.min == null || (price.includeMin ? amount >= price.min : amount > price.min))
         && (price.max == null || (price.includeMax ? amount <= price.max : amount < price.max));
     })
-    .sort((a, b) => sellingPrice(a) - sellingPrice(b) || a.ma_sp - b.ma_sp)
+    .sort((a, b) => sellingPrice(a) - sellingPrice(b) || compareUnsignedIds(a.ma_sp, b.ma_sp))
     .slice(0, CHAT_PRODUCT_LIMIT)
     .map(buildRecommendation);
 }
 
 export async function getChatProductsByIds(ids) {
-  const uniqueIds = [...new Set(ids)].slice(0, CHAT_PRODUCT_LIMIT);
+  const uniqueIds = [...new Set(ids.map(readOrderId).filter(Boolean))].slice(0, CHAT_PRODUCT_LIMIT);
   if (!uniqueIds.length) return [];
 
-  const placeholders = uniqueIds.map(() => "?").join(", ");
+  const placeholders = uniqueIds.map(() => "CAST(? AS UNSIGNED)").join(", ");
   const [products] = await db.query(
     `
     SELECT ${recommendationFields}

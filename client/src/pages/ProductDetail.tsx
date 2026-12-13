@@ -1,3 +1,4 @@
+import ProductSizeDetails from "../components/product/ProductSizeDetails";
 import { useCallback, useState } from "react";
 import { Link, useParams, useSearchParams } from "react-router-dom";
 import { ArrowLeft, Minus, Plus, ShoppingBag, Sparkles } from "lucide-react";
@@ -252,6 +253,8 @@ function ProductDetailContent({ productId }: { productId: number }) {
               Sản phẩm chưa có thông tin kích thước và màu sắc.
             </p>
           )}
+
+          <ProductSizeDetails product={product} selectedSizeId={currentSizeId} />
 
           <div className="detail-information">
             <p>

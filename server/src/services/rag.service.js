@@ -12,18 +12,15 @@ const EMBEDDING_MODEL =
 
 const VECTOR_SIZE = 768;
 
-if (!process.env.GEMINI_API_KEY) {
-  throw new Error("Thiếu GEMINI_API_KEY trong Environment Variables");
-}
-
-const ai = new GoogleGenAI({
+const ai = process.env.GEMINI_API_KEY ? new GoogleGenAI({
   vertexai: false,
   apiKey: process.env.GEMINI_API_KEY,
   httpOptions: { timeout: 10000, retryOptions: { attempts: 1 } },
-});
+}) : null;
 
 // Tạo vector câu hỏi bằng Gemini Embedding
 async function createEmbedding(question) {
+  if (!ai) throw new Error("Gemini chưa được cấu hình");
   await reserveProviderCall();
   const response = await ai.models.embedContent({
     model: EMBEDDING_MODEL,
