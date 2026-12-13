@@ -9,7 +9,7 @@ import StorefrontPageBoundary from "./StorefrontPageBoundary";
 import { FlashSaleContext, useFlashSaleSchedule } from "../../hooks/useFlashSale";
 import "../../styles/storefront-transition.css";
 
-const MainLayout = () => {
+const MainLayout = ({ showChatbot = true }: { showChatbot?: boolean }) => {
   const { pathname } = useLocation();
   const flashSale = useFlashSaleSchedule();
 
@@ -29,7 +29,7 @@ const MainLayout = () => {
         </main>
 
         <Footer />
-        <Chatbot />
+        {showChatbot && <Chatbot />}
       </FlashSaleContext.Provider>
     </StoreSettingsProvider>
   );

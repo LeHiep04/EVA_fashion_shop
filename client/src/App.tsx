@@ -81,9 +81,11 @@ function App() {
 
             {/* Khu vực thanh toán */}
             <Route element={<ProtectedRoute allowedRoles={["CUSTOMER"]} />}>
-              <Route element={<MainLayout />}>
+              <Route element={<MainLayout showChatbot={false} />}>
                 <Route path="/checkout" element={<Checkout />} />
                 <Route path="/checkout/sepay/:id" element={<SepayPayment />} />
+              </Route>
+              <Route element={<MainLayout />}>
                 <Route path="/checkout/success" element={<OrderSuccess />} />
                 <Route path="/addresses" element={<Addresses />} />
                 <Route path="/profile" element={<Profile />} />

@@ -18,6 +18,7 @@ interface ChatMessage {
 interface ChatSession {
   isOpen: boolean;
   isLoading: boolean;
+  draft: string;
   messages: ChatMessage[];
 }
 
@@ -25,6 +26,7 @@ let nextMessageId = 2;
 let chatSession: ChatSession = {
   isOpen: false,
   isLoading: false,
+  draft: "",
   messages: [
     {
       id: 1,
@@ -89,8 +91,7 @@ function ChatbotProductCard({ product }: { product: RecommendedProduct }) {
 }
 
 const Chatbot = () => {
-  const { isOpen, isLoading, messages } = useSyncExternalStore(subscribeToChat, getChatSession);
-  const [message, setMessage] = useState("");
+  const { isOpen, isLoading, draft, messages } = useSyncExternalStore(subscribeToChat, getChatSession);
   const messagesEndRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -100,7 +101,7 @@ const Chatbot = () => {
   }, [isOpen, messages, isLoading]);
 
   const handleSendMessage = async () => {
-    const content = message.trim();
+    const content = chatSession.draft.trim();
     if (!content || chatSession.isLoading) return;
 
     const history = chatSession.messages
@@ -114,8 +115,8 @@ const Chatbot = () => {
     updateChatSession({
       messages: [...chatSession.messages, { id: nextMessageId++, role: "user", content }],
       isLoading: true,
+      draft: "",
     });
-    setMessage("");
 
     let reply: ChatMessage;
     try {
@@ -220,8 +221,8 @@ const Chatbot = () => {
 
           <div className="chatbot-input-area">
             <textarea
-              value={message}
-              onChange={(event) => setMessage(event.target.value)}
+              value={draft}
+              onChange={(event) => updateChatSession({ draft: event.target.value })}
               onKeyDown={handleKeyDown}
               placeholder="Nhập câu hỏi tư vấn thời trang..."
               rows={1}
@@ -231,7 +232,7 @@ const Chatbot = () => {
             <button
               className="chatbot-send"
               onClick={() => void handleSendMessage()}
-              disabled={!message.trim() || isLoading}
+              disabled={!draft.trim() || isLoading}
               aria-label="Gửi tin nhắn"
             >
               <Send size={18} />
