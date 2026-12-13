@@ -45,7 +45,7 @@ export interface LoginData {
 }
 
 export async function registerAccount(data: RegisterData) {
-  const response = await api.post<AuthResponse>("/auth/register", data);
+  const response = await api.post<Pick<AuthResponse, "success" | "message">>("/auth/register", data);
 
   if (!response.data.success) {
     throw new Error(response.data.message || "Đăng ký thất bại.");

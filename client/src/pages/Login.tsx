@@ -5,6 +5,7 @@ import { Eye, EyeOff } from "lucide-react";
 import SocialLogin from "../components/auth/SocialLogin";
 import AuthLayout from "../components/auth/AuthLayout";
 import { useAuth } from "../contexts/useAuth";
+import { useAuthRequest } from "../hooks/useAuthRequest";
 
 const Login = () => {
   const { login } = useAuth();
@@ -13,8 +14,7 @@ const Login = () => {
   const [email, setEmail] = useState("");
   const [matKhau, setMatKhau] = useState("");
   const [showPassword, setShowPassword] = useState(false);
-  const [error, setError] = useState("");
-  const [loading, setLoading] = useState(false);
+  const { run, error, loading, waiting } = useAuthRequest();
   const [passwordChanged] = useState(() => {
     try { return sessionStorage.getItem("eva_password_changed") === "1"; } catch { return false; }
   });
@@ -25,30 +25,14 @@ const Login = () => {
 
   const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    setError("");
-    setLoading(true);
-
-    try {
+    await run(async () => {
       await login({
         email,
         mat_khau: matKhau,
       });
 
       navigate("/");
-    } catch (err) {
-      const error = err as {
-        response?: { data?: { message?: string } };
-        message?: string;
-      };
-
-      setError(
-        error.response?.data?.message ||
-        error.message ||
-        "Đăng nhập thất bại. Vui lòng thử lại."
-      );
-    } finally {
-      setLoading(false);
-    }
+    }, "Đăng nhập thất bại. Vui lòng thử lại.");
   };
     const location = useLocation();
 
@@ -65,7 +49,7 @@ const Login = () => {
       footerLinkText="Đăng ký ngay"
     >
       <form className="auth-form" onSubmit={handleSubmit}>
-        {error && <div className="auth-error">{error}</div>}
+        {error && <div className="auth-error" role="alert">{error}</div>}
         {successMessage && (
         <div className="auth-success">{successMessage}</div>
         )}
@@ -117,7 +101,7 @@ const Login = () => {
         <button
           type="submit"
           className="auth-submit"
-          disabled={loading}
+          disabled={loading || waiting}
         >
           {loading ? "ĐANG ĐĂNG NHẬP..." : "ĐĂNG NHẬP"}
         </button>

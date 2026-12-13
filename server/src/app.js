@@ -20,10 +20,13 @@ import adminSepayRoutes from "./routes/admin-sepay.routes.js";
 import voucherRoutes from "./routes/voucher.routes.js";
 import dashboardRoutes from "./routes/dashboard.routes.js";
 import { errorMiddleware } from "./middlewares/error.middleware.js";
+import { readAuthRateConfig } from "./config/auth-rate-limit.js";
 import path from "path";
 import { fileURLToPath } from "url";
 
 const app = express();
+const { trustedProxies } = readAuthRateConfig();
+app.set("trust proxy", trustedProxies.length ? trustedProxies : false);
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
@@ -84,6 +87,7 @@ app.use(
 );
 
 app.use("/api/try-on", tryOnRoutes);
+app.use("/api/auth", authRoutes);
 
 const parseJson = express.json({ limit: "1mb" });
 app.use((req, res, next) => {
@@ -98,9 +102,6 @@ app.get("/", (req, res) => {
 
 // API AI và chatbot
 app.use("/api/ai", aiRoutes);
-
-// API xác thực tài khoản
-app.use("/api/auth", authRoutes);
 
 // API sản phẩm
 app.use("/api/products", productRoutes);

@@ -4,6 +4,8 @@ import { useNavigate } from "react-router-dom";
 
 import AuthLayout from "../components/auth/AuthLayout";
 import { useAuth } from "../contexts/useAuth";
+import { useAuthRequest } from "../hooks/useAuthRequest";
+import { isNewPassword } from "../utils/authPassword";
 
 const Register = () => {
   const { register } = useAuth();
@@ -15,26 +17,25 @@ const Register = () => {
   const [matKhau, setMatKhau] = useState("");
   const [xacNhanMatKhau, setXacNhanMatKhau] = useState("");
 
-  const [error, setError] = useState("");
-  const [loading, setLoading] = useState(false);
+  const [validationError, setValidationError] = useState("");
+  const { run, error, loading, waiting } = useAuthRequest();
 
   const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    setError("");
+    if (loading || waiting) return;
+    setValidationError("");
 
-    if (matKhau.length < 8) {
-      setError("Mật khẩu phải có ít nhất 8 ký tự.");
+    if (!isNewPassword(matKhau)) {
+      setValidationError("Mật khẩu cần ít nhất 8 ký tự và tối đa 72 byte.");
       return;
     }
 
     if (matKhau !== xacNhanMatKhau) {
-      setError("Mật khẩu xác nhận không khớp.");
+      setValidationError("Mật khẩu xác nhận không khớp.");
       return;
     }
 
-    setLoading(true);
-
-    try {
+    await run(async () => {
       await register({
         ho_ten: hoTen,
         email,
@@ -43,22 +44,9 @@ const Register = () => {
       });
 
       navigate("/login", {
-        state: { message: "Đăng ký thành công! Hãy đăng nhập để tiếp tục." },
+        state: { message: "Đã tiếp nhận yêu cầu. Vui lòng thử đăng nhập hoặc kiểm tra lại thông tin." },
       });
-    } catch (err) {
-      const error = err as {
-        response?: { data?: { message?: string } };
-        message?: string;
-      };
-
-      setError(
-        error.response?.data?.message ||
-        error.message ||
-        "Đăng ký thất bại. Vui lòng thử lại."
-      );
-    } finally {
-      setLoading(false);
-    }
+    }, "Đăng ký thất bại. Vui lòng thử lại.");
   };
 
   return (
@@ -70,7 +58,7 @@ const Register = () => {
       footerLinkText="Đăng nhập"
     >
       <form className="auth-form" onSubmit={handleSubmit}>
-        {error && <div className="auth-error">{error}</div>}
+        {(validationError || error) && <div className="auth-error" role="alert">{validationError || error}</div>}
 
         <div className="auth-field">
           <label htmlFor="register-name">Họ và tên</label>
@@ -144,7 +132,7 @@ const Register = () => {
         <button
           type="submit"
           className="auth-submit"
-          disabled={loading}
+          disabled={loading || waiting}
         >
           {loading ? "ĐANG TẠO TÀI KHOẢN..." : "ĐĂNG KÝ"}
         </button>

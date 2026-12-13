@@ -1,7 +1,8 @@
 import bcrypt from "bcrypt";
 import db from "../config/database.js";
 import { getCurrentUser, SALT_ROUNDS } from "./auth.service.js";
-import { accountHasPassword, accountIdSql, bcryptHash, localPasswordPrefix } from "./auth-session.js";
+import { accountHasPassword, accountIdSql, bcryptHash, canComparePassword, localPasswordPrefix } from "./auth-session.js";
+import { isExistingPassword, isNewPassword } from "../utils/auth-input.js";
 
 export class AccountError extends Error {
   constructor(status, message) { super(message); this.status = status; }
@@ -52,8 +53,7 @@ export async function updateCustomerProfile(id, body) {
 export async function changeCustomerPassword(id, body) {
   requireFields(body, passwordFields);
   const { mat_khau_cu: old, mat_khau_moi: next, xac_nhan_mat_khau: confirmation } = body;
-  if (typeof old !== "string" || !old || Buffer.byteLength(old) > 1024 || typeof next !== "string" ||
-      [...next].length < 8 || Buffer.byteLength(next) > 72 || !next.trim() || next.includes("\0") || next !== confirmation) {
+  if (!isExistingPassword(old) || !isNewPassword(next) || next !== confirmation) {
     throw new AccountError(400, "Nhập mật khẩu hiện tại và xác nhận mật khẩu mới. Mật khẩu mới cần ít nhất 8 ký tự và tối đa 72 byte.");
   }
   const [[account]] = await db.execute(`SELECT tk.mat_khau, tk.vai_tro,
@@ -63,7 +63,9 @@ export async function changeCustomerPassword(id, body) {
   if (!account) throw new AccountError(403, "Hồ sơ khách hàng không khả dụng.");
   if (!accountHasPassword(account)) throw new AccountError(403, "Tài khoản này đăng nhập bằng Google. Bạn có thể quản lý mật khẩu tại Google.");
   const hash = bcryptHash(account.mat_khau);
-  if (!await bcrypt.compare(old, hash)) throw new AccountError(400, "Mật khẩu hiện tại không chính xác.");
+  if (!canComparePassword(old, account.mat_khau) || !await bcrypt.compare(old, hash)) {
+    throw new AccountError(400, "Mật khẩu hiện tại không chính xác.");
+  }
   if (await bcrypt.compare(next, hash)) throw new AccountError(400, "Mật khẩu mới phải khác mật khẩu hiện tại.");
   const newHash = localPasswordPrefix + await bcrypt.hash(next, SALT_ROUNDS);
   const [result] = await db.execute(`UPDATE tai_khoan SET mat_khau=? WHERE ma_tk=${accountIdSql}

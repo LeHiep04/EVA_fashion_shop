@@ -1,10 +1,13 @@
 
 import db from "../config/database.js";
 import bcrypt from "bcrypt";
-import { accountHasPassword, accountIdSql, bcryptHash, issueAuthToken, localPasswordPrefix } from "./auth-session.js";
+import { randomBytes } from "node:crypto";
+import { accountHasPassword, accountIdSql, bcryptHash, canComparePassword, issueAuthToken, localPasswordPrefix } from "./auth-session.js";
 import { serializeOrderId } from "../utils/order-id.js";
+import { normalizeAuthEmail } from "../utils/auth-input.js";
 
 export const SALT_ROUNDS = 10;
+const dummyPasswordHash = bcrypt.hashSync(randomBytes(32), SALT_ROUNDS);
 
 export const register = async ({
   ho_ten,
@@ -12,41 +15,32 @@ export const register = async ({
   mat_khau,
   so_dien_thoai,
 }) => {
+  // Spend the same bcrypt work whether or not the email or phone already exists.
+  const hashedPassword = await bcrypt.hash(mat_khau, SALT_ROUNDS);
   const connection = await db.getConnection();
 
   try {
     await connection.beginTransaction();
 
-    const normalizedEmail = email.trim().toLowerCase();
+    const normalizedEmail = normalizeAuthEmail(email);
 
     const [existingAccounts] = await connection.query(
       `SELECT ma_tk FROM tai_khoan WHERE email = ?`,
       [normalizedEmail]
     );
 
-    if (existingAccounts.length) {
-      const error = new Error("Email đã được sử dụng.");
-      error.status = 409;
-      throw error;
-    }
-
+    let phoneExists = false;
     if (so_dien_thoai) {
       const [existingPhones] = await connection.query(
         `SELECT ma_kh FROM khach_hang WHERE so_dien_thoai = ?`,
         [so_dien_thoai]
       );
-
-      if (existingPhones.length) {
-        const error = new Error("Số điện thoại đã được sử dụng.");
-        error.status = 409;
-        throw error;
-      }
+      phoneExists = existingPhones.length > 0;
     }
-
-    const hashedPassword = await bcrypt.hash(
-      mat_khau,
-      SALT_ROUNDS
-    );
+    if (existingAccounts.length || phoneExists) {
+      await connection.rollback();
+      return;
+    }
 
     const [accountResult] = await connection.query(
       `INSERT INTO tai_khoan
@@ -66,22 +60,16 @@ export const register = async ({
 
     await connection.commit();
 
-    return {
-      ma_tk,
-      email: normalizedEmail,
-      ho_ten: ho_ten.trim(),
-      vai_tro: "CUSTOMER",
-    };
   } catch (error) {
     await connection.rollback();
-    throw error;
+    if (error.code !== "ER_DUP_ENTRY") throw error;
   } finally {
     connection.release();
   }
 };
 
 export const login = async ({ email, mat_khau }) => {
-  const normalizedEmail = email.trim().toLowerCase();
+  const normalizedEmail = normalizeAuthEmail(email);
 
   const [rows] = await db.execute(
     `SELECT
@@ -101,25 +89,13 @@ export const login = async ({ email, mat_khau }) => {
     [normalizedEmail]
   );
 
-  if (!rows.length) {
-    const error = new Error("Email hoặc mật khẩu không chính xác.");
-    error.status = 401;
-    throw error;
-  }
-
   const account = rows[0];
-
-  const isPasswordValid = accountHasPassword(account) && await bcrypt.compare(mat_khau, bcryptHash(account.mat_khau));
-
-  if (!isPasswordValid) {
+  const hash = account && accountHasPassword(account) && canComparePassword(mat_khau, account.mat_khau)
+    ? bcryptHash(account.mat_khau) : null;
+  const validPassword = await bcrypt.compare(mat_khau, hash ?? dummyPasswordHash);
+  if (!hash || !validPassword || account.trang_thai !== "ACTIVE") {
     const error = new Error("Email hoặc mật khẩu không chính xác.");
     error.status = 401;
-    throw error;
-  }
-
-  if (account.trang_thai !== "ACTIVE") {
-    const error = new Error("Tài khoản đã bị khóa.");
-    error.status = 403;
     throw error;
   }
 

@@ -4,8 +4,11 @@ import {
   login,
   getCurrentUser,
 } from "../services/auth.service.js";
-import { loginWithGoogle, googleEnabled } from "../services/social-auth.service.js";
+import { loginWithGoogle, googleEnabled, readGoogleIdentity } from "../services/social-auth.service.js";
 import { AccountError, changeCustomerPassword, updateCustomerProfile } from "../services/profile.service.js";
+import { authRateLimited } from "../middlewares/auth-rate-limit.js";
+import { isExistingPassword, isNewPassword } from "../utils/auth-input.js";
+
 export const registerAccount = async (req, res) => {
   try {
     const { ho_ten, email, mat_khau, so_dien_thoai } = req.body ?? {};
@@ -17,7 +20,7 @@ export const registerAccount = async (req, res) => {
       });
     }
 
-    if (typeof mat_khau !== "string" || mat_khau.length < 8 || Buffer.byteLength(mat_khau) > 72 || !mat_khau.trim() || mat_khau.includes("\0")) {
+    if (!isNewPassword(mat_khau)) {
       return res.status(400).json({
         success: false,
         message: "Mật khẩu cần ít nhất 8 ký tự và tối đa 72 byte.",
@@ -27,33 +30,26 @@ export const registerAccount = async (req, res) => {
     const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
     if (email.trim().length > 150 || !emailRegex.test(email.trim()) || [...ho_ten.trim()].length > 120 ||
-        (so_dien_thoai && (typeof so_dien_thoai !== "string" || !/^\+?[0-9]{8,15}$/.test(so_dien_thoai)))) {
+        (so_dien_thoai != null && so_dien_thoai !== "" && (typeof so_dien_thoai !== "string" || !/^\+?[0-9]{8,15}$/.test(so_dien_thoai)))) {
       return res.status(400).json({
         success: false,
         message: "Thông tin tài khoản không hợp lệ.",
       });
     }
 
-    const user = await register({
+    await register({
       ho_ten,
       email,
       mat_khau,
       so_dien_thoai,
     });
 
-    return res.status(201).json({
+    return res.status(202).json({
       success: true,
-      message: "Đăng ký tài khoản thành công.",
-      user,
+      message: "Đã tiếp nhận yêu cầu. Vui lòng thử đăng nhập hoặc kiểm tra lại thông tin.",
     });
-  } catch (error) {
-    if (error.code === "ER_DUP_ENTRY") return res.status(409).json({ success: false, message: "Email hoặc số điện thoại đã được sử dụng." });
-    return res.status(error.status || 500).json({
-      success: false,
-      message: error.status
-        ? error.message
-        : "Không thể đăng ký tài khoản.",
-    });
+  } catch {
+    return res.status(500).json({ success: false, message: "Không thể đăng ký tài khoản." });
   }
 };
 
@@ -61,7 +57,7 @@ export const loginAccount = async (req, res) => {
   try {
     const { email, mat_khau } = req.body ?? {};
 
-    if (typeof email !== "string" || !email.trim() || email.trim().length > 150 || typeof mat_khau !== "string" || !mat_khau || Buffer.byteLength(mat_khau) > 1024) {
+    if (typeof email !== "string" || !email.trim() || email.trim().length > 150 || !isExistingPassword(mat_khau)) {
       return res.status(400).json({
         success: false,
         message: "Vui lòng nhập email và mật khẩu.",
@@ -76,11 +72,10 @@ export const loginAccount = async (req, res) => {
       ...result,
     });
   } catch (error) {
-    return res.status(error.status || 500).json({
+    const invalid = error.status === 401;
+    return res.status(invalid ? 401 : 500).json({
       success: false,
-      message: error.status
-        ? error.message
-        : "Không thể đăng nhập.",
+      message: invalid ? "Email hoặc mật khẩu không chính xác." : "Không thể đăng nhập.",
     });
   }
 };
@@ -100,12 +95,15 @@ export const getMe = async (req, res) => {
     });
   }
 };
-export const googleLogin = async (req, res) => {
+export const googleLogin = async (req, res, limitIdentity) => {
   try {
     const { credential } = req.body ?? {};
     if (Object.keys(req.body ?? {}).some(key => key !== "credential")) throw new AccountError(400, "Dữ liệu đăng nhập Google không hợp lệ.");
 
-    const result = await loginWithGoogle(credential);
+    const identity = await readGoogleIdentity(credential);
+    const retry = await limitIdentity(identity.sub);
+    if (retry) return authRateLimited(res, retry);
+    const result = await loginWithGoogle(identity);
 
     return res.json({
       success: true,
@@ -113,12 +111,10 @@ export const googleLogin = async (req, res) => {
       ...result,
     });
   } catch (error) {
-    return res.status(error.status || 500).json({
-      success: false,
-      message: error instanceof AccountError
-        ? error.message
-        : "Không thể đăng nhập bằng Google.",
-    });
+    const status = error instanceof AccountError ? error.status : 500;
+    const publicStatus = [403, 409].includes(status) ? 401 : status;
+    return res.status(publicStatus).json({ success: false,
+      message: "Không thể đăng nhập bằng Google. Vui lòng thử lại hoặc dùng phương thức đăng nhập đã đăng ký." });
   }
 };
 

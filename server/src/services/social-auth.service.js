@@ -8,7 +8,7 @@ const google = new OAuth2Client();
 export const googleEnabled = () => process.env.GOOGLE_LOGIN_ENABLED === "true" &&
   /^[a-z0-9-]+\.apps\.googleusercontent\.com$/i.test(process.env.GOOGLE_CLIENT_ID ?? "");
 
-export async function loginWithGoogle(credential) {
+export async function readGoogleIdentity(credential) {
   if (!googleEnabled()) throw new AccountError(503, "Đăng nhập Google chưa được bật.");
   if (typeof credential !== "string" || credential.length > 8192 || !/^[\w-]+\.[\w-]+\.[\w-]+$/.test(credential)) {
     throw new AccountError(400, "Thông tin xác thực Google không hợp lệ.");
@@ -24,6 +24,11 @@ export async function loginWithGoogle(credential) {
   }
   const email = typeof payload.email === "string" ? payload.email.trim().toLowerCase() : "";
   if (email.length > 150 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new AccountError(401, "Email Google không hợp lệ.");
+  return { ...payload, email };
+}
+
+export async function loginWithGoogle(payload) {
+  const { email } = payload;
   const connection = await db.getConnection();
   try {
     await connection.beginTransaction();

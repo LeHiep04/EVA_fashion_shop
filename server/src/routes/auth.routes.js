@@ -12,16 +12,26 @@ import {
 } from "../controllers/auth.controller.js";
 
 import { authenticateToken, authorizeRoles } from "../middlewares/auth.middleware.js";
+import { readAuthRateConfig } from "../config/auth-rate-limit.js";
+import { createAuthRateLimiter, readAuthEmailIdentity } from "../middlewares/auth-rate-limit.js";
 
 const router = express.Router();
+const limits = createAuthRateLimiter(readAuthRateConfig());
+const parse = express.json({ limit: "16kb", inflate: false });
 router.use((_req, res, next) => { res.set("Cache-Control", "private, no-store"); next(); });
 
-router.post("/register", registerAccount);
-router.post("/login", loginAccount);
-router.post("/google", googleLogin);
+router.post("/register", limits.edge("register"), parse, limits.handle("register", registerAccount, readAuthEmailIdentity));
+router.post("/login", limits.edge("login"), parse, limits.handle("login", loginAccount, readAuthEmailIdentity));
+router.post("/google", limits.edge("google"), parse, limits.handle("google", googleLogin));
 router.get("/google/config", googleConfiguration);
 router.get("/me", authenticateToken, getMe);
-router.put("/me/profile", authenticateToken, authorizeRoles("CUSTOMER"), updateProfile);
-router.put("/me/password", authenticateToken, authorizeRoles("CUSTOMER"), changePassword);
+router.put("/me/profile", express.json({ limit: "1mb" }), authenticateToken, authorizeRoles("CUSTOMER"), updateProfile);
+router.put("/me/password", limits.edge("password"), authenticateToken, authorizeRoles("CUSTOMER"), parse,
+  limits.handle("password", changePassword, req => String(req.user.ma_tk)));
+
+router.use((error, _req, res, next) => {
+  if (res.headersSent || ![400, 413, 415].includes(error.status)) return next(error);
+  res.status(error.status).json({ success: false, message: "Dữ liệu xác thực không hợp lệ." });
+});
 
 export default router;

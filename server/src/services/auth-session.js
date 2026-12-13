@@ -2,6 +2,7 @@ import { createHmac, timingSafeEqual } from "node:crypto";
 import jwt from "jsonwebtoken";
 import db from "../config/database.js";
 import { readOrderId } from "../utils/order-id.js";
+import { isExistingPassword } from "../utils/auth-input.js";
 
 export const localPasswordPrefix = "eva:bcrypt:v1:";
 export const googleOnlyPassword = "eva:google-only:v1";
@@ -14,6 +15,11 @@ export function accountHasPassword(account) {
 
 export function bcryptHash(stored) {
   return stored.startsWith(localPasswordPrefix) ? stored.slice(localPasswordPrefix.length) : stored;
+}
+
+export function canComparePassword(value, stored) {
+  // Unprefixed hashes may have been created before the UTF-8 length limit.
+  return isExistingPassword(value) && (!stored.startsWith(localPasswordPrefix) || Buffer.byteLength(value) <= 72);
 }
 
 function binding(account) {
