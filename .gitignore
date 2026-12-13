@@ -25,3 +25,21 @@ postman/
 server.backup.js
 client_structure.txt
 test-db.js
+
+# Local credentials and private key material
+*.pem
+*.key
+*.p12
+*.pfx
+*.jks
+*.keystore
+*.ppk
+*.kdbx
+credentials.json
+service-account*.json
+secrets.json
+secrets/
+*.sql.gz
+*.sql.bak
+*.dump
+*.bak

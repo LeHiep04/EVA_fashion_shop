@@ -32,7 +32,7 @@ export async function getCategories(req, res) {
       data: categories,
     });
   } catch (error) {
-    console.error("Get categories error:", error);
+    console.error("Get categories error:");
 
     res.status(500).json({
       success: false,
@@ -72,7 +72,7 @@ export async function createCategory(req, res) {
       },
     });
   } catch (error) {
-    console.error("Create category error:", error);
+    console.error("Create category error:");
 
     res.status(error.code === "ER_DUP_ENTRY" ? 409 : 500).json({
       success: false,
@@ -125,7 +125,7 @@ export async function updateCategory(req, res) {
       message: "Cập nhật danh mục thành công.",
     });
   } catch (error) {
-    console.error("Update category error:", error);
+    console.error("Update category error:");
 
     res.status(error.code === "ER_DUP_ENTRY" ? 409 : 500).json({
       success: false,
@@ -163,7 +163,7 @@ export async function hideCategory(req, res) {
       message: "Ẩn danh mục thành công.",
     });
   } catch (error) {
-    console.error("Hide category error:", error);
+    console.error("Hide category error:");
 
     res.status(500).json({
       success: false,
@@ -198,7 +198,7 @@ export async function restoreCategory(req, res) {
       message: "Khôi phục danh mục thành công.",
     });
   } catch (error) {
-    console.error("Restore category error:", error);
+    console.error("Restore category error:");
 
     res.status(500).json({
       success: false,

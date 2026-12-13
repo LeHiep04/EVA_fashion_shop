@@ -5,7 +5,8 @@ import { ShipmentError } from "../utils/shipment-error.js";
 export function errorMiddleware(error, req, res, next) {
   const hasPublicErrorCode = error instanceof ShippingAddressError || error instanceof ShipmentError;
 
-  const statusCode = error.status || error.statusCode || 500;
+  const rawStatus = error.status || error.statusCode;
+  const statusCode = Number.isInteger(rawStatus) && rawStatus >= 400 && rawStatus <= 599 ? rawStatus : 500;
 
   // Chỉ ghi thông tin kỹ thuật an toàn, không ghi toàn bộ error.
   if (!hasPublicErrorCode) {
@@ -46,6 +47,10 @@ export function errorMiddleware(error, req, res, next) {
     message:
       statusCode >= 500
         ? "Đã xảy ra lỗi máy chủ."
-        : error.message || "Yêu cầu không hợp lệ.",
+        : statusCode === 413
+          ? "Nội dung yêu cầu quá lớn."
+          : statusCode === 429
+            ? "Quá nhiều yêu cầu. Vui lòng thử lại sau."
+            : "Yêu cầu không hợp lệ.",
   });
 }

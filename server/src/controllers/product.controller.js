@@ -44,12 +44,12 @@ export async function getProducts(req, res) {
       data: pricedProducts,
     });
   } catch (error) {
-    console.error("Get products error:", error);
+    console.error("Get products error:");
 
     res.status(500).json({
       success: false,
       message: "Không thể lấy danh sách sản phẩm.",
-      detail: error.message,
+
     });
   }
 }
@@ -132,12 +132,12 @@ export async function getProductById(req, res) {
       },
     });
   } catch (error) {
-    console.error("Get product detail error:", error);
+    console.error("Get product detail error:");
 
     return res.status(500).json({
       success: false,
       message: "Không thể tải chi tiết sản phẩm.",
-      detail: error.message,
+
     });
   }
 }
@@ -204,7 +204,7 @@ export async function getProductOptions(req, res) {
       },
     });
   } catch (error) {
-    console.error("Get product options error:", error);
+    console.error("Get product options error:");
 
     res.status(500).json({
       success: false,
@@ -654,12 +654,12 @@ export async function createProduct(req, res) {
 
     await cleanupUploadedImages(uploadedAssetIds);
 
-    console.error("Create product error:", error);
+    console.error("Create product error:");
 
     res.status(500).json({
       success: false,
       message: "Không thể thêm sản phẩm.",
-      detail: error.message,
+
     });
   } finally {
     if (connection) {
@@ -752,12 +752,12 @@ export async function getAdminProductById(req, res) {
       },
     });
   } catch (error) {
-    console.error("Get admin product detail error:", error);
+    console.error("Get admin product detail error:");
 
     res.status(500).json({
       success: false,
       message: "Không thể tải chi tiết sản phẩm.",
-      detail: error.message,
+
     });
   }
 }
@@ -1369,7 +1369,7 @@ export async function updateProduct(req, res) {
 
     await cleanupUploadedImages(uploadedAssetIds);
 
-    console.error("Update product error:", error);
+    console.error("Update product error:");
 
     const statusCode =
       error.status ||
