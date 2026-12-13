@@ -1,4 +1,5 @@
-
+import { reserveProviderCall } from "./ai-budget.js";
+import { boundedText } from "./ai-privacy.js";
 import { GoogleGenAI } from "@google/genai";
 
 import {
@@ -18,14 +19,17 @@ if (!process.env.GEMINI_API_KEY) {
 const ai = new GoogleGenAI({
   vertexai: false,
   apiKey: process.env.GEMINI_API_KEY,
+  httpOptions: { timeout: 10000, retryOptions: { attempts: 1 } },
 });
 
 // Tạo vector câu hỏi bằng Gemini Embedding
 async function createEmbedding(question) {
+  await reserveProviderCall();
   const response = await ai.models.embedContent({
     model: EMBEDDING_MODEL,
     contents: question,
     config: {
+      abortSignal: AbortSignal.timeout(10000),
       taskType: "RETRIEVAL_QUERY",
       outputDimensionality: VECTOR_SIZE,
     },
@@ -50,6 +54,8 @@ async function searchQdrant(vector) {
     `${QDRANT_URL}/collections/${QDRANT_COLLECTION}/points/query`,
     {
       method: "POST",
+      signal: AbortSignal.timeout(10000),
+      redirect: "error",
       headers: {
         "Content-Type": "application/json",
         ...(process.env.QDRANT_API_KEY
@@ -65,16 +71,15 @@ async function searchQdrant(vector) {
   );
 
   if (!response.ok) {
-    const detail = await response.text();
-    throw new Error(`Qdrant loi: ${detail}`);
+    throw new Error("Qdrant request failed");
   }
 
   const data = await response.json();
 
-  return (data.result?.points ?? []).map((point) => ({
+  return (data.result?.points ?? []).slice(0,3).map((point) => ({
     id: point.id,
     category: point.payload?.category ?? "khac",
-    text: point.payload?.text ?? "",
+    text: boundedText(point.payload?.text, 2000),
     score: point.score,
   }));
 }

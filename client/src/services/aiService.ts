@@ -1,5 +1,4 @@
-
-import api from "./api";
+import { publicAuthApi } from "./api";
 import type { Product } from "../types/product";
 
 export interface RecommendedProduct extends Pick<Product, "ma_sp" | "ten_sp" | "gia" | "gia_khuyen_mai"> {
@@ -20,12 +19,14 @@ export interface AIChatHistory {
 
 const sendMessage = async (
   message: string,
-  history: AIChatHistory[] = []
+  history: AIChatHistory[] = [],
+  signal?: AbortSignal,
+  credential: string | null = null
 ): Promise<AIChatResponse> => {
-  const response = await api.post<AIChatResponse>("/ai/chat", {
+  const response = await publicAuthApi.post<AIChatResponse>("/ai/chat", {
     message,
     history,
-  });
+  }, { signal, headers: credential ? { Authorization: `Bearer ${credential}` } : {} });
 
   return response.data;
 };

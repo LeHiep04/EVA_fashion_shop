@@ -1,59 +1,15 @@
-
-import { useEffect, useRef, useState, useSyncExternalStore, type KeyboardEvent } from "react";
+import { useContext, useEffect, useRef, useState, useSyncExternalStore, type KeyboardEvent } from "react";
 import { Bot, ImageOff, MessageCircle, Send, User, X } from "lucide-react";
+import { isAxiosError } from "axios";
+import { AuthContext } from "../../contexts/authContext";
 import { Link } from "react-router-dom";
 
 import aiService, { type RecommendedProduct } from "../../services/aiService";
 import { formatPrice, resolveProductImageUrl } from "../../services/productService";
 import "./chatbot.css";
+import { currentAdminToken } from "../../services/api";
 
-interface ChatMessage {
-  id: number;
-  role: "user" | "assistant";
-  content: string;
-  includeInHistory?: boolean;
-  products?: RecommendedProduct[];
-}
-
-interface ChatSession {
-  isOpen: boolean;
-  isLoading: boolean;
-  draft: string;
-  messages: ChatMessage[];
-}
-
-let nextMessageId = 2;
-let chatSession: ChatSession = {
-  isOpen: false,
-  isLoading: false,
-  draft: "",
-  messages: [
-    {
-      id: 1,
-      role: "assistant",
-      content:
-        "Xin chào! Mình là trợ lý thời trang EVA AI. Bạn đang muốn tìm trang phục cho dịp nào? Mình có thể giúp bạn chọn phong cách phù hợp nhé!",
-      includeInHistory: false,
-    },
-  ],
-};
-const chatListeners = new Set<() => void>();
-
-function subscribeToChat(listener: () => void) {
-  chatListeners.add(listener);
-  return () => {
-    chatListeners.delete(listener);
-  };
-}
-
-function getChatSession() {
-  return chatSession;
-}
-
-function updateChatSession(update: Partial<ChatSession>) {
-  chatSession = { ...chatSession, ...update };
-  chatListeners.forEach((listener) => listener());
-}
+import { freshSession, chatSession, owner, generation, setPending, nextId, chatCredential, subscribeToChat, getChatSession, updateChatSession, type ChatMessage } from "./chatSession";
 
 function ChatbotProductCard({ product }: { product: RecommendedProduct }) {
   const [imageFailed, setImageFailed] = useState(false);
@@ -91,7 +47,10 @@ function ChatbotProductCard({ product }: { product: RecommendedProduct }) {
 }
 
 const Chatbot = () => {
-  const { isOpen, isLoading, draft, messages } = useSyncExternalStore(subscribeToChat, getChatSession);
+  const auth = useContext(AuthContext);
+  const key = auth?.loading ? "loading" : auth?.user ? `account:${auth.user.ma_tk}` : "guest";
+  const snapshot = useSyncExternalStore(subscribeToChat, getChatSession);
+  const { isOpen, isLoading, draft, messages } = owner === key ? snapshot : freshSession();
   const messagesEndRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -102,46 +61,51 @@ const Chatbot = () => {
 
   const handleSendMessage = async () => {
     const content = chatSession.draft.trim();
-    if (!content || chatSession.isLoading) return;
+    if (!content || content.length > 1000 || chatSession.isLoading || owner !== key || auth?.loading) return;
+    const credential = currentAdminToken() ?? localStorage.getItem("eva_token");
+    if (credential !== chatCredential) return;
+    const epoch = generation;
+    const controller = new AbortController();
+    setPending(controller);
 
     const history = chatSession.messages
       .filter((item) => item.includeInHistory !== false)
       .slice(-10)
       .map((item) => ({
         role: item.role === "user" ? ("user" as const) : ("model" as const),
-        text: item.content,
+        text: item.content.slice(0, 2000),
       }));
 
     updateChatSession({
-      messages: [...chatSession.messages, { id: nextMessageId++, role: "user", content }],
+      messages: [...chatSession.messages, { id: nextId(), role: "user", content }],
       isLoading: true,
       draft: "",
     });
 
     let reply: ChatMessage;
     try {
-      const response = await aiService.sendMessage(content, history);
+      const response = await aiService.sendMessage(content, history, controller.signal, credential);
       reply = {
-        id: nextMessageId++,
+        id: nextId(),
         role: "assistant",
         content: response.reply,
         products: response.products,
       };
     } catch (error) {
-      console.error("Lỗi chatbot:", error);
-      if (error && typeof error === "object" && "response" in error) {
-        console.error("API Response:", error.response);
-      }
+      if (controller.signal.aborted || generation !== epoch) return;
+      const limited = isAxiosError(error) && error.response?.status === 429;
 
       reply = {
-        id: nextMessageId++,
+        id: nextId(),
         role: "assistant",
         content:
-          "Xin lỗi, hiện tại mình chưa thể kết nối với hệ thống AI. Bạn thử lại sau nhé!",
+          limited ? "Bạn đã gửi quá nhiều yêu cầu hoặc EVA AI đã hết lượt hôm nay. Vui lòng thử lại sau." : "Xin lỗi, hiện tại mình chưa thể kết nối với hệ thống AI. Bạn thử lại sau nhé!",
         includeInHistory: false,
       };
     }
 
+    if (generation !== epoch || controller.signal.aborted || credential !== (currentAdminToken() ?? localStorage.getItem("eva_token"))) return;
+    setPending(null);
     updateChatSession({ messages: [...chatSession.messages, reply], isLoading: false });
   };
 
@@ -226,7 +190,8 @@ const Chatbot = () => {
               onKeyDown={handleKeyDown}
               placeholder="Nhập câu hỏi tư vấn thời trang..."
               rows={1}
-              disabled={isLoading}
+              maxLength={1000}
+              disabled={isLoading || auth?.loading}
             />
 
             <button
@@ -240,7 +205,7 @@ const Chatbot = () => {
           </div>
 
           <div className="chatbot-footer">
-            EVA AI · Tư vấn phong cách cùng bạn
+            EVA AI · Không gửi mật khẩu, OTP hay thông tin cá nhân
           </div>
         </div>
       )}

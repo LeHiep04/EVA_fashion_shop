@@ -89,6 +89,8 @@ app.use(
 app.use("/api/try-on", tryOnRoutes);
 app.use("/api/auth", authRoutes);
 
+app.use("/api/ai", aiRoutes);
+
 const parseJson = express.json({ limit: "1mb" });
 app.use((req, res, next) => {
   return res.locals.shipmentEndpoint ? next() : parseJson(req, res, next);
@@ -101,7 +103,7 @@ app.get("/", (req, res) => {
 });
 
 // API AI và chatbot
-app.use("/api/ai", aiRoutes);
+
 
 // API sản phẩm
 app.use("/api/products", productRoutes);

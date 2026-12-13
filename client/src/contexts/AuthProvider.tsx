@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { useLayoutEffect, useEffect, useState, type ReactNode } from "react";
 import { isAxiosError } from "axios";
 import { useLocation } from "react-router-dom";
 
@@ -13,6 +13,7 @@ import {
   type RegisterData,
 } from "../services/authService";
 
+import { switchOwner } from "../components/chatbot/chatSession";
 import { AuthContext } from "./authContext";
 import { currentAdminToken, setAdminToken } from "../services/api";
 
@@ -22,6 +23,10 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
   const [loading, setLoading] = useState(true);
   const [adminExpiry, setAdminExpiry] = useState(0);
   const [recoveryCodes, setRecoveryCodes] = useState<string[] | null>(null);
+
+  useLayoutEffect(() => {
+    switchOwner(loading ? "loading" : user ? `account:${user.ma_tk}` : "guest", user && !loading ? currentAdminToken() ?? localStorage.getItem("eva_token") : null);
+  }, [loading, user]);
 
   useEffect(() => {
     const timer = window.setTimeout(() => {
@@ -60,6 +65,7 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
     checkAuth();
     const synchronize = (event: StorageEvent) => {
       if (event.key !== "eva_token" || currentAdminToken()) return;
+    switchOwner("transition");
       setLoading(true);
       setUser(null);
       void checkAuth();
@@ -90,6 +96,7 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
   const login = async (data: LoginData) => {
     const result = await loginAccount(data);
     if ("mfaRequired" in result) return result;
+    switchOwner("transition");
     setAdminToken(null);
     setAdminExpiry(0);
     localStorage.setItem("eva_token", result.token);
@@ -98,6 +105,7 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
   };
 
   const acceptAdmin = (session: AdminSession) => {
+    switchOwner("transition");
     localStorage.removeItem("eva_token");
     setAdminToken(session.token);
     setAdminExpiry(Date.now() + session.expiresIn * 1000);
@@ -109,6 +117,7 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
   };
 
   const logout = () => {
+    switchOwner("transition");
     localStorage.removeItem("eva_token");
     setAdminToken(null);
     setAdminExpiry(0);
@@ -134,6 +143,7 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
         clearRecoveryCodes: () => setRecoveryCodes(null),
         loginGoogle: async credential => {
           const result = await googleLogin(credential);
+    switchOwner("transition");
           setAdminToken(null);
           setAdminExpiry(0);
           localStorage.setItem("eva_token", result.token);
