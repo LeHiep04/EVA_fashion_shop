@@ -133,7 +133,7 @@ export async function createProduct(formData: FormData) {
   return response.data.data;
 }
 export interface AdminProductVariant {
-  ma_bien_the: number;
+  ma_bien_the: number | string;
   ma_sp: number;
   ma_mau: number;
   ten_mau: string;
@@ -142,6 +142,7 @@ export interface AdminProductVariant {
   ten_size: string;
   sku: string;
   so_luong_ton: number;
+  stock_version: string;
   gia_rieng: number | string | null;
   trang_thai: number;
 }
@@ -169,7 +170,7 @@ export interface AdminProductSizeGuide {
   ghi_chu: string | null;
 }
 
-export interface AdminProductDetail extends Product {
+export interface AdminProductDetail extends Omit<Product, "variants"> {
   ma_dm: number;
   ma_thuong_hieu: number | null;
   ma_chat_lieu: number | null;

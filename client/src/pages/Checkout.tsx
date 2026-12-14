@@ -1,6 +1,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
+import { isAxiosError } from "axios";
 import { ArrowLeft, MapPin, ShoppingBag, Truck, Plus } from "lucide-react";
 import ShippingAddressForm from "../components/common/ShippingAddressForm";
 import CheckoutShippingPanel from "../components/checkout/CheckoutShippingPanel";
@@ -8,6 +9,8 @@ import FreeShippingNotice from "../components/common/FreeShippingNotice";
 import VoucherEntry from "../components/common/VoucherEntry";
 import { useCheckoutShippingQuote } from "../hooks/useCheckoutShippingQuote";
 import { useBankingCheckout } from "../hooks/useBankingCheckout";
+import { hasCheckoutIntent, useCheckoutIntent } from "../hooks/useCheckoutIntent";
+import { createBankingOrder } from "../services/paymentService";
 import { useCart } from "../contexts/useCart";
 import { useAuth } from "../contexts/useAuth";
 import { formatPrice, getProductPrice } from "../services/productService";
@@ -25,6 +28,7 @@ import {
   getCheckoutSubmissionError,
   type ShippingQuoteRequest,
   type AddressFormData,
+  type CreatedOrder,
 } from "../services/checkoutService";
 import {
   applyVoucher,
@@ -67,7 +71,9 @@ function samePricing(current: CartPricing, latest: CartPricing) {
 
 function Checkout() {
   const { items } = useCart();
-  if (items.length) return <CheckoutContent />;
+  const { user } = useAuth();
+  const owner = user ? String(user.ma_tk) : "";
+  if (owner && (items.length || hasCheckoutIntent(owner))) return <CheckoutContent owner={owner} key={owner} />;
 
   return (
     <main className="checkout-page">
@@ -91,10 +97,9 @@ function readOrderHold(key: string) {
   }
 }
 
-function CheckoutContent() {
+function CheckoutContent({ owner }: { owner: string }) {
   const navigate = useNavigate();
   const { items, totalItems, clearCart, voucherCode, setVoucherCode } = useCart();
-  const { user } = useAuth();
   const { quoteVersion } = useFlashSale();
   const checkoutItems = useMemo(() => toCheckoutItems(items), [items]);
   const lastPreview = useRef<{ items: typeof checkoutItems; code: string; pricing: CartPricing }>(null);
@@ -132,10 +137,10 @@ function CheckoutContent() {
   const [note, setNote] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const submittingRef = useRef(false);
+  const intent = useCheckoutIntent(owner);
   const cartKey = checkoutItems.map(item => item.ma_bien_the + ":" + item.so_luong).sort().join(",");
-  const orderHoldKey = "eva_checkout_hold:" + String(user?.ma_tk) + ":" + cartKey;
-  const [orderHold, setOrderHold] = useState(() => readOrderHold(orderHoldKey));
-  const orderHoldRef = useRef(Boolean(orderHold));
+  const legacyHold = readOrderHold("eva_checkout_hold:" + owner + ":" + cartKey);
+  const orderHold = intent.holding || Boolean(legacyHold);
   const [backendBlocked, setBackendBlocked] = useState(false);
   const [error, setError] = useState("");
   const [addressForm, setAddressForm] = useState<number | "new">();
@@ -148,7 +153,7 @@ function CheckoutContent() {
       items: [...checkoutItems].sort((a, b) => a.ma_bien_the - b.ma_bien_the) };
   }, [shippingReady, orderHold, loading, checkingPrice, chosenAddress, preview, checkoutItems]);
   const { state: shippingState, refresh: refreshShipping } = useCheckoutShippingQuote(shippingRequest);
-  const banking = useBankingCheckout(shippingRequest, String(user?.ma_tk));
+  const banking = useBankingCheckout(shippingRequest);
   const [wantsBanking, setWantsBanking] = useState(false);
   const bankQuote = wantsBanking ? banking.quote : undefined;
   const usingBanking = Boolean(bankQuote);
@@ -165,7 +170,7 @@ function CheckoutContent() {
   const visibleShippingState = wantsBanking && banking.expired ? { status: "expired" as const } : shippingState;
   const shippingFeeLabel = shippingFees?.customer_fee === 0 ? "Miễn phí vận chuyển"
     : bankPricing ? formatExact(bankPricing.phi_van_chuyen)
-    : !wantsBanking && !banking.holding && pricing ? formatPrice(pricing.phi_van_chuyen) : "—";
+    : !wantsBanking && !orderHold && pricing ? formatPrice(pricing.phi_van_chuyen) : "—";
   const voucher = (shippingEnabled ? preview?.pricing : legacyPricing)?.voucher;
   const pricedItems = new Map(displayPricing?.chi_tiet.map(item => [item.ma_bien_the, item]));
   const recheckShippingAvailability = () => { setBackendBlocked(false); reloadAddresses(); };
@@ -187,18 +192,56 @@ function CheckoutContent() {
     reloadAddresses();
   };
 
-  const submitBanking = async (recovering: boolean) => {
+  const finishOrder = (order: CreatedOrder, clear = false, cartRevision?: string | null) => {
+    if (!intent.isCurrentSession()) return;
+    if (clear && localStorage.getItem("eva_cart_revision") === cartRevision &&
+        localStorage.getItem("eva_cart") === JSON.stringify(items)) clearCart();
+    notifyFlashSaleChanged();
+    if (order.phuong_thuc === "BANKING") navigate(`/checkout/sepay/${order.ma_dh}`, { replace: true });
+    else if (order.replayed || !clear) navigate(`/orders/${order.ma_dh}`, { replace: true });
+    else navigate("/checkout/success", { replace: true, state: { order } });
+  };
+
+  const submitBanking = async () => {
+    if (!shippingRequest || !bankQuote || bankQuote.expiry <= Date.now()) return;
     if (submittingRef.current) return;
     submittingRef.current = true;
     setSubmitting(true);
     setError("");
     try {
-      const payment = await banking.submit(note, recovering);
-      if (!recovering) clearCart();
-      notifyFlashSaleChanged();
-      navigate(`/checkout/sepay/${payment.orderId}`, { replace: true });
+      const cartRevision = localStorage.getItem("eva_cart_revision");
+      const draft = { ...shippingRequest, phuong_thuc: "BANKING" as const, ghi_chu: note.trim(),
+        quote_id: bankQuote.id, expected_pricing: bankQuote.pricing };
+      const order = await intent.start(async (key, credential) => {
+        const payment = await createBankingOrder(draft, key, credential);
+        return { ma_dh: payment.orderId, phuong_thuc: "BANKING", tong_tien: draft.expected_pricing.tong_tien, trang_thai: "PENDING" };
+      });
+      if (order) finishOrder(order, true, cartRevision);
     } catch (failure) {
-      setError(failure instanceof Error ? failure.message : "Chưa thể đặt hàng chuyển khoản.");
+      const response = getCheckoutSubmissionError(failure);
+      setError(response.message || "Chưa thể hoàn tất lượt đặt chuyển khoản. Vui lòng kiểm tra lượt đặt nếu hệ thống chưa xác nhận.");
+      refreshQuotes();
+    } finally {
+      submittingRef.current = false;
+      setSubmitting(false);
+    }
+  };
+
+  const recoverOrder = async (retry: boolean) => {
+    if (submittingRef.current) return;
+    submittingRef.current = true;
+    setSubmitting(true);
+    setError("");
+    try {
+      const order = await (retry ? intent.retry() : intent.recover());
+      if (order) finishOrder(order);
+      else {
+        setError("Lượt đặt trước đã kết thúc mà chưa ghi nhận đơn. Bạn có thể kiểm tra lại giỏ hàng và xác nhận lượt đặt mới.");
+        retryPricing();
+      }
+    } catch (failure) {
+      const response = getCheckoutSubmissionError(failure);
+      setError(response.message || "Chưa thể xác nhận kết quả. Bạn có thể kiểm tra lại bằng cùng lượt đặt.");
     } finally {
       submittingRef.current = false;
       setSubmitting(false);
@@ -206,12 +249,12 @@ function CheckoutContent() {
   };
 
   const handleSubmit = async () => {
-    if (banking.holding) return;
+    if (orderHold) return;
     if (wantsBanking) {
-      if (usingBanking) await submitBanking(false);
+      if (usingBanking) await submitBanking();
       return;
     }
-    if (submittingRef.current || orderHoldRef.current) return;
+    if (submittingRef.current) return;
     if (!selectedAddress) {
       setError("Vui lòng chọn địa chỉ giao hàng.");
       return;
@@ -230,8 +273,8 @@ function CheckoutContent() {
     submittingRef.current = true;
     setSubmitting(true);
     setError("");
-    let orderSent = false;
     try {
+      const cartRevision = localStorage.getItem("eva_cart_revision");
       let latest = pricing;
       if (!shippingEnabled) {
         latest = pricing.voucher
@@ -243,8 +286,11 @@ function CheckoutContent() {
         }
       }
 
-      orderSent = true;
-      const order = await createCheckoutOrder({
+      if (localStorage.getItem("eva_cart_revision") !== cartRevision) {
+        setError("Giỏ hàng vừa thay đổi. Vui lòng kiểm tra lại trước khi đặt.");
+        return;
+      }
+      const order = await intent.start((key, credential) => createCheckoutOrder({
         ma_dia_chi: selectedAddress,
         ghi_chu: note.trim(),
         items: checkoutItems,
@@ -259,25 +305,12 @@ function CheckoutContent() {
             ma_bien_the, so_luong, don_gia, ma_flash_sale,
           })),
         },
-      });
+      }, key, credential));
 
-      clearCart();
-      notifyFlashSaleChanged();
-      navigate("/checkout/success", { replace: true, state: { order } });
+      if (order) finishOrder(order, !order.replayed, cartRevision);
     } catch (err) {
       const failure = getCheckoutSubmissionError(err);
-      if (orderSent && (failure.unknownOutcome || failure.quoteInUse)) {
-        orderHoldRef.current = true;
-        const message = failure.quoteInUse
-          ? "Báo giá đã được sử dụng hoặc đang xử lý. Vui lòng kiểm tra lịch sử đơn hàng."
-          : "Chưa xác định được kết quả đặt hàng. Giỏ hàng vẫn được giữ. Vui lòng kiểm tra lịch sử đơn hàng trước khi đặt lại.";
-        setOrderHold(message);
-        try {
-          sessionStorage.setItem(orderHoldKey, message);
-        } catch {
-          // The current Checkout remains blocked if session storage is unavailable.
-        }
-      } else if (addressUpdateRequired(err)) {
+      if (addressUpdateRequired(err)) {
         setAddressForm(selectedAddress);
         setError(getAddressError(err, "Vui lòng cập nhật địa chỉ nhận hàng trước khi đặt hàng."));
         reloadAddresses();
@@ -289,6 +322,8 @@ function CheckoutContent() {
         setError(failure.message || "Báo giá hoặc khuyến mãi đã thay đổi. Vui lòng kiểm tra tổng tiền trước khi xác nhận lại.");
         // Refresh the voucher and item prices before obtaining a new GHN quote.
         retryPricing();
+      } else if (isAxiosError(err) && err.response?.status === 409 && err.response.data?.code === "CHECKOUT_IDEMPOTENCY_CONFLICT") {
+        setError("Nội dung lượt đặt đã thay đổi. Hãy kiểm tra kết quả của lượt đặt trước khi tiếp tục.");
       } else {
         const updated = shippingEnabled ? undefined : getUpdatedCheckoutPricing(err);
         if (updated) {
@@ -323,8 +358,10 @@ function CheckoutContent() {
 
         {error && <div className="checkout-error" role="alert">{error}</div>}
         {orderHold && <div className="checkout-error checkout-order-hold" role="alert">
-          <p>{orderHold}</p>
-          <Link to="/orders">Xem lịch sử đơn hàng</Link>
+          <p>{intent.holding ? "Có lượt đặt đang chờ xác nhận. Giỏ hàng của bạn vẫn được giữ." : legacyHold}</p>
+          {intent.canRetry && <button type="button" disabled={submitting} onClick={() => void recoverOrder(true)}>Gửi lại cùng lượt đặt</button>}
+          {intent.holding && <button type="button" disabled={submitting} onClick={() => void recoverOrder(false)}>Kiểm tra lượt đặt</button>}
+          <Link to="/my-orders">Xem lịch sử đơn hàng</Link>
         </div>}
 
         {loading ? (
@@ -414,24 +451,21 @@ function CheckoutContent() {
                   <h2>Phương thức thanh toán</h2>
                 </div>
 
-                <label className={`checkout-payment-card ${!wantsBanking && !banking.holding ? "selected" : ""}`}>
-                  <input type="radio" name="payment-method" checked={!wantsBanking && !banking.holding}
-                    disabled={submitting || banking.holding} onChange={() => setWantsBanking(false)} />
+                <label className={`checkout-payment-card ${!wantsBanking ? "selected" : ""}`}>
+                  <input type="radio" name="payment-method" checked={!wantsBanking}
+                    disabled={submitting || orderHold} onChange={() => setWantsBanking(false)} />
                   <div>
                     <strong>Thanh toán khi nhận hàng (COD)</strong>
                     <p>Thanh toán bằng tiền mặt khi nhận được sản phẩm.</p>
                   </div>
                 </label>
-                {(banking.quote || banking.holding || wantsBanking) && (
-                  <label className={`checkout-payment-card ${usingBanking || banking.holding ? "selected" : ""}`}>
-                    <input type="radio" name="payment-method" checked={wantsBanking || banking.holding}
-                      disabled={submitting || banking.holding || !banking.quote} onChange={() => setWantsBanking(true)} />
+                {(banking.quote || wantsBanking) && (
+                  <label className={`checkout-payment-card ${usingBanking ? "selected" : ""}`}>
+                    <input type="radio" name="payment-method" checked={wantsBanking}
+                      disabled={submitting || orderHold || !banking.quote} onChange={() => setWantsBanking(true)} />
                     <div><strong>Chuyển khoản VietQR</strong><p>Nhận mã thanh toán riêng sau khi đặt hàng.</p></div>
                   </label>
                 )}
-                {banking.holding && <div role="status"><p>Có lượt đặt chuyển khoản đang chờ kiểm tra.</p>
-                  <button type="button" disabled={submitting || !banking.canRecover} onClick={() => void submitBanking(true)}>Kiểm tra lại lượt đặt</button>
-                  {!banking.canRecover && <p>Chưa có dữ liệu để gửi lại. Bạn có thể kiểm tra <Link to="/my-orders">lịch sử đơn hàng</Link>.</p>}</div>}
               </section>
 
               <section className="checkout-section">
@@ -534,7 +568,7 @@ function CheckoutContent() {
 
               <div className="checkout-summary-total">
                 <span>Tổng thanh toán</span>
-                <strong>{bankPricing ? formatExact(bankPricing.tong_tien) : wantsBanking || banking.holding ? "—" : pricing ? formatPrice(pricing.tong_tien) : "—"}</strong>
+                <strong>{bankPricing ? formatExact(bankPricing.tong_tien) : wantsBanking || orderHold ? "—" : pricing ? formatPrice(pricing.tong_tien) : "—"}</strong>
               </div>
 
               <button
@@ -545,7 +579,6 @@ function CheckoutContent() {
                   submitting ||
                   !!orderHold ||
                   checkingPrice ||
-                  banking.holding ||
                   (wantsBanking ? !bankPricing : !pricing) ||
                   addresses.length === 0 ||
                   !selectedAddress ||

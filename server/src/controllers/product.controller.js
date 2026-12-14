@@ -1,5 +1,7 @@
 import { getPublicSizeGuides } from "../services/product-size.service.js";
 import db from "../config/database.js";
+import { readOrderId, serializeOrderId } from "../utils/order-id.js";
+import { readStockQuantity, readStockVersion, stockConflict, stockPreconditionRequired } from "../utils/stock-version.js";
 import fs from "fs/promises";
 import {
   uploadProductImages,
@@ -501,9 +503,9 @@ export async function createProduct(req, res) {
         });
       }
 
-      const stock = Number(variant.so_luong_ton ?? 0);
+      const stock = readStockQuantity(variant.so_luong_ton ?? 0);
 
-      if (!Number.isInteger(stock) || stock < 0) {
+      if (stock === null) {
         return res.status(400).json({
           success: false,
           message: "Số lượng tồn kho không hợp lệ.",
@@ -699,7 +701,7 @@ export async function getAdminProductById(req, res) {
       // Lấy biến thể sản phẩm
       db.query(
         `SELECT
-          b.ma_bien_the,
+          CAST(b.ma_bien_the AS CHAR) AS ma_bien_the,
           b.ma_sp,
           b.ma_mau,
           m.ten_mau,
@@ -708,6 +710,7 @@ export async function getAdminProductById(req, res) {
           k.ten_size,
           b.sku,
           b.so_luong_ton,
+          CAST(b.stock_version AS CHAR) AS stock_version,
           b.gia_rieng,
           b.trang_thai
         FROM bien_the_san_pham b
@@ -753,7 +756,7 @@ export async function getAdminProductById(req, res) {
       success: true,
       data: {
         ...products[0],
-        variants,
+        variants: variants.map(variant => ({ ...variant, ma_bien_the: serializeOrderId(variant.ma_bien_the) })),
         images,
         sizeGuides,
       },
@@ -832,6 +835,7 @@ export async function updateProduct(req, res) {
       }
     }
     const variants = JSON.parse(req.body.variants || "[]");
+    const removedVersions = JSON.parse(req.body.removedStockVersions || "[]");
     const existingImageIds = JSON.parse(
       req.body.existingImageIds || "[]"
     );
@@ -894,6 +898,10 @@ export async function updateProduct(req, res) {
         message: "Sản phẩm cần có ít nhất một biến thể.",
       });
     }
+    if (!Array.isArray(removedVersions) || removedVersions.some(entry => !Array.isArray(entry) ||
+      entry.length !== 2 || !readOrderId(entry[0]) || readStockVersion(entry[1]) === null)) {
+      throw stockPreconditionRequired();
+    }
 
     if (sizeGuide.some(item => !variants.some(v => v && Number(v.ma_size) === Number(item.ma_size)))) {
       return res.status(400).json({ success: false, message: "Bảng size phải thuộc kích thước của biến thể sản phẩm." });
@@ -952,8 +960,9 @@ export async function updateProduct(req, res) {
         !variant.ma_mau ||
         !variant.ma_size ||
         !variant.sku?.trim() ||
-        !Number.isInteger(Number(variant.so_luong_ton)) ||
-        Number(variant.so_luong_ton) < 0 ||
+        (variant.ma_bien_the != null && !readOrderId(variant.ma_bien_the)) ||
+        ((variant.ma_bien_the == null || Object.hasOwn(variant, "so_luong_ton")) &&
+          readStockQuantity(variant.so_luong_ton) === null) ||
         (
           variant.gia_rieng !== "" &&
           variant.gia_rieng !== null &&
@@ -970,6 +979,7 @@ export async function updateProduct(req, res) {
       }
     }
     connection = await db.getConnection();
+    await connection.query("SET TRANSACTION ISOLATION LEVEL READ COMMITTED");
     await connection.beginTransaction();
     transactionStarted = true;
 
@@ -1026,25 +1036,33 @@ export async function updateProduct(req, res) {
     );
 
     // Lấy biến thể hiện có và kiểm tra lịch sử đơn hàng
-    const [oldVariants] = await connection.query(
+    const [oldVariants] = await connection.execute(
       `SELECT
-        b.ma_bien_the,
+        CAST(b.ma_bien_the AS CHAR) AS ma_bien_the,
         b.sku,
-        EXISTS (
-          SELECT 1
-          FROM chi_tiet_don_hang ct
-          WHERE ct.ma_bien_the = b.ma_bien_the
-        ) AS da_co_don_hang
+        CAST(b.stock_version AS CHAR) AS stock_version
       FROM bien_the_san_pham b
-      WHERE b.ma_sp = ?`,
+      WHERE b.ma_sp = ? ORDER BY b.ma_bien_the FOR UPDATE`,
       [id]
     );
 
-    const oldVariantIds = oldVariants.map(
-      (variant) => Number(variant.ma_bien_the)
-    );
-
-    const keptVariantIds = [];
+    const existing = new Map(oldVariants.map(variant => [variant.ma_bien_the, variant]));
+    const keptVariantIds = new Set();
+    for (const variant of variants) {
+      if (variant.ma_bien_the == null) continue;
+      const variantId = readOrderId(variant.ma_bien_the);
+      const current = existing.get(variantId);
+      if (!current || keptVariantIds.has(variantId)) throw stockConflict();
+      if (Object.hasOwn(variant, "so_luong_ton")) {
+        const version = readStockVersion(variant.stock_version);
+        if (version === null) throw stockPreconditionRequired();
+        if (current.stock_version !== version) throw stockConflict();
+      }
+      keptVariantIds.add(variantId);
+    }
+    const removalVersions = new Map(removedVersions.map(([variant, version]) => [readOrderId(variant), readStockVersion(version)]));
+    const removedVariants = oldVariants.filter(variant => !keptVariantIds.has(variant.ma_bien_the));
+    if (removedVariants.some(variant => removalVersions.get(variant.ma_bien_the) !== variant.stock_version)) throw stockConflict();
 
     await connection.query(
       `
@@ -1061,57 +1079,48 @@ export async function updateProduct(req, res) {
     );
 
     for (const variant of variants) {
-      const variantId = Number(variant.ma_bien_the);
+      const variantId = variant.ma_bien_the == null ? null : readOrderId(variant.ma_bien_the);
+      const changesStock = Object.hasOwn(variant, "so_luong_ton");
 
       const values = [
         variant.ma_mau,
         variant.ma_size,
         variant.sku.trim(),
-        Number(variant.so_luong_ton),
         variant.gia_rieng === "" || variant.gia_rieng == null
           ? null
           : Number(variant.gia_rieng),
       ];
 
-      if (variantId && oldVariantIds.includes(variantId)) {
+      if (variantId) {
         await connection.query(
           `UPDATE bien_the_san_pham
            SET
              ma_mau = ?,
              ma_size = ?,
              sku = ?,
-             so_luong_ton = ?,
-             gia_rieng = ?
-           WHERE ma_bien_the = ? AND ma_sp = ?`,
-          [...values, variantId, id]
+             gia_rieng = ?${changesStock ? ", so_luong_ton = ?" : ""}
+           WHERE ma_bien_the = CAST(? AS UNSIGNED) AND ma_sp = ?`,
+          [...values, ...(changesStock ? [readStockQuantity(variant.so_luong_ton)] : []), variantId, id]
         );
-
-        keptVariantIds.push(variantId);
       } else {
-        const [result] = await connection.query(
+        await connection.query(
           `INSERT INTO bien_the_san_pham
            (
              ma_sp, ma_mau, ma_size,
-             sku, so_luong_ton, gia_rieng, trang_thai
+             sku, gia_rieng, so_luong_ton, trang_thai
            )
            VALUES (?, ?, ?, ?, ?, ?, 1)`,
-          [id, ...values]
+          [id, ...values, readStockQuantity(variant.so_luong_ton)]
         );
-
-        keptVariantIds.push(Number(result.insertId));
       }
     }
     
     // Xử lý các biến thể bị loại khỏi biểu mẫu
-    const removedVariants = oldVariants.filter(
-      (variant) =>
-        !keptVariantIds.includes(Number(variant.ma_bien_the))
-    );
-
     for (const variant of removedVariants) {
-      const variantId = Number(variant.ma_bien_the);
-
-      if (Number(variant.da_co_don_hang)) {
+      const variantId = variant.ma_bien_the;
+      const [[orderItem]] = await connection.execute(
+        "SELECT 1 FROM chi_tiet_don_hang WHERE ma_bien_the = CAST(? AS UNSIGNED) LIMIT 1", [variantId]);
+      if (orderItem) {
         // Biến thể đã có đơn hàng: giữ lại SKU cũ và ngừng kinh doanh
         const oldSku = variant.sku;
 
@@ -1131,14 +1140,14 @@ export async function updateProduct(req, res) {
         await connection.query(
           `UPDATE bien_the_san_pham
           SET sku = ?, trang_thai = 0
-          WHERE ma_bien_the = ? AND ma_sp = ?`,
+          WHERE ma_bien_the = CAST(? AS UNSIGNED) AND ma_sp = ?`,
           [oldSku, variantId, id]
         );
       } else {
         // Biến thể chưa có đơn hàng: được phép xóa
         await connection.query(
           `DELETE FROM bien_the_san_pham
-          WHERE ma_bien_the = ? AND ma_sp = ?`,
+          WHERE ma_bien_the = CAST(? AS UNSIGNED) AND ma_sp = ?`,
           [variantId, id]
         );
       }
@@ -1386,8 +1395,9 @@ export async function updateProduct(req, res) {
 
     res.status(statusCode).json({
       success: false,
+      ...(["STOCK_VERSION_CONFLICT", "STOCK_VERSION_REQUIRED"].includes(error.code) && { code: error.code }),
       message:
-        error.status === 409
+        error.status === 409 || error.code === "STOCK_VERSION_REQUIRED"
           ? error.message
           : error.code === "ER_DUP_ENTRY"
             ? "Slug hoặc SKU đã tồn tại. Vui lòng kiểm tra lại."

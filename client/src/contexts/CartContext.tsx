@@ -56,6 +56,7 @@ export function CartProvider({ children }: CartProviderProps) {
   }, [items]);
 
   const commitItems = (nextItems: CartItem[]) => {
+    localStorage.setItem("eva_cart_revision", `${Date.now()}-${Math.random()}`);
     itemsRef.current = nextItems;
     setItems(nextItems);
     if (!nextItems.length) setVoucherCode("");

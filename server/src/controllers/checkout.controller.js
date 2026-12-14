@@ -2,6 +2,7 @@
 import {
   createCheckoutOrder,
   getShippingCheckoutCapabilities,
+  resolveCheckoutIntent,
 } from "../services/checkout.service.js";
 import { createShippingQuote } from "../services/shipping-quote.service.js";
 
@@ -99,10 +100,10 @@ export const quoteShipping = async (req, res, next) => {
 export const createOrder = async (req, res, next) => {
   const banking = req.body?.phuong_thuc === "BANKING";
   try {
-    if (banking) res.set("Cache-Control", "private, no-store").vary("Authorization");
+    res.set("Cache-Control", "private, no-store").vary("Authorization");
     const order = await createCheckoutOrder(req.user.ma_tk, req.body, req.get("Idempotency-Key"));
 
-    return res.status(order.payment?.replayed ? 200 : 201).json({
+    return res.status(order.replayed || order.payment?.replayed ? 200 : 201).json({
       success: true,
       message: "Đặt hàng thành công.",
       data: order,
@@ -120,4 +121,12 @@ export const createOrder = async (req, res, next) => {
     }
     next(error);
   }
+};
+
+export const recoverOrder = async (req, res, next) => {
+  res.set("Cache-Control", "private, no-store").vary("Authorization");
+  try {
+    const data = await resolveCheckoutIntent(req.user.ma_tk, req.get("Idempotency-Key"));
+    return res.json({ success: true, data });
+  } catch (error) { next(error); }
 };

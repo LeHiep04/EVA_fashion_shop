@@ -221,6 +221,8 @@ export default function VariantMatrixSection({
                   onUpdateVariant(index, "so_luong_ton", val ? Number(val) : 0);
                 }}
               />
+              {variant.original_stock !== undefined && variant.so_luong_ton !== variant.original_stock &&
+                <small>Tồn khi mở biểu mẫu {variant.original_stock}. Bạn đang điều chỉnh số lượng.</small>}
             </label>
 
             <label className="product-form-field">

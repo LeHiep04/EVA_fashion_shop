@@ -65,9 +65,9 @@ export async function findBankingCheckout(connection, customerId, input, replaye
       CAST(dh.ma_voucher AS CHAR) AS ma_voucher, dh.tam_tinh, dh.tien_giam, dh.phi_van_chuyen, dh.tong_tien,
       JSON_UNQUOTE(JSON_EXTRACT(dh.shipping_quote_snapshot, '$.quote_id')) AS shipping_quote_id,
       JSON_UNQUOTE(JSON_EXTRACT(dh.shipping_quote_snapshot, '$.estimated_delivery_at')) AS estimated_delivery_at
-    ${paymentJoin} WHERE y.khoa_dat_hang = ?`, [input.key]);
+    ${paymentJoin} WHERE y.khoa_dat_hang = ? AND dh.ma_kh = CAST(? AS UNSIGNED)`, [input.key, customerId]);
   if (!row) return null;
-  if (row.owner !== customerId || !row.dau_vet_yeu_cau.equals(input.fingerprint)) throw idempotencyConflict();
+  if (input.fingerprint && !row.dau_vet_yeu_cau.equals(input.fingerprint)) throw idempotencyConflict();
 
   const [chi_tiet] = await connection.execute(`SELECT CAST(ma_bien_the AS CHAR) AS ma_bien_the, ten_san_pham, sku,
     don_gia, so_luong, thanh_tien, CAST(ma_flash_sale AS CHAR) AS ma_flash_sale

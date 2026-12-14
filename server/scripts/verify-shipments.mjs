@@ -350,6 +350,7 @@ const auth = (role) => role === "ADMIN" ? adminToken : jwt.sign({ ma_tk: 2, vai_
 async function call(method, path, { target = local.port, role = "ADMIN", prefix = "orders/", body, raw, bearer, key } = {}) {
   const headers = role ? { Authorization: `Bearer ${bearer ?? auth(role)}` } : {};
   if (body !== undefined || raw !== undefined) headers["Content-Type"] = "application/json";
+  if (key === undefined && method === "POST" && prefix + path === "checkout" && body?.phuong_thuc !== "BANKING") key = randomUUID();
   if (key !== undefined) headers["Idempotency-Key"] = key;
   const res = await realFetch(`http://${address}:${target}/api/${prefix}${path}`, { method, headers, body: raw ?? JSON.stringify(body) });
   return { status: res.status, data: await res.json(), cache: res.headers.get("cache-control") };
@@ -2153,6 +2154,10 @@ if (workerMode) {
     const [executable, ddlPath] = process.argv.slice(2);
     assert.ok(executable && ddlPath, "Usage: node server/scripts/verify-shipments.mjs <mysqld> <migration-007 schema-only JSON>");
     const fixture = await setup(executable, ddlPath);
+    if (!migrationOnly) {
+      const sql = await readFile(new URL("../migrations/014_checkout_idempotency_inventory_version.sql", import.meta.url), "utf8");
+      for (const statement of sql.split(";").map(text => text.trim()).filter(Boolean)) await admin.query(statement);
+    }
     if (migrationOnly || productionOnly) {
       await admin.query(await readFile(new URL("../migrations/008_create_shipments.sql", import.meta.url), "utf8"));
     } else {

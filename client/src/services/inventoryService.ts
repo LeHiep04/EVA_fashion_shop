@@ -30,12 +30,13 @@ export const getInventoryStats = async (): Promise<InventoryStats> => {
 };
 
 export const updateInventory = async (
-  id: number,
-  so_luong_ton: number
+  id: number | string,
+  so_luong_ton: number,
+  stock_version: string,
 ): Promise<void> => {
   const response = await api.patch<ApiResponse<null>>(
     `/inventory/${id}`,
-    { so_luong_ton }
+    { so_luong_ton, stock_version }
   );
 
   if (!response.data.success) {

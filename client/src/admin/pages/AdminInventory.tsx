@@ -1,5 +1,6 @@
 
 import { useCallback, useEffect, useState } from "react";
+import { isAxiosError } from "axios";
 import {
   AlertTriangle,
   CheckCircle,
@@ -38,9 +39,10 @@ function AdminInventory() {
   const [stats, setStats] = useState<InventoryStats>(emptyStats);
   const [keyword, setKeyword] = useState("");
   const [status, setStatus] = useState<InventoryStatus>("ALL");
-  const [quantities, setQuantities] = useState<Record<number, string>>({});
+  const [quantities, setQuantities] = useState<Record<string, string>>({});
   const [loading, setLoading] = useState(true);
-  const [savingId, setSavingId] = useState<number | null>(null);
+  const [savingId, setSavingId] = useState<number | string | null>(null);
+  const [staleIds, setStaleIds] = useState<Set<number | string>>(() => new Set());
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
 
@@ -57,12 +59,13 @@ function AdminInventory() {
       setItems(inventoryData);
       setStats(statsData);
 
-      const initialQuantities: Record<number, string> = {};
+      const initialQuantities: Record<string, string> = {};
       inventoryData.forEach((item) => {
         initialQuantities[item.ma_bien_the] = String(item.so_luong_ton);
       });
 
       setQuantities(initialQuantities);
+      setStaleIds(new Set());
     } catch (err) {
       console.error(err);
       setError("Không thể tải dữ liệu kho hàng. Vui lòng thử lại.");
@@ -79,7 +82,7 @@ function AdminInventory() {
     return () => clearTimeout(timer);
   }, [loadData]);
 
-  const handleQuantityChange = (id: number, value: string) => {
+  const handleQuantityChange = (id: number | string, value: string) => {
     if (value !== "" && !/^\d+$/.test(value)) return;
 
     setQuantities((prev) => ({
@@ -89,6 +92,7 @@ function AdminInventory() {
   };
 
   const handleUpdate = async (item: InventoryItem) => {
+    if (staleIds.has(item.ma_bien_the)) return;
     const value = quantities[item.ma_bien_the];
 
     if (value === "" || !Number.isSafeInteger(Number(value))) {
@@ -113,13 +117,16 @@ function AdminInventory() {
       setError("");
       setMessage("");
 
-      await updateInventory(item.ma_bien_the, quantity);
+      await updateInventory(item.ma_bien_the, quantity, item.stock_version);
 
       setMessage(`Đã cập nhật tồn kho sản phẩm "${item.ten_sp}".`);
       await loadData();
     } catch (err) {
-      console.error(err);
-      setError("Cập nhật tồn kho thất bại. Vui lòng thử lại.");
+      const stale = isAxiosError(err) && err.response?.data?.code === "STOCK_VERSION_CONFLICT";
+      if (stale) setStaleIds(current => new Set(current).add(item.ma_bien_the));
+      setError(stale
+        ? "Tồn kho vừa thay đổi. Hãy bấm Làm mới để xem số lượng hiện tại trước khi điều chỉnh lại."
+        : "Cập nhật tồn kho thất bại. Vui lòng thử lại.");
     } finally {
       setSavingId(null);
     }
@@ -318,7 +325,7 @@ function AdminInventory() {
                       <button
                         className="inventory-save"
                         disabled={
-                          !changed || savingId === item.ma_bien_the
+                          !changed || savingId === item.ma_bien_the || staleIds.has(item.ma_bien_the)
                         }
                         onClick={() => handleUpdate(item)}
                       >

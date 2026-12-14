@@ -166,9 +166,11 @@ export interface CreateOrderData {
 }
 
 export interface CreatedOrder {
-  ma_dh: number;
-  tong_tien: number;
+  ma_dh: number | string;
+  tong_tien: number | string;
   trang_thai: string;
+  phuong_thuc: "COD" | "BANKING";
+  replayed?: boolean;
   shipping_quote_id?: string;
   estimated_delivery_at?: string | null;
 }
@@ -191,14 +193,27 @@ export async function getMyAddresses(signal?: AbortSignal): Promise<AddressBook>
   };
 }
 
-export async function createCheckoutOrder(data: CreateOrderData) {
-  const response = await api.post<{
+// Pin the submitting Customer credential for this intent, even if another tab signs in.
+export const checkoutIntentApi = axios.create({ baseURL: api.defaults.baseURL, timeout: 15000 });
+export const checkoutIntentHeaders = (key: string, credential: string) => ({
+  "Idempotency-Key": key, Authorization: `Bearer ${credential}`,
+});
+
+export async function resolveCheckoutOrder(key: string, credential: string) {
+  const { data } = await checkoutIntentApi.post<{ success: boolean; data: CreatedOrder | null }>(
+    "/checkout/recover", null, { headers: checkoutIntentHeaders(key, credential) });
+  if (!data.success || (data.data !== null && !data.data?.ma_dh)) throw new Error("Không thể kiểm tra lượt đặt.");
+  return data.data;
+}
+
+export async function createCheckoutOrder(data: CreateOrderData, key: string, credential: string) {
+  const response = await checkoutIntentApi.post<{
     success: boolean;
     message: string;
     data: CreatedOrder;
-  }>("/checkout", data);
+  }>("/checkout", data, { headers: checkoutIntentHeaders(key, credential) });
 
-  if (!response.data.success) {
+  if (!response.data.success || !response.data.data?.ma_dh || response.data.data.phuong_thuc !== "COD") {
     throw new Error(response.data.message || "Đặt hàng thất bại.");
   }
 

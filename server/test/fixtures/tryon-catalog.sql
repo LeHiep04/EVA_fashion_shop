@@ -78,6 +78,15 @@ CREATE TABLE voucher (
   so_luong INT, da_su_dung INT, ngay_bat_dau DATETIME, ngay_ket_thuc DATETIME, trang_thai TINYINT
 ) ENGINE=InnoDB;
 
+CREATE TABLE bang_size_san_pham (
+  ma_sp BIGINT UNSIGNED NOT NULL,
+  ma_size BIGINT UNSIGNED NOT NULL,
+  chieu_cao_min INT NULL, chieu_cao_max INT NULL,
+  can_nang_min DECIMAL(6,2) NULL, can_nang_max DECIMAL(6,2) NULL,
+  vong_nguc DECIMAL(6,2) NULL, vong_eo DECIMAL(6,2) NULL, ghi_chu VARCHAR(255) NULL,
+  PRIMARY KEY (ma_sp, ma_size)
+) ENGINE=InnoDB;
+
 INSERT INTO danh_muc (ma_dm, ten_dm) VALUES (1, 'Áo'), (2, 'Quần'), (3, 'Váy'), (4, 'Phụ kiện');
 INSERT INTO san_pham (ma_sp, ma_dm, ten_sp) VALUES
   (1, 1, 'Áo mẫu'), (2, 2, 'Quần mẫu'), (3, 3, 'Đầm mẫu'), (4, 4, 'Phụ kiện mẫu');

@@ -18,10 +18,14 @@ import {
 import { ShippingAddressError } from "../utils/shipping-address-error.js";
 import { readGhnShippingConfig } from "./ghn-shipping.service.js";
 import { calculateShippingParcel, readShippingParcelConfig } from "./shipping-parcel.service.js";
-import { assertShippingQuoteAvailable, getQuoteAddress, hasShippingOrderSchema, pricingWithShipping, reserveShippingQuote } from "./shipping-quote.service.js";
-import { checkoutMethod, readBankingInput } from "../utils/banking-checkout.js";
-import { readOrderId } from "../utils/order-id.js";
-import { createPaymentRequest, duplicateOn, findBankingCheckout, requirePaymentRequestSchema } from "./payment-request.service.js";
+import { consumeShippingQuote, getQuoteAddress, hasShippingOrderSchema, lockShippingQuote, pricingWithShipping, shippingSnapshot } from "./shipping-quote.service.js";
+import { bankingAddressAndVoucher, checkoutMethod, readBankingInput } from "../utils/banking-checkout.js";
+import { readOrderId, serializeOrderId } from "../utils/order-id.js";
+import { createPaymentRequest, findBankingCheckout, hasPaymentRequestSchema, requirePaymentRequestSchema } from "./payment-request.service.js";
+import {
+  checkoutFingerprint, findCheckoutIntent, idempotencyConflict, readCheckoutKey,
+  replayCheckoutIntent, saveCheckoutIntent, scopedPaymentKey,
+} from "./checkout-intent.service.js";
 
 const createError = (message, status = 400) => {
   const error = new Error(message);
@@ -61,24 +65,24 @@ export async function getShippingCheckoutCapabilities(addressSchemaReady) {
   return { shipping_checkout_enabled: enabled, shipping_checkout_ready: ready };
 }
 
+async function replayOrder(connection, row, account, customer, key, fingerprint) {
+  const stored = replayCheckoutIntent(row, fingerprint);
+  if (!stored?.payment) return stored;
+  const input = { key: scopedPaymentKey(account, key), fingerprint: row.fingerprint };
+  const current = await findBankingCheckout(connection, customer, input);
+  if (!current || current.payment.request_id !== stored.payment.request_id) throw new Error("Checkout payment receipt mismatch");
+  return { ...current, replayed: true };
+}
+
 export const createCheckoutOrder = async (ma_tk, data, idempotencyKey) => {
   const method = checkoutMethod(data?.phuong_thuc);
   const exact = method === "BANKING";
-  let banking, customerId, profile;
-  if (exact) {
-    const accountId = readOrderId(ma_tk);
-    if (!accountId) throw new ShippingAddressError(401, "AUTH_INVALID", "Thông tin xác thực không hợp lệ.");
-    banking = readBankingInput(accountId, data, idempotencyKey);
-    await requirePaymentRequestSchema();
-    customerId = await getCustomerId(accountId, true);
-    const replay = await findBankingCheckout(db, customerId, banking);
-    if (replay) return replay;
-    profile = requireSepayCheckout();
-  }
-  const { ma_dia_chi, ghi_chu, items, ma_voucher, expected_pricing, quote_id } = data ?? {};
-  const addressId = exact ? banking.addressId : readCartInteger(ma_dia_chi);
-  const voucherId = exact ? banking.voucherId : ma_voucher == null ? null : readCartInteger(ma_voucher);
-  const expected = exact ? banking.pricing : expected_pricing;
+  const accountId = readOrderId(ma_tk);
+  const key = readCheckoutKey(idempotencyKey);
+  const { ma_dia_chi, ghi_chu, items, ma_voucher, quote_id } = data ?? {};
+  const { addressId, voucherId } = exact ? bankingAddressAndVoucher(data) : {
+    addressId: readCartInteger(ma_dia_chi), voucherId: ma_voucher == null ? null : readCartInteger(ma_voucher),
+  };
 
   if (!exact && (!Number.isSafeInteger(addressId) || addressId <= 0)) {
     throw createError("Vui lòng chọn địa chỉ nhận hàng.");
@@ -92,54 +96,63 @@ export const createCheckoutOrder = async (ma_tk, data, idempotencyKey) => {
     throw createError("Mã voucher không hợp lệ.");
   }
 
-  const shippingEnabled = shippingCheckoutEnabled();
-  let normalizedItems = banking?.normalizedItems, parcelConfig;
-  if (shippingEnabled) {
-    const [addressSchemaReady, orderSchemaReady] = await Promise.all([hasShippingAddressSchema(), hasShippingOrderSchema()]);
-    if (!addressSchemaReady || !orderSchemaReady) {
-      throw new ShippingAddressError(503, "SHIPPING_CHECKOUT_SCHEMA_NOT_READY", "Hệ thống chưa hỗ trợ lưu thông tin vận chuyển.");
-    }
-    readGhnShippingConfig();
-    parcelConfig = readShippingParcelConfig();
-    if (quote_id == null || quote_id === "") {
-      throw new ShippingAddressError(409, "SHIPPING_QUOTE_REQUIRED", "Vui lòng lấy báo giá vận chuyển trước khi đặt hàng.");
-    }
-    if (typeof quote_id !== "string" || !/^[A-Za-z0-9_-]{43}$/.test(quote_id)) {
-      throw new ShippingAddressError(409, "SHIPPING_QUOTE_INVALID", "Báo giá vận chuyển không hợp lệ.");
-    }
-  } else {
-    normalizedItems = normalizeCartItems(items);
+  const quoteId = quote_id == null || quote_id === "" ? null : quote_id;
+  if (quoteId !== null && (typeof quoteId !== "string" || !/^[A-Za-z0-9_-]{43}$/.test(quoteId))) {
+    throw new ShippingAddressError(409, "SHIPPING_QUOTE_INVALID", "Báo giá vận chuyển không hợp lệ.");
   }
+  const normalizedItems = normalizeCartItems(items, exact);
+  const fingerprint = checkoutFingerprint({ method, addressId, voucherId, normalizedItems, quoteId, note: ghi_chu?.trim() || null });
+  const ma_kh = await getCustomerId(accountId, true);
+  const replay = await replayOrder(db, await findCheckoutIntent(db, ma_kh, key), accountId, ma_kh, key, fingerprint);
+  if (replay) return replay;
 
-  const requireStandardized = !shippingEnabled && canRequireStandardizedAddress() && await hasShippingAddressSchema();
+  // Resolve schema and config without using an extra pooled connection inside the checkout transaction.
+  const paymentSchemaReady = await hasPaymentRequestSchema();
+  const shippingEnabled = shippingCheckoutEnabled();
+  let requireStandardized = false, parcelConfig, profile, banking, validationError;
+  try {
+    if (exact) {
+      banking = readBankingInput(accountId, data, idempotencyKey);
+      if (!paymentSchemaReady) await requirePaymentRequestSchema();
+      profile = requireSepayCheckout();
+    }
+    if (shippingEnabled) {
+      if (!await hasShippingAddressSchema() || !await hasShippingOrderSchema()) {
+        throw new ShippingAddressError(503, "SHIPPING_CHECKOUT_SCHEMA_NOT_READY", "Hệ thống chưa hỗ trợ lưu thông tin vận chuyển.");
+      }
+      readGhnShippingConfig();
+      parcelConfig = readShippingParcelConfig();
+      if (!quoteId) throw new ShippingAddressError(409, "SHIPPING_QUOTE_REQUIRED", "Vui lòng lấy báo giá vận chuyển trước khi đặt hàng.");
+    } else {
+      if (quoteId) throw new ShippingAddressError(409, "SHIPPING_QUOTE_CHANGED", "Thông tin vận chuyển đã thay đổi. Vui lòng kiểm tra lại.");
+      requireStandardized = canRequireStandardizedAddress() && await hasShippingAddressSchema();
+    }
+  } catch (error) { validationError = error; }
+  const expected = exact ? banking?.pricing : data?.expected_pricing;
+
   const addressProjection = requireStandardized ? "ma_dia_chi, ghn_address_version" : "ma_dia_chi";
   const connection = await db.getConnection();
-  let reservation, commitStarted = false, discardConnection = false;
+  let commitStarted = false, discardConnection = false;
 
   try {
     await connection.query("SET TRANSACTION ISOLATION LEVEL READ COMMITTED");
     await connection.beginTransaction();
 
-    let ma_kh = customerId;
-    if (!exact) {
-      const [[customer]] = await connection.query("SELECT ma_kh FROM khach_hang WHERE ma_tk = ? LIMIT 1", [ma_tk]);
-      if (!customer) throw createError("Không tìm thấy thông tin khách hàng.", 404);
-      ma_kh = customer.ma_kh;
-    }
     await lockCustomerForAddressWrites(connection, ma_kh);
-    if (exact) {
-      const replay = await findBankingCheckout(connection, ma_kh, banking);
-      if (replay) {
-        await connection.rollback();
-        return replay;
-      }
+    const stored = await replayOrder(connection, await findCheckoutIntent(connection, ma_kh, key), accountId, ma_kh, key, fingerprint);
+    const legacy = !stored && paymentSchemaReady && (!exact || banking)
+      ? await findBankingCheckout(connection, ma_kh, banking ?? { key }) : null;
+    if (legacy && !exact) throw idempotencyConflict();
+    if (stored || legacy) {
+      await connection.rollback();
+      return stored || legacy;
     }
+    if (validationError) throw validationError;
 
-    let address;
+    let address, quoteRecord, snapshot;
     if (shippingEnabled) {
       address = await getQuoteAddress(ma_kh, addressId, connection, { lockRows: true, exact });
-      assertShippingQuoteAvailable(quote_id, ma_kh, banking);
-      normalizedItems ??= normalizeCartItems(items);
+      quoteRecord = await lockShippingQuote(connection, quoteId, ma_kh, method);
     } else {
       const [[selected]] = await connection.query(
         `SELECT ${addressProjection} FROM dia_chi WHERE ma_dia_chi = ? AND ma_kh = ? FOR UPDATE`,
@@ -157,13 +170,13 @@ export const createCheckoutOrder = async (ma_tk, data, idempotencyKey) => {
     if (shippingEnabled) {
       const parcel = calculateShippingParcel(normalizedItems, pricing.tam_tinh, parcelConfig);
       try {
-        reservation = reserveShippingQuote(quote_id, { customerId: ma_kh, address, normalizedItems, pricing, parcel, method }, banking);
+        snapshot = shippingSnapshot(quoteRecord, { address, normalizedItems, pricing, parcel, method });
       } catch (error) {
         if (error.code !== "SHIPPING_QUOTE_CHANGED") throw error;
         const conflict = hasFlashSaleConflict(expected, pricing) ? createFlashSaleConflict(pricing) : error;
         throw requireNewShippingQuote(conflict, pricing);
       }
-      pricing = pricingWithShipping(pricing, reservation.snapshot.fee, exact).pricing;
+      pricing = pricingWithShipping(pricing, snapshot.fee, exact).pricing;
     }
     if (!matchesOrderPricing(expected, pricing)) {
       if (hasFlashSaleConflict(expected, pricing)) throw createFlashSaleConflict(pricing);
@@ -172,7 +185,6 @@ export const createCheckoutOrder = async (ma_tk, data, idempotencyKey) => {
       throw error;
     }
 
-    reservation?.assertFresh();
     const { ma_voucher: appliedVoucherId, tam_tinh, tien_giam, phi_van_chuyen, tong_tien, chi_tiet } = pricing;
 
     for (const [campaignId, quantity] of groupFlashSaleQuantities(chi_tiet)) {
@@ -208,12 +220,11 @@ export const createCheckoutOrder = async (ma_tk, data, idempotencyKey) => {
       }
     }
 
-    const snapshot = reservation?.snapshot;
     const shippingSnapshotValues = snapshot ? [
       JSON.stringify(address), JSON.stringify(snapshot),
       snapshot.estimated_delivery_at?.slice(0, 19).replace("T", " ") ?? null,
     ] : [];
-    const [orderResult] = await connection.execute(
+    await connection.execute(
       `INSERT INTO don_hang
       (ma_kh, ma_dia_chi, ma_voucher, tam_tinh,
         tien_giam, phi_van_chuyen, tong_tien,
@@ -233,9 +244,7 @@ export const createCheckoutOrder = async (ma_tk, data, idempotencyKey) => {
     );
 
     // mysql2's insertId may be rounded by the legacy pool configuration.
-    const ma_dh = exact
-      ? (await connection.query("SELECT CAST(LAST_INSERT_ID() AS CHAR) AS id"))[0][0].id
-      : orderResult.insertId;
+    const [[{ id: ma_dh }]] = await connection.query("SELECT CAST(LAST_INSERT_ID() AS CHAR) AS id");
 
     for (const item of chi_tiet) {
       await connection.query(
@@ -278,51 +287,37 @@ export const createCheckoutOrder = async (ma_tk, data, idempotencyKey) => {
 
     let bankingResponse;
     if (exact) {
-      await createPaymentRequest(connection, { orderId: ma_dh, profile, input: banking });
-      bankingResponse = await findBankingCheckout(connection, ma_kh, banking, false);
+      const input = { key: scopedPaymentKey(accountId, key), fingerprint };
+      await createPaymentRequest(connection, { orderId: ma_dh, profile, input });
+      bankingResponse = await findBankingCheckout(connection, ma_kh, input, false);
       if (!bankingResponse) throw new Error("Missing stored payment request before checkout commit");
     }
-    reservation?.assertFresh();
-    commitStarted = true;
-    await connection.commit();
-    reservation?.consume();
-    if (bankingResponse) return bankingResponse;
-
-    return {
-      ma_dh,
+    const response = bankingResponse ?? {
+      ma_dh: serializeOrderId(ma_dh),
       ...pricing,
       trang_thai: "PENDING",
       phuong_thuc: "COD",
       ...(snapshot && { shipping_quote_id: snapshot.quote_id, estimated_delivery_at: snapshot.estimated_delivery_at }),
     };
+    await saveCheckoutIntent(connection, ma_kh, key, fingerprint, response);
+    if (quoteRecord) await consumeShippingQuote(connection, quoteRecord);
+    commitStarted = true;
+    await connection.commit();
+    return response;
   } catch (error) {
-    if (reservation && commitStarted) {
-      reservation.quarantine(banking);
+    if (commitStarted) {
       discardConnection = true;
       connection.destroy();
-      if (exact) {
-        const replay = await recoverBankingCheckout(customerId, banking);
-        if (replay) {
-          reservation.consume();
-          return replay;
-        }
-      }
-      throw new ShippingAddressError(503, "CHECKOUT_COMMIT_UNKNOWN", "Chưa xác định được kết quả đặt hàng. Vui lòng kiểm tra lịch sử đơn hàng.");
+      const stored = await findCheckoutIntent(db, ma_kh, key).catch(() => null);
+      if (stored?.fingerprint) return replayOrder(db, stored, accountId, ma_kh, key, fingerprint);
+      throw new ShippingAddressError(503, "CHECKOUT_COMMIT_UNKNOWN", "Chưa xác định được kết quả đặt hàng. Vui lòng kiểm tra lại bằng cùng mã yêu cầu.");
     }
     try {
       await connection.rollback();
     } catch (rollbackError) {
-      if (!reservation) throw rollbackError;
-      reservation.quarantine(banking);
       discardConnection = true;
       connection.destroy();
       throw new ShippingAddressError(503, "CHECKOUT_ROLLBACK_UNKNOWN", "Chưa xác định được trạng thái giao dịch. Vui lòng kiểm tra lịch sử đơn hàng.");
-    }
-    reservation?.reopen();
-    if (exact && duplicateOn(error, "uq_yctt_checkout_key")) {
-      const replay = await recoverBankingCheckout(customerId, banking, connection);
-      if (replay) return replay;
-      throw new ShippingAddressError(503, "CHECKOUT_COMMIT_UNKNOWN", "Chưa xác định được kết quả đặt hàng. Vui lòng gửi lại cùng mã yêu cầu.");
     }
     if (error.refreshPricing) {
       try {
@@ -345,11 +340,32 @@ export const createCheckoutOrder = async (ma_tk, data, idempotencyKey) => {
   }
 };
 
-async function recoverBankingCheckout(customerId, banking, connection = db) {
+export async function resolveCheckoutIntent(account, idempotencyKey) {
+  const key = readCheckoutKey(idempotencyKey);
+  const customer = await getCustomerId(account, true);
+  const paymentSchemaReady = await hasPaymentRequestSchema();
+  const connection = await db.getConnection();
+  let discard = false;
   try {
-    return await findBankingCheckout(connection, customerId, banking);
+    await connection.query("SET TRANSACTION ISOLATION LEVEL READ COMMITTED");
+    await connection.beginTransaction();
+    await lockCustomerForAddressWrites(connection, customer);
+    const row = await findCheckoutIntent(connection, customer, key);
+    const receipt = row ? (row.fingerprint ? await replayOrder(connection, row, readOrderId(account), customer, key) : null)
+      : paymentSchemaReady ? await findBankingCheckout(connection, customer, { key }) : null;
+    if (!row && !receipt) {
+      const [[{ recent }]] = await connection.execute(`SELECT COUNT(*) AS recent FROM checkout_intent
+        WHERE ma_kh = CAST(? AS UNSIGNED) AND created_at >= CURRENT_TIMESTAMP(3) - INTERVAL 1 HOUR AND ma_dh IS NULL`, [customer]);
+      if (Number(recent) >= 30) throw new ShippingAddressError(429, "CHECKOUT_RECOVERY_LIMIT", "Bạn đã kiểm tra quá nhiều lượt đặt. Vui lòng thử lại sau.");
+      // Closing the key under the same lock prevents a delayed POST from creating an order later.
+      await connection.execute("INSERT INTO checkout_intent (ma_kh, intent_key) VALUES (CAST(? AS UNSIGNED), ?)", [customer, key]);
+    }
+    await connection.commit();
+    return receipt;
   } catch (error) {
-    if (error.code === "CHECKOUT_IDEMPOTENCY_CONFLICT") throw error;
-    return null;
+    try { await connection.rollback(); } catch { discard = true; connection.destroy(); }
+    throw error;
+  } finally {
+    if (!discard) connection.release();
   }
 }

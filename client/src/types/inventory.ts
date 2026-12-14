@@ -1,6 +1,6 @@
 
 export interface InventoryItem {
-  ma_bien_the: number;
+  ma_bien_the: number | string;
   ma_sp: number;
   ten_sp: string;
   ma_mau: number;
@@ -10,6 +10,7 @@ export interface InventoryItem {
   ten_size: string;
   sku: string;
   so_luong_ton: number;
+  stock_version: string;
   gia_rieng: number | string | null;
   trang_thai: number;
 }

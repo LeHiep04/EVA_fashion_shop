@@ -1,6 +1,7 @@
 import api from "./api";
 import type { BankingDraft, ExactPricing, PaymentSnapshot } from "../types/payment";
 import type { ShippingQuoteRequest } from "./checkoutService";
+import { checkoutIntentApi, checkoutIntentHeaders } from "./checkoutService";
 import { hasShippingFees } from "../utils/shippingPolicy";
 
 export const isPaymentId = (value: unknown): value is string => typeof value === "string"
@@ -34,8 +35,8 @@ export async function getBankingQuote(input: ShippingQuoteRequest, signal: Abort
   };
 }
 
-export async function createBankingOrder(draft: BankingDraft, key: string) {
-  const { data } = await api.post<unknown>("/checkout", draft, { timeout: 15000, headers: { "Idempotency-Key": key } });
+export async function createBankingOrder(draft: BankingDraft, key: string, credential: string) {
+  const { data } = await checkoutIntentApi.post<unknown>("/checkout", draft, { headers: checkoutIntentHeaders(key, credential) });
   const result = object(object(data).data), payment = object(result.payment);
   if (object(data).success !== true || !isPaymentId(result.ma_dh) || result.ma_dh !== payment.order_id
       || !isPaymentId(payment.request_id) || payment.method !== "BANKING" || result.tong_tien !== draft.expected_pricing.tong_tien) throw invalid();

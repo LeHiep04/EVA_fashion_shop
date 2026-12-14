@@ -12,8 +12,6 @@ import { compareUnsignedIds } from "../utils/order-id.js";
 import { requireSepayCheckout } from "../config/sepay.js";
 import { requirePaymentRequestSchema } from "./payment-request.service.js";
 
-const MAX_QUOTES = 1000;
-const quotes = new Map();
 const addressFields = [
   "ma_dia_chi", "nguoi_nhan", "so_dien_thoai", "dia_chi_chi_tiet",
   "tinh_thanh", "quan_huyen", "phuong_xa", "ghn_province_id", "ghn_district_id",
@@ -61,112 +59,63 @@ function fingerprint({ address, normalizedItems, pricing, parcel, method = "COD"
   ])).digest("hex");
 }
 
-function storeQuote(customerId, context, { pickup, baseUrl, environment, ...result }, ttlSeconds) {
+async function storeQuote(customerId, context, { pickup, baseUrl, environment, ...result }, ttlSeconds) {
   const now = Date.now();
-  for (const [id, quote] of quotes) {
-    if (quote.state !== "reserved" && quote.expiresAt <= now) quotes.delete(id);
-  }
-  if (quotes.size >= MAX_QUOTES) {
-    const evictable = [...quotes].find(([, record]) => record.state !== "reserved");
-    if (!evictable) {
-      throw new ShippingAddressError(503, "SHIPPING_QUOTE_CAPACITY", "Hệ thống báo giá đang bận. Vui lòng thử lại.");
-    }
-    quotes.delete(evictable[0]);
-  }
-
   const expiresAt = now + ttlSeconds * 1000;
-  const quote = Object.freeze({
-    quote_id: randomBytes(32).toString("base64url"),
-    provider: "GHN",
-    ...result,
-    parcel: Object.freeze({ ...context.parcel }),
+  const id = randomBytes(32);
+  const quote = {
+    quote_id: id.toString("base64url"), provider: "GHN", ...result, parcel: context.parcel,
     expires_at: new Date(expiresAt).toISOString(),
-  });
-  quotes.set(quote.quote_id, {
-    state: "ready", customerId, fingerprint: fingerprint(context), expiresAt, quote,
-    quotedAt: new Date(now).toISOString(), pickup: Object.freeze(pickup), baseUrl, environment,
-  });
+  };
+  // Only the quote cache is pruned. Order snapshots and idempotency records are independent.
+  await db.execute("DELETE FROM checkout_shipping_quote WHERE expires_ms < ? ORDER BY expires_ms LIMIT 100", [now - 86400000]);
+  await db.execute(`INSERT INTO checkout_shipping_quote (quote_id, ma_kh, fingerprint, expires_ms, payload)
+    VALUES (?, CAST(? AS UNSIGNED), ?, ?, ?)`, [id, customerId, Buffer.from(fingerprint(context), "hex"),
+    expiresAt, JSON.stringify({ quote, method: context.method, quotedAt: new Date(now).toISOString(), pickup, baseUrl, environment })]);
   return quote;
 }
 
-function expiredQuote() {
-  return new ShippingAddressError(409, "SHIPPING_QUOTE_EXPIRED", "Báo giá vận chuyển đã hết hạn.");
-}
-
-function findAvailableQuote(quoteId, customerId, checkout) {
-  const record = quotes.get(quoteId);
-  if (!record || record.customerId !== customerId) {
-    throw new ShippingAddressError(404, "SHIPPING_QUOTE_NOT_FOUND", "Không tìm thấy báo giá vận chuyển.");
-  }
-  if (record.state === "used") {
-    throw new ShippingAddressError(409, "SHIPPING_QUOTE_ALREADY_USED", "Báo giá vận chuyển đã được dùng.");
-  }
-  // A BANKING retry reaches this point only after taking the customer lock and finding no committed intent.
-  const recoverable = record.state === "unknown" && checkout && record.checkout?.key.equals(checkout.key);
-  if (recoverable && !record.checkout.fingerprint.equals(checkout.fingerprint)) {
-    throw new ShippingAddressError(409, "CHECKOUT_IDEMPOTENCY_CONFLICT", "Mã yêu cầu đặt hàng đã được sử dụng.");
-  }
-  if (record.state !== "ready" && !recoverable) {
-    throw new ShippingAddressError(409, "SHIPPING_QUOTE_IN_USE", "Báo giá đang được xử lý. Vui lòng kiểm tra lịch sử đơn hàng.");
-  }
-  if (record.expiresAt <= Date.now()) {
-    quotes.delete(quoteId);
-    throw expiredQuote();
-  }
-  return record;
-}
-
-export function assertShippingQuoteAvailable(quoteId, customerId, checkout) {
-  try {
-    findAvailableQuote(quoteId, customerId, checkout);
-  } catch (error) {
-    if (error.code === "SHIPPING_QUOTE_NOT_FOUND") {
-      throw new ShippingAddressError(409, "SHIPPING_QUOTE_INVALID", "Báo giá vận chuyển không hợp lệ.");
-    }
-    throw error;
+function assertFresh(expiresAt) {
+  if (Number(expiresAt) <= Date.now()) {
+    throw new ShippingAddressError(409, "SHIPPING_QUOTE_EXPIRED", "Báo giá vận chuyển đã hết hạn.");
   }
 }
 
-export function validateShippingQuote(quoteId, { customerId, ...context }, checkout) {
-  const record = findAvailableQuote(quoteId, customerId, checkout);
-  const { baseUrl, environment, pickup } = readGhnShippingConfig();
-  if (record.fingerprint !== fingerprint(context) || record.baseUrl !== baseUrl
-      || record.environment !== environment || !matchesGhnPickup(record.pickup, pickup.snapshot)) {
+export async function lockShippingQuote(connection, quoteId, customerId, method) {
+  const id = Buffer.from(quoteId, "base64url");
+  if (id.toString("base64url") !== quoteId) {
+    throw new ShippingAddressError(409, "SHIPPING_QUOTE_INVALID", "Báo giá vận chuyển không hợp lệ.");
+  }
+  const [[row]] = await connection.execute(`SELECT fingerprint, expires_ms, payload, consumed FROM checkout_shipping_quote
+    WHERE quote_id = ? AND ma_kh = CAST(? AS UNSIGNED) FOR UPDATE`, [id, customerId]);
+  if (!row || row.payload.method !== method) throw new ShippingAddressError(409, "SHIPPING_QUOTE_INVALID", "Báo giá vận chuyển không hợp lệ.");
+  if (row.consumed) throw new ShippingAddressError(409, "SHIPPING_QUOTE_ALREADY_USED", "Báo giá vận chuyển đã được dùng.");
+  assertFresh(row.expires_ms);
+  return { ...row, id };
+}
+
+export function shippingSnapshot(record, context) {
+  const { quote, quotedAt, environment, baseUrl, pickup } = record.payload;
+  const current = readGhnShippingConfig();
+  if (record.fingerprint.toString("hex") !== fingerprint(context) || baseUrl !== current.baseUrl
+      || environment !== current.environment || !matchesGhnPickup(pickup, current.pickup.snapshot)) {
     throw new ShippingAddressError(409, "SHIPPING_QUOTE_CHANGED", "Thông tin đơn hàng đã thay đổi. Vui lòng lấy báo giá mới.");
   }
-  return record.quote;
-}
-
-// Callers settle the reservation only when they know the transaction outcome.
-export function reserveShippingQuote(quoteId, context, checkout) {
-  assertShippingQuoteAvailable(quoteId, context.customerId, checkout);
-  const quote = validateShippingQuote(quoteId, context, checkout);
-  const record = quotes.get(quoteId);
   const { estimated_delivery_at: eta, service_id: service, service_type_id: type, fee } = quote;
-  const canOmitEta = record.environment === "PRODUCTION"
-    && (record.pickup.address_version === 2 || context.address.ghn_address_version === 2);
+  const canOmitEta = environment === "PRODUCTION"
+    && (pickup.address_version === 2 || context.address.ghn_address_version === 2);
   const etaValid = (canOmitEta && eta === null)
     || (typeof eta === "string" && /^[1-9]\d{3}-/.test(eta) && Number.isFinite(Date.parse(eta)));
   if (quote.provider !== "GHN" || !Number.isSafeInteger(service) || service <= 0 || type !== 2
       || !Number.isSafeInteger(fee) || fee < 0 || !etaValid) {
     throw new ShippingAddressError(409, "SHIPPING_QUOTE_INVALID", "Báo giá vận chuyển không hợp lệ.");
   }
-  record.state = "reserved";
-  return {
-    snapshot: {
-      ...quote, quoted_at: record.quotedAt, pickup: record.pickup,
-      environment: record.environment,
-    },
-    assertFresh() {
-      if (record.expiresAt <= Date.now()) throw expiredQuote();
-    },
-    consume() { record.state = "used"; delete record.checkout; },
-    reopen() { record.state = "ready"; delete record.checkout; },
-    quarantine(input) {
-      record.state = "unknown";
-      if (input) record.checkout = { key: input.key, fingerprint: input.fingerprint };
-    },
-  };
+  return { ...quote, quoted_at: quotedAt, pickup, environment };
+}
+
+export async function consumeShippingQuote(connection, record) {
+  assertFresh(record.expires_ms);
+  await connection.execute("UPDATE checkout_shipping_quote SET consumed = TRUE WHERE quote_id = ?", [record.id]);
 }
 
 export function pricingWithShipping(pricing, fee, exact = false) {
@@ -234,7 +183,7 @@ export async function createShippingQuote(accountId, data) {
 
   const result = await getGhnShippingQuote(address, parcel);
   const { pricing: shippingPricing, charges } = pricingWithShipping(pricing, result.fee, exact);
-  const shipping_quote = storeQuote(customerId, { address, normalizedItems, pricing, parcel, method },
+  const shipping_quote = await storeQuote(customerId, { address, normalizedItems, pricing, parcel, method },
     { ...result, ...charges }, config.ttlSeconds);
   if (exact) return { pricing: shippingPricing, pricing_exact: shippingPricing, shipping_quote };
   return {

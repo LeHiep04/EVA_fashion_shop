@@ -3,6 +3,7 @@ import { normalizeCartItems, readCartInteger } from "../services/cart-pricing.se
 import { formatCents, readCents, bankingAmount } from "./banking-money.js";
 import { compareUnsignedIds, readOrderId } from "./order-id.js";
 import { ShippingAddressError } from "./shipping-address-error.js";
+import { readCheckoutKey } from "../services/checkout-intent.service.js";
 
 export function checkoutMethod(value) {
   if (value === undefined || value === "COD") return "COD";
@@ -21,12 +22,7 @@ export function bankingAddressAndVoucher(data) {
 }
 
 export function readBankingInput(accountId, data, idempotencyKey) {
-  if (idempotencyKey === undefined) {
-    throw new ShippingAddressError(400, "IDEMPOTENCY_KEY_REQUIRED", "Thiếu mã yêu cầu đặt hàng.");
-  }
-  if (typeof idempotencyKey !== "string" || !/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i.test(idempotencyKey)) {
-    throw new ShippingAddressError(400, "IDEMPOTENCY_KEY_INVALID", "Mã yêu cầu đặt hàng không hợp lệ.");
-  }
+  const key = readCheckoutKey(idempotencyKey);
   const { addressId, voucherId } = bankingAddressAndVoucher(data);
   const normalizedItems = normalizeCartItems(data.items, true);
   if (data.ghi_chu != null && (typeof data.ghi_chu !== "string" || data.ghi_chu.length > 500)) {
@@ -41,7 +37,6 @@ export function readBankingInput(accountId, data, idempotencyKey) {
   }
   const note = data.ghi_chu?.trim() || null;
   const pricing = normalizeExpectedPricing(data.expected_pricing, normalizedItems.size);
-  const key = Buffer.from(idempotencyKey.replaceAll("-", ""), "hex");
   const fingerprint = createHash("sha256")
     .update(JSON.stringify([accountId, "BANKING", addressId, voucherId, [...normalizedItems], quoteId, note, pricing])).digest();
   return { addressId, voucherId, normalizedItems, key, fingerprint, pricing, note };

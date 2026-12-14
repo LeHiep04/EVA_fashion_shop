@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { execFile, spawn } from "node:child_process";
+import { execFile, fork, spawn } from "node:child_process";
 import { createHash, createHmac, randomUUID } from "node:crypto";
 import { once } from "node:events";
 import { mkdir, mkdtemp, readFile, realpath, rm } from "node:fs/promises";
@@ -81,6 +81,21 @@ async function startFixture() {
   await admin.query("CREATE USER 'eva_sepay_fixture'@'localhost' IDENTIFIED BY ?", [password]);
   await admin.query(`GRANT SELECT, INSERT, UPDATE, DELETE ON \`${name}\`.* TO 'eva_sepay_fixture'@'localhost'`);
   await seed();
+  const checkoutMigration = await readFile(new URL("../migrations/014_checkout_idempotency_inventory_version.sql", import.meta.url), "utf8");
+  const [stocksBefore] = await admin.query("SELECT CAST(ma_bien_the AS CHAR) AS id, so_luong_ton FROM bien_the_san_pham ORDER BY ma_bien_the");
+  const [[schemaBefore]] = await admin.query(`SELECT COUNT(*) AS tables FROM information_schema.TABLES WHERE TABLE_SCHEMA=DATABASE()`);
+  for (const statement of checkoutMigration.split(";").map(text => text.trim()).filter(Boolean)) await admin.query(statement);
+  if (process.argv.includes("--group-4")) await check("G4-DDL", "migration 014 adds two tables and a trigger while preserving rows", async () => {
+    const [[schemaAfter]] = await admin.query(`SELECT COUNT(*) AS tables FROM information_schema.TABLES WHERE TABLE_SCHEMA=DATABASE()`);
+    assert.equal(schemaAfter.tables, schemaBefore.tables + 2);
+    const [stocksAfter] = await admin.query("SELECT CAST(ma_bien_the AS CHAR) AS id, so_luong_ton FROM bien_the_san_pham ORDER BY ma_bien_the");
+    assert.deepEqual(stocksAfter, stocksBefore);
+    const [[info]] = await admin.query(`SELECT
+      (SELECT COUNT(*) FROM information_schema.TRIGGERS WHERE TRIGGER_SCHEMA=DATABASE() AND TRIGGER_NAME='bu_variant_stock_version') AS triggers,
+      (SELECT COUNT(*) FROM information_schema.REFERENTIAL_CONSTRAINTS WHERE CONSTRAINT_SCHEMA=DATABASE()
+        AND TABLE_NAME IN ('checkout_intent','checkout_shipping_quote')) AS links`);
+    assert.deepEqual(info, { triggers: 1, links: 3 });
+  });
   await configureFixtureMfa(admin, name);
   Object.assign(process.env, profile, {
     NODE_ENV: "test", DB_HOST: host, DB_PORT: String(port), DB_NAME: name, DB_USER: "eva_sepay_fixture", DB_PASSWORD: password,
@@ -146,10 +161,10 @@ async function seed() {
 }
 
 const token = (account, role = "CUSTOMER") => role === "ADMIN" ? adminToken : jwt.sign({ ma_tk: account, vai_tro: role }, secret);
-async function request(path, { body, key, owner = ids.customer, role, method = body === undefined ? "GET" : "POST" } = {}) {
+async function request(path, { body, key, owner = ids.customer, role, target = origin, method = body === undefined ? "GET" : "POST" } = {}) {
   const headers = { ...(owner && { Authorization: `Bearer ${token(owner, role)}` }),
-    ...(key !== undefined && { "Idempotency-Key": key }), ...(body !== undefined && { "Content-Type": "application/json" }) };
-  const response = await realFetch(origin + path, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) });
+    ...(key !== undefined && { "Idempotency-Key": key }), ...(body !== undefined && !(body instanceof FormData) && { "Content-Type": "application/json" }) };
+  const response = await realFetch(target + path, { method, headers, body: body === undefined || body instanceof FormData ? body : JSON.stringify(body) });
   return { status: response.status, headers: response.headers, body: await response.json().catch(() => null) };
 }
 
@@ -210,7 +225,7 @@ async function runCases() {
   await check("53-01", "pre-010 blocks BANKING while COD quote and checkout work", async () => {
     expect(await request("/api/checkout/quote", { body: bankingCart() }), 503, "BANKING_UNAVAILABLE");
     const draft = await quote(cod, "2");
-    const result = expect(await order(draft, undefined, "2"), 201);
+    const result = expect(await order(draft, randomUUID(), "2"), 201);
     assert.equal(result.phuong_thuc, "COD");
     assert.equal(result.tong_tien, 148000.01);
     assert.equal(result.payment, undefined);
@@ -363,7 +378,7 @@ async function runCases() {
     const splitItems = { ...baseDraft, items: [{ ma_bien_the: ids.variant, so_luong: 1 }, { ma_bien_the: ids.variant, so_luong: "1" }] };
     assert.equal(expect(await order(splitItems, baseKey), 200).ma_dh, created.ma_dh);
     expect(await order({ ...baseDraft, items: [{ ma_bien_the: ids.variant, so_luong: 3 }] }, baseKey), 409, "CHECKOUT_IDEMPOTENCY_CONFLICT");
-    expect(await order(baseDraft, baseKey, ids.other), 409, "CHECKOUT_IDEMPOTENCY_CONFLICT");
+    expect(await order(baseDraft, baseKey, ids.other), 404, "ADDRESS_NOT_FOUND");
     assert.deepEqual(await state(), before);
   });
   await check("53-12", "parallel requests same key, one commit and one replay", async () => {
@@ -377,13 +392,14 @@ async function runCases() {
     assert.equal(BigInt(after.used), BigInt(before.used) + 3n);
     assert.equal(BigInt(after.stock), BigInt(before.stock) - 2n);
   });
-  await check("53-13", "parallel owners sharing a key cannot both settle their checkout", async () => {
+  await check("53-13", "parallel owners sharing a key keep independent orders and payment requests", async () => {
     const first = await quote(), second = await quote({ ma_dia_chi: ids.otherAddress }, ids.other), key = randomUUID();
     const before = await state();
     const responses = await Promise.all([order(first, key), order(second, key, ids.other)]);
-    assert.deepEqual(responses.map(r => r.status).sort(), [201, 409]);
-    assert.equal(responses.find(r => r.status === 409).body.code, "CHECKOUT_IDEMPOTENCY_CONFLICT");
-    assert.equal((await state()).orders, before.orders + 1);
+    assert.deepEqual(responses.map(r => r.status), [201, 201]);
+    assert.notEqual(responses[0].body.data.payment.request_id, responses[1].body.data.payment.request_id);
+    expect(await read(responses[0].body.data.ma_dh, "request", { owner: ids.other }), 404, "PAYMENT_REQUEST_NOT_FOUND");
+    assert.equal((await state()).orders, before.orders + 2);
   });
   await check("53-14", "two independent valid quotes and keys can create two orders", async () => {
     const [first, second] = await Promise.all([quote(), quote()]);
@@ -448,16 +464,16 @@ async function runCases() {
     expect(await order(draft, key), 200);
     assert.equal((await state()).orders, before.orders + 1);
   });
-  await check("53-20", "unresolved commit returns 503, quarantines quote and accepts only the same key after lock", async () => {
+  await check("53-20", "unresolved commit returns 503 and same-key retry can reuse the rolled-back quote", async () => {
     const draft = await quote(), key = randomUUID(), before = await state();
     await withConnectionFault((_conn, method, _args, execute) => {
       if (method === "commit") throw Object.assign(new Error("fixture commit outcome unavailable"), { code: "ECONNRESET" });
       return execute();
     }, async () => expect(await order(draft, key), 503, "CHECKOUT_COMMIT_UNKNOWN"));
-    expect(await order(draft, randomUUID()), 409, "SHIPPING_QUOTE_IN_USE");
-    expect(await order({ ...draft, ghi_chu: "different checkout intent" }, key), 409, "CHECKOUT_IDEMPOTENCY_CONFLICT");
     assert.deepEqual(await state(), before);
     expect(await order(draft, key), 201);
+    expect(await order(draft, randomUUID()), 409, "SHIPPING_QUOTE_ALREADY_USED");
+    expect(await order({ ...draft, ghi_chu: "different checkout intent" }, key), 409, "CHECKOUT_IDEMPOTENCY_CONFLICT");
     assert.equal((await state()).orders, before.orders + 1);
   });
   await check("53-21", "database deadline stops instructions without modifying the order or redeeming stock", async () => {
@@ -993,10 +1009,26 @@ async function runWebhookCases() {
   }
 }
 
+async function runCheckoutInventoryCases() {
+  const fixture = await import("../test/fixtures/checkout-inventory-cases.js");
+  await fixture.run({ admin, check, drop: () => { dropResponse = true; }, expect, ids, origin, order, quote, request, state, withConnectionFault,
+    async startWorker() {
+      const worker = fork(new URL("../test/fixtures/checkout-worker.mjs", import.meta.url), [join(directory, "mysql")], { windowsHide: true });
+      const exit = once(worker, "exit");
+      let workerPort;
+      try {
+        workerPort = await Promise.race([once(worker, "message").then(([port]) => port), exit.then(() => { throw Error("Checkout worker stopped during startup"); })]);
+      } catch (error) { if (worker.connected) worker.kill(); await exit; throw error; }
+      return { origin: `http://${host}:${workerPort}`, async stop() { if (worker.connected) worker.send("stop"); await exit; } };
+    },
+  });
+}
+
 try {
   await startFixture();
   await runCases();
   if (process.argv.includes("--webhook")) await runWebhookCases();
+  if (process.argv.includes("--group-4")) await runCheckoutInventoryCases();
 } catch (error) {
   process.exitCode = 1;
   if (!failed) console.error("Fixture preparation or migration failed", error.message);

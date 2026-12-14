@@ -21,10 +21,12 @@ import type {
   ProductOptions,
   AdminProductImage,
   AdminProductSizeGuide,
+  AdminProductVariant,
   QuickOptionType,
 } from "../../services/productService";
 
 import VariantMatrixSection from "./product-form/VariantMatrixSection";
+import type { ProductVariant } from "./product-form/types";
 import "../styles/product-form.css";
 
 interface ProductFormModalProps {
@@ -33,16 +35,6 @@ interface ProductFormModalProps {
   productId?: number;
 }
 
-interface ProductVariant {
-  ma_bien_the?: number;
-  ma_mau: string;
-  ma_size: string;
-  sku: string;
-  so_luong_ton: number;
-  gia_rieng: string;
-}
-
-
 const initialVariant: ProductVariant = {
   ma_mau: "",
   ma_size: "",
@@ -50,6 +42,14 @@ const initialVariant: ProductVariant = {
   so_luong_ton: 0,
   gia_rieng: "",
 };
+
+function formVariant(variant: AdminProductVariant): ProductVariant {
+  return {
+    ma_bien_the: variant.ma_bien_the, ma_mau: String(variant.ma_mau), ma_size: String(variant.ma_size), sku: variant.sku,
+    so_luong_ton: variant.so_luong_ton, original_stock: variant.so_luong_ton, stock_version: variant.stock_version,
+    gia_rieng: variant.gia_rieng == null ? "" : String(variant.gia_rieng),
+  };
+}
 
 function createSlug(value: string) {
   return value
@@ -73,6 +73,8 @@ function ProductFormModal({
   const [submitting, setSubmitting] = useState(false);
   const [creatingOption, setCreatingOption] = useState(false);
   const [error, setError] = useState("");
+  const [stockChanged, setStockChanged] = useState(false);
+  const [removedStockVersions, setRemovedStockVersions] = useState<Record<string, string>>({});
 
   const [tenSp, setTenSp] = useState("");
   const [maDm, setMaDm] = useState("");
@@ -161,19 +163,7 @@ function ProductFormModal({
                 : null
             );
 
-            setVariants(
-            product.variants.map((variant) => ({
-                ma_bien_the: variant.ma_bien_the,
-                ma_mau: String(variant.ma_mau),
-                ma_size: String(variant.ma_size),
-                sku: variant.sku,
-                so_luong_ton: variant.so_luong_ton,
-                gia_rieng:
-                variant.gia_rieng !== null
-                    ? String(variant.gia_rieng)
-                    : "",
-            }))
-            );
+            setVariants(product.variants.map(formVariant));
         }
         } catch (err) {
         console.error("Load product form error:", err);
@@ -534,6 +524,10 @@ function ProductFormModal({
   };
 
   const removeVariant = (index: number) => {
+    const { ma_bien_the, stock_version } = variants[index];
+    if (ma_bien_the != null && stock_version != null) {
+      setRemovedStockVersions(current => ({ ...current, [String(ma_bien_the)]: stock_version }));
+    }
     setVariants((current) =>
       current.filter((_, variantIndex) => variantIndex !== index)
     );
@@ -703,7 +697,10 @@ function ProductFormModal({
       formData.append("gia", String(originalPrice));
       formData.append("gia_khuyen_mai", salePrice !== null ? String(salePrice) : "");
       formData.append("trang_thai", trangThai);
-      formData.append("variants", JSON.stringify(variants));
+      formData.append("variants", JSON.stringify(variants.map(({ original_stock, stock_version, so_luong_ton, ...variant }) =>
+        variant.ma_bien_the == null ? { ...variant, so_luong_ton }
+          : so_luong_ton === original_stock ? variant : { ...variant, so_luong_ton, stock_version })));
+      if (productId) formData.append("removedStockVersions", JSON.stringify(Object.entries(removedStockVersions)));
       formData.append("sizeGuide", JSON.stringify(sizeGuides));
       formData.append(
       "existingImageIds",
@@ -750,6 +747,7 @@ function ProductFormModal({
         onSuccess();
     } catch (error: unknown) {
         if (axios.isAxiosError(error)) {
+          if (error.response?.data?.code === "STOCK_VERSION_CONFLICT") setStockChanged(true);
           console.error("Status:", error.response?.status);
           console.error("Response:", error.response?.data);
 
@@ -790,6 +788,32 @@ function ProductFormModal({
       </div>
     );
   }
+
+  const reloadStock = async () => {
+    if (!productId) return;
+    setSubmitting(true);
+    try {
+      const product = await getAdminProductById(productId);
+      const latest = new Map(product.variants.map(variant => [variant.ma_bien_the, variant]));
+      const known = new Set([...variants.flatMap(variant => variant.ma_bien_the == null ? [] : [String(variant.ma_bien_the)]),
+        ...Object.keys(removedStockVersions)]);
+      if (latest.size !== known.size || [...latest.keys()].some(id => !known.has(String(id)))) {
+        setError("Danh sách biến thể vừa thay đổi. Hãy mở lại biểu mẫu trước khi lưu.");
+        return;
+      }
+      const restored = product.variants.filter(variant => Object.hasOwn(removedStockVersions, String(variant.ma_bien_the))).map(formVariant);
+      setRemovedStockVersions({});
+      setVariants(current => [...current.map(variant => {
+        const stock = variant.ma_bien_the == null ? undefined : latest.get(variant.ma_bien_the);
+        return stock ? { ...variant, so_luong_ton: stock.so_luong_ton, original_stock: stock.so_luong_ton,
+          stock_version: stock.stock_version } : variant;
+      }), ...restored]);
+      setStockChanged(false);
+      setError(restored.length ? "Đã tải tồn kho mới. Hãy kiểm tra lại các biến thể bạn muốn loại bỏ." : "");
+    } catch {
+      setError("Không thể tải tồn kho hiện tại. Vui lòng thử lại.");
+    } finally { setSubmitting(false); }
+  };
 
   return (
     <div className="product-modal-overlay" onMouseDown={onClose}>
@@ -1460,6 +1484,7 @@ function ProductFormModal({
             {error && (
               <div className="product-form-error">
                 {error}
+                {stockChanged && <button type="button" disabled={submitting} onClick={() => void reloadStock()}>Tải tồn kho mới</button>}
               </div>
             )}
           </div>
@@ -1477,7 +1502,7 @@ function ProductFormModal({
             <button
               type="submit"
               className="product-submit-button"
-              disabled={submitting || creatingOption}
+              disabled={submitting || creatingOption || stockChanged}
             >
               {submitting ? (
                 <>

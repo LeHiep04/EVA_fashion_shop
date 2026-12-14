@@ -3,6 +3,7 @@ import express from "express";
 
 import {
   createOrder,
+  recoverOrder,
   quoteShipping,
   getMyAddresses,
   addMyAddress,
@@ -20,6 +21,7 @@ import {
 const router = express.Router();
 
 router.use(authenticateToken, authorizeRoles("CUSTOMER"));
+router.post("/recover", recoverOrder);
 
 router.get("/address-catalog/provinces", listProvinces);
 router.get("/address-catalog/provinces/:provinceId/districts", listDistricts);

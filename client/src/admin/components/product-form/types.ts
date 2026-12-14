@@ -5,11 +5,13 @@ export interface ProductFormModalProps {
 }
 
 export interface ProductVariant {
-  ma_bien_the?: number;
+  ma_bien_the?: number | string;
   ma_mau: string;
   ma_size: string;
   sku: string;
   so_luong_ton: number;
+  original_stock?: number;
+  stock_version?: string;
   gia_rieng: string;
 }
 

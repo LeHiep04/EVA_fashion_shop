@@ -1,5 +1,7 @@
 
 import db from "../config/database.js";
+import { readOrderId, serializeOrderId } from "../utils/order-id.js";
+import { readStockQuantity, readStockVersion, stockConflict, stockPreconditionRequired } from "../utils/stock-version.js";
 
 // Lấy danh sách biến thể và tồn kho
 export const getInventory = async (req, res, next) => {
@@ -12,7 +14,7 @@ export const getInventory = async (req, res, next) => {
 
     let sql = `
       SELECT
-        bt.ma_bien_the,
+        CAST(bt.ma_bien_the AS CHAR) AS ma_bien_the,
         bt.ma_sp,
         sp.ten_sp,
         bt.ma_mau,
@@ -22,6 +24,7 @@ export const getInventory = async (req, res, next) => {
         ks.ten_size,
         bt.sku,
         bt.so_luong_ton,
+        CAST(bt.stock_version AS CHAR) AS stock_version,
         bt.gia_rieng,
         bt.trang_thai
       FROM bien_the_san_pham bt
@@ -52,7 +55,7 @@ export const getInventory = async (req, res, next) => {
 
     res.json({
       success: true,
-      data: rows,
+      data: rows.map(row => ({ ...row, ma_bien_the: serializeOrderId(row.ma_bien_the) })),
     });
   } catch (error) {
     next(error);
@@ -91,55 +94,31 @@ export const getInventoryStats = async (req, res, next) => {
 // Cập nhật số lượng tồn kho
 export const updateInventory = async (req, res, next) => {
   try {
-    const id = Number(req.params.id);
-    const rawQuantity = req.body?.so_luong_ton;
-
-    const validId = Number.isSafeInteger(id) && id > 0;
-
-    const validQuantity =
-      (typeof rawQuantity === "number" ||
-        (typeof rawQuantity === "string" &&
-          rawQuantity.trim() !== "" &&
-          /^\d+$/.test(rawQuantity))) &&
-      Number.isSafeInteger(Number(rawQuantity)) &&
-      Number(rawQuantity) >= 0;
-
-    if (!validId) {
+    const id = readOrderId(req.params.id);
+    const quantity = readStockQuantity(req.body?.so_luong_ton);
+    const version = readStockVersion(req.body?.stock_version);
+    if (!id) {
       return res.status(400).json({
         success: false,
         message: "Mã biến thể không hợp lệ.",
       });
     }
 
-    if (!validQuantity) {
+    if (quantity === null) {
       return res.status(400).json({
         success: false,
         message: "Số lượng tồn kho phải là số nguyên không âm.",
       });
     }
-
-    // Kiểm tra biến thể có tồn tại và đang hoạt động
-    const [existingRows] = await db.query(
-      `SELECT ma_bien_the
-       FROM bien_the_san_pham
-       WHERE ma_bien_the = ? AND trang_thai = 1
-       LIMIT 1`,
-      [id]
-    );
-
-    if (existingRows.length === 0) {
-      return res.status(404).json({
-        success: false,
-        message: "Không tìm thấy biến thể đang hoạt động.",
-      });
+    if (version === null) throw stockPreconditionRequired();
+    const [result] = await db.execute(`UPDATE bien_the_san_pham SET so_luong_ton = ?
+      WHERE ma_bien_the = CAST(? AS UNSIGNED) AND trang_thai = 1 AND stock_version = CAST(? AS UNSIGNED)`,
+    [quantity, id, version]);
+    if (result.affectedRows !== 1) {
+      const [[current]] = await db.execute("SELECT 1 FROM bien_the_san_pham WHERE ma_bien_the = CAST(? AS UNSIGNED) AND trang_thai = 1", [id]);
+      if (current) throw stockConflict();
+      return res.status(404).json({ success: false, message: "Không tìm thấy biến thể đang hoạt động." });
     }
-
-    await db.query(
-      `UPDATE bien_the_san_pham
-       SET so_luong_ton = ?
-       WHERE ma_bien_the = ? AND trang_thai = 1`,
-      [Number(rawQuantity), id]
-    );
 
     res.json({
       success: true,
