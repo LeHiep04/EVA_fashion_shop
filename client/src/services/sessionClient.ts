@@ -1,7 +1,9 @@
 import axios, { CanceledError, isAxiosError } from "axios";
 import type { AuthUser } from "./authService";
 
-export const apiBase = import.meta.env.VITE_API_URL || "http://localhost:3000/api";
+export const apiBase = import.meta.env.PROD
+  ? "/api"
+  : import.meta.env.VITE_API_URL || "http://localhost:3000/api";
 export const browserHeaders = { "X-EVA-Session": "1" };
 export const cookieAuthApi = axios.create({ baseURL: apiBase, withCredentials: true, timeout: 10000, headers: browserHeaders });
 export const sessionEventKey = "eva_session_change";
