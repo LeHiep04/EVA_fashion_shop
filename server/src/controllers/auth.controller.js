@@ -118,7 +118,14 @@ export const googleLogin = async (req, res, limitIdentity) => {
   }
 };
 
-export const googleConfiguration = (_req, res) => res.json({ enabled: googleEnabled() });
+export const googleConfiguration = (req, res) => {
+  const enabled = googleEnabled();
+
+  return res.json({
+    enabled,
+    clientId: enabled ? process.env.GOOGLE_CLIENT_ID : null,
+  });
+};
 
 export const updateProfile = async (req, res) => {
   try {

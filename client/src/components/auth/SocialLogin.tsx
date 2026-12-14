@@ -37,18 +37,44 @@ function SocialLoginContent() {
 }
 
 export default function SocialLogin() {
-  const clientId = import.meta.env.VITE_GOOGLE_CLIENT_ID;
-  const configured = import.meta.env.VITE_GOOGLE_LOGIN_ENABLED === "true" &&
-    typeof clientId === "string" && /^[a-z0-9-]+\.apps\.googleusercontent\.com$/i.test(clientId);
-  const [enabled, setEnabled] = useState(false);
+  const [clientId, setClientId] = useState<string | null>(null);
+
   useEffect(() => {
-    if (!configured) return;
     const controller = new AbortController();
-    void api.get<{ enabled: boolean }>("/auth/google/config", { signal: controller.signal }).then(({ data }) => {
-      if (!controller.signal.aborted) setEnabled(data.enabled === true);
-    }).catch(() => {});
+
+    void api
+      .get<{
+        enabled: boolean;
+        clientId: string | null;
+      }>("/auth/google/config", {
+        signal: controller.signal,
+      })
+      .then(({ data }) => {
+        if (controller.signal.aborted) return;
+
+        const valid =
+          data.enabled === true &&
+          typeof data.clientId === "string" &&
+          /^[a-z0-9-]+\.apps\.googleusercontent\.com$/i.test(
+            data.clientId
+          );
+
+        setClientId(valid ? data.clientId : null);
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) {
+          setClientId(null);
+        }
+      });
+
     return () => controller.abort();
-  }, [configured]);
-  if (!configured || !enabled) return null;
-  return <GoogleOAuthProvider clientId={clientId} locale="vi"><SocialLoginContent /></GoogleOAuthProvider>;
+  }, []);
+
+  if (!clientId) return null;
+
+  return (
+    <GoogleOAuthProvider clientId={clientId} locale="vi">
+      <SocialLoginContent />
+    </GoogleOAuthProvider>
+  );
 }
