@@ -2,9 +2,10 @@ import { useEffect, useRef, useState } from "react";
 import { ChevronLeft, ChevronRight, ImageOff } from "lucide-react";
 import type { Product } from "../../types/product";
 import { getProductImage, resolveProductImageUrl } from "../../services/productService";
+import ProductImageZoom from "./ProductImageZoom";
 import "../../styles/product-gallery.css";
 
-function GalleryImage({ src, alt }: { src: string | null; alt: string }) {
+function GalleryImage({ src, alt, zoom = false }: { src: string | null; alt: string; zoom?: boolean }) {
   const [failed, setFailed] = useState(false);
 
   if (!src || failed) {
@@ -16,6 +17,7 @@ function GalleryImage({ src, alt }: { src: string | null; alt: string }) {
     );
   }
 
+  if (zoom) return <ProductImageZoom src={src} alt={alt} onError={() => setFailed(true)} />;
   return <img src={src} alt={alt} loading={alt ? "eager" : "lazy"} onError={() => setFailed(true)} />;
 }
 
@@ -54,7 +56,7 @@ export default function ProductGallery({ product, selectedId, onSelect }: {
   return (
     <section className="product-gallery" aria-label={`Ảnh sản phẩm ${product.ten_sp}`}>
       <div className="detail-image product-gallery-stage">
-        <GalleryImage key={`${current.id}:${current.src}`} src={current.src} alt={`${product.ten_sp} · Ảnh ${activeIndex + 1}`} />
+        <GalleryImage key={`${current.id}:${current.src}`} src={current.src} alt={`${product.ten_sp} · Ảnh ${activeIndex + 1}`} zoom />
 
         {count > 1 && (
           <>
