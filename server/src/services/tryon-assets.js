@@ -103,10 +103,16 @@ async function readCatalogFile(asset, roots) {
 
 export async function readTryOnGarment(asset, roots) {
   try {
+    // In production, Vercel hosts client/public separately from Render's server root.
+    let source = asset;
+    if (roots.catalogOrigin && asset.startsWith("/") && !asset.startsWith("/uploads/")) {
+      if (!asset.slice(1).split("/").every(part => /^[\w.-]+$/.test(part) && part !== "." && part !== "..")) throw Error();
+      source = new URL(asset, roots.catalogOrigin).href;
+    }
     const file =
-      asset.startsWith("/") && !asset.startsWith("//")
-        ? await readCatalogFile(asset, roots)
-        : await fetchTryOnImage(asset, null);
+      source.startsWith("/") && !source.startsWith("//")
+        ? await readCatalogFile(source, roots)
+        : await fetchTryOnImage(source, source === asset ? null : new Set([new URL(roots.catalogOrigin).hostname]));
 
     try {
       return await normalizeTryOnImage(file);

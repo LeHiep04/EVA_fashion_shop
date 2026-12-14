@@ -2,14 +2,14 @@ import "dotenv/config";
 import app from "./app.js";
 import db from "./config/database.js";
 import { startPaymentExpiryWorker } from "./services/payment-expiry.service.js";
-import { createLocalTryOnRuntime, startTryOnWorker } from "./services/tryon-runtime.js";
+import { createConfiguredTryOnRuntime, startTryOnWorker } from "./services/tryon-runtime.js";
 import { adminMfaConfig } from "./config/admin-mfa.js";
 import { cleanupAdminMfa } from "./services/admin-mfa.service.js";
 
 const PORT = process.env.PORT || 3000;
 
 const stopExpiry = startPaymentExpiryWorker();
-app.locals.tryOnRuntime = await createLocalTryOnRuntime().catch(() => {
+app.locals.tryOnRuntime = await createConfiguredTryOnRuntime().catch(() => {
   console.warn("TRYON_RUNTIME_UNAVAILABLE");
   return null;
 });

@@ -5,6 +5,7 @@ import db from "../config/database.js";
 import { createTryOnLifecycle } from "./tryon-lifecycle.js";
 import { createFalTryOnProvider } from "./tryon-fal.js";
 import { createPrivateTryOnStorage } from "./tryon-storage.js";
+import { createCloudinaryTryOnStorage } from "./tryon-cloudinary-storage.js";
 import { cleanTryOnHistory, purgeTryOnMetadata } from "./tryon-history.js";
 
 const workspace = fileURLToPath(new URL("../../../", import.meta.url));
@@ -19,6 +20,18 @@ export async function createLocalTryOnRuntime() {
   const storage = await createPrivateTryOnStorage(process.env.TRYON_PRIVATE_STORAGE_DIR,
     { boundary, publicRoots: Object.values(roots) });
   return createTryOnLifecycle({ provider: createFalTryOnProvider({credential:process.env.FAL_KEY}), storage, roots, scope:"FAL_LIVE" });
+}
+
+// Production is explicitly opt-in; retain the runtime for deletion/reconciliation even when admission is disabled.
+export async function createConfiguredTryOnRuntime() {
+  if (process.env.NODE_ENV !== "production") return createLocalTryOnRuntime();
+  if (process.env.TRYON_LIVE_RUNTIME_ENABLED !== "true" || process.env.TRYON_PROVIDER_MODE !== "live" ||
+      process.env.TRYON_STORAGE_BACKEND !== "cloudinary" || !/^\S+$/.test(process.env.FAL_KEY ?? "") ||
+      !/^[a-f0-9]{64}$/i.test(process.env.TRYON_FINGERPRINT_SECRET ?? "")) return null;
+  const { default: cloudinary } = await import("../config/cloudinary.js");
+  const storage = createCloudinaryTryOnStorage({ cloudinary });
+  return createTryOnLifecycle({ provider: createFalTryOnProvider({ credential: process.env.FAL_KEY }), storage,
+    roots: { ...roots, catalogOrigin: "https://eva-fashion-shop.vercel.app" }, scope: "FAL_LIVE" });
 }
 
 export async function createIsolatedTryOnRuntime({ provider, storage, roots: fixtureRoots, witness, pool = db }) {
@@ -42,8 +55,8 @@ export function startTryOnWorker(runtime, pool = db) {
       await runtime.reconcile();
       await cleanTryOnHistory(runtime.storage,pool,runtime.scope);
       if (Date.now() - lastPurge >= 300_000) {
-        await purgeTryOnMetadata(runtime.storage,pool,runtime.scope);
         lastPurge = Date.now();
+        await purgeTryOnMetadata(runtime.storage,pool,runtime.scope);
       }
     })().catch(() => console.warn("TRYON_WORKER_CYCLE_FAILED")).finally(() => { active = undefined; });
   };
