@@ -7,6 +7,7 @@ const defaults = {
   password: { ip: 20, pair: 5, account: 10, window: 600, accountWindow: 600 },
   mfa_verify: { ip: 30, pair: 5, account: 10, window: 60, accountWindow: 600 },
   mfa_setup: { ip: 12, pair: 5, account: 10, window: 60, accountWindow: 600 },
+  refresh: { ip: 90, pair: 20, account: 30, window: 60, accountWindow: 60 },
 };
 
 function integer(env, name, fallback, minimum, maximum) {

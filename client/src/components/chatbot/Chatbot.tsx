@@ -7,7 +7,7 @@ import { Link } from "react-router-dom";
 import aiService, { type RecommendedProduct } from "../../services/aiService";
 import { formatPrice, resolveProductImageUrl } from "../../services/productService";
 import "./chatbot.css";
-import { currentAdminToken } from "../../services/api";
+import { currentSession } from "../../services/sessionClient";
 
 import { freshSession, chatSession, owner, generation, setPending, nextId, chatCredential, subscribeToChat, getChatSession, updateChatSession, type ChatMessage } from "./chatSession";
 
@@ -62,7 +62,7 @@ const Chatbot = () => {
   const handleSendMessage = async () => {
     const content = chatSession.draft.trim();
     if (!content || content.length > 1000 || chatSession.isLoading || owner !== key || auth?.loading) return;
-    const credential = currentAdminToken() ?? localStorage.getItem("eva_token");
+    const credential = currentSession()?.sessionId ?? null;
     if (credential !== chatCredential) return;
     const epoch = generation;
     const controller = new AbortController();
@@ -84,7 +84,7 @@ const Chatbot = () => {
 
     let reply: ChatMessage;
     try {
-      const response = await aiService.sendMessage(content, history, controller.signal, credential);
+      const response = await aiService.sendMessage(content, history, controller.signal);
       reply = {
         id: nextId(),
         role: "assistant",
@@ -104,7 +104,7 @@ const Chatbot = () => {
       };
     }
 
-    if (generation !== epoch || controller.signal.aborted || credential !== (currentAdminToken() ?? localStorage.getItem("eva_token"))) return;
+    if (generation !== epoch || controller.signal.aborted || credential !== (currentSession()?.sessionId ?? null)) return;
     setPending(null);
     updateChatSession({ messages: [...chatSession.messages, reply], isLoading: false });
   };

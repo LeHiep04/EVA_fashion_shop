@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { isAxiosError } from "axios";
 import { resolveCheckoutOrder, type CreatedOrder } from "../services/checkoutService";
+import { bearerForSession, currentSession, sessionEpoch } from "../services/sessionClient";
 
 type Submit = (key: string, credential: string) => Promise<CreatedOrder>;
 const scope = (owner: string) => `eva_checkout_intent:${owner}`;
@@ -34,7 +35,7 @@ export function useCheckoutIntent(owner: string) {
   const [revision, setRevision] = useState(() => {
     try { return localStorage.getItem(revisionKey); } catch { return null; }
   });
-  const [credential] = useState(() => localStorage.getItem("eva_token"));
+  const [epoch] = useState(sessionEpoch);
 
   useEffect(() => {
     const sync = (event: StorageEvent) => {
@@ -44,17 +45,22 @@ export function useCheckoutIntent(owner: string) {
     return () => window.removeEventListener("storage", sync);
   }, [owner, storage]);
 
-  const isCurrentSession = () => Boolean(credential && localStorage.getItem("eva_token") === credential);
+  const isCurrentSession = () => {
+    const session = currentSession();
+    return sessionEpoch() === epoch && session?.user.vai_tro === "CUSTOMER" && String(session.user.ma_tk) === owner;
+  };
   const withLock = (action: (token: string) => Promise<CreatedOrder | null>) => {
     if (!navigator.locks || !crypto.randomUUID) throw new Error("Trình duyệt cần hỗ trợ giữ lượt đặt hàng an toàn.");
     return navigator.locks.request(storage, { ifAvailable: true }, async lock => {
       if (!lock) throw new Error("Lượt đặt hàng đang được xử lý ở tab khác.");
+      const credential = await bearerForSession(epoch);
       if (!credential || !isCurrentSession()) throw new Error("Phiên đăng nhập vừa thay đổi. Vui lòng tải lại trang.");
       return action(credential);
     });
   };
 
   function finish(key: string, confirmed: boolean) {
+    if (!isCurrentSession()) return;
     if (confirmed) {
       localStorage.setItem(revisionKey, key);
       setRevision(key);

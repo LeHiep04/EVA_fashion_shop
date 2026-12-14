@@ -14,20 +14,37 @@ export async function configureFixtureMfa(sql, database) {
   assert.equal(schema_name, database);
   const ddl = await readFile(new URL("../../migrations/012_create_admin_mfa.sql", import.meta.url), "utf8");
   for (const statement of ddl.split(";").map(part => part.trim()).filter(Boolean)) await sql.query(statement);
+  const sessions = await readFile(new URL("../../migrations/015_create_auth_sessions.sql", import.meta.url), "utf8");
+  for (const statement of sessions.split(";").map(part => part.trim()).filter(Boolean)) await sql.query(statement);
   const key = () => randomBytes(32).toString("base64url");
   const env = {
     ADMIN_MFA_MODE: "enforced", ADMIN_MFA_ENV_ID: "fixture", ADMIN_MFA_ACTIVE_KEY_ID: "fixture-key",
     ADMIN_MFA_ENCRYPTION_KEYS: JSON.stringify({ "fixture-key": key() }),
     ADMIN_MFA_JWT_SECRET: key(), ADMIN_MFA_MAC_KEY: key(), ADMIN_MFA_OPERATOR_OS_USER: userInfo().username,
+    CUSTOMER_SESSION_KEY: key(),
   };
   Object.assign(process.env, env);
   return env;
 }
 
+export async function fixtureCustomerSession(sql, id) {
+  const [[{ name, port }]] = await sql.query("SELECT DATABASE() AS name, @@port AS port");
+  assert.match(name, /^eva_[a-z0-9_]+$/);
+  assert.notEqual(Number(port),3306);
+  const { issueCustomerSession, lockSessionAccount } = await import("../../src/services/customer-session.js");
+  await sql.beginTransaction();
+  try {
+    const session = await issueCustomerSession(sql,await lockSessionAccount(sql,id));
+    await sql.commit();
+    return session.token;
+  } catch (error) { await sql.rollback(); throw error; }
+}
+
 export function fixtureMfaRequest(origin, transport) {
   return async (path, body, ip) => {
     const response = await transport(origin + "/api" + path, {
-      method: "POST", body: JSON.stringify(body), headers: { "Content-Type": "application/json", ...(ip && { "X-Forwarded-For": ip }) },
+      method: "POST", body: JSON.stringify(body), headers: { "Content-Type": "application/json",
+        Origin: "http://localhost:5176", "X-EVA-Session":"1", ...(ip && { "X-Forwarded-For": ip }) },
     });
     return { status: response.status, data: await response.json() };
   };

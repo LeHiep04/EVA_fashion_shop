@@ -34,7 +34,8 @@ export async function transaction(work) {
 }
 
 export async function lockAdmin(dbConn, id, create = false) {
-  const [[account]] = await dbConn.execute(`SELECT CAST(ma_tk AS CHAR) ma_tk, email, mat_khau, vai_tro, trang_thai
+  const [[account]] = await dbConn.execute(`SELECT CAST(ma_tk AS CHAR) ma_tk, email, mat_khau, vai_tro, trang_thai,
+    CAST(auth_version AS CHAR) auth_version
     FROM tai_khoan WHERE ma_tk=${accountIdSql} FOR UPDATE`, [id]);
   if (account?.vai_tro !== "ADMIN" || account.trang_thai !== "ACTIVE") throw new MfaError(401, "MFA_INVALID");
   if (create) await dbConn.execute(`INSERT INTO admin_mfa_state (ma_tk, updated_at) VALUES (${accountIdSql}, UTC_TIMESTAMP(6))

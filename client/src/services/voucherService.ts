@@ -1,5 +1,5 @@
 import axios from "axios";
-import api from "./api";
+import api, { publicApi } from "./api";
 import type { SaleCampaign } from "../types/product";
 import type { CheckoutItem } from "./checkoutService";
 import type { CartItem } from "../contexts/cart-context";
@@ -103,7 +103,7 @@ export const toCheckoutItems = (items: CartItem[]): CheckoutItem[] => items.map(
 }));
 
 export async function getFlashSaleSchedule(signal?: AbortSignal) {
-  const response = await api.get<FlashSaleSchedule>("/vouchers/flash-sale", { signal });
+  const response = await publicApi.get<FlashSaleSchedule>("/vouchers/flash-sale", { signal });
   return response.data;
 }
 

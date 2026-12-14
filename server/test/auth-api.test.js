@@ -4,6 +4,10 @@ import { randomBytes } from "node:crypto";
 import { once } from "node:events";
 import { mkdir, mkdtemp, readFile, realpath, rm } from "node:fs/promises";
 import { createServer } from "node:net";
+import {
+  createServer as createHttpServer,
+  request as httpRequest,
+} from "node:http";
 import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { after, before, test } from "node:test";
@@ -30,7 +34,9 @@ const googleFixtures = new Map();
 const prefix = "eva:bcrypt:v1:";
 const credentials = (label, mat_khau = password) => ({ email: label + "@example.test", mat_khau });
 let base, temp, child, childExit, admin, pool, listener, origin, ownsMySQL, originalVerify;
-let adminAccess, customerAccess;
+let adminAccess, customerAccess, dropRefreshResponse = false;
+const browserEnabled = process.env.EVA_SESSION_PLAYWRIGHT_MODULE && process.env.EVA_SESSION_CHROME;
+let frontendPort;
 
 before(async () => {
   if (!mysqld) return;
@@ -75,6 +81,8 @@ before(async () => {
     ["admin", normalHash, "ADMIN", "ACTIVE"], ["customer", prefix + normalHash, "CUSTOMER", "ACTIVE"],
     ["locked", prefix + normalHash, "CUSTOMER", "LOCKED"], ["legacy", await bcrypt.hash(legacy, 10), "CUSTOMER", "ACTIVE"],
     ["legacy-change", await bcrypt.hash(legacy, 10), "CUSTOMER", "ACTIVE"],
+    ...["rotation","expiry","rollback","revoke","switch","browser-a","browser-b","next-generation"]
+      .map(label => [label,prefix+normalHash,"CUSTOMER","ACTIVE"]),
     ...["admin-deny", "admin-race", "admin-same", "admin-reset", "admin-recovery", "admin-rotate", "admin-rate", "admin-issue",
       "admin-audit", "admin-ui", "admin-profile"]
       .map(label => [label, normalHash, "ADMIN", "ACTIVE"]),
@@ -86,7 +94,7 @@ before(async () => {
 
   Object.assign(process.env, {
     NODE_ENV: "test", DB_HOST: host, DB_PORT: String(port), DB_NAME: database, DB_USER: "root", DB_PASSWORD: "",
-    JWT_SECRET: fixtureSecret, JWT_EXPIRES_IN: "7d", GEMINI_API_KEY: "fixture-only",
+    JWT_SECRET: fixtureSecret, GEMINI_API_KEY: "fixture-only",
     GOOGLE_LOGIN_ENABLED: "true", GOOGLE_CLIENT_ID: googleAudience,
     GHN_ENVIRONMENT: "STAGING", GHN_PRODUCTION_ENABLED: "false", GHN_PRODUCTION_WRITE_ENABLED: "false",
     SEPAY_ENABLED: "false", TRYON_ENABLED: "false", TRYON_LIVE_RUNTIME_ENABLED: "false",
@@ -96,6 +104,13 @@ before(async () => {
     AUTH_RATE_GOOGLE_IP_LIMIT: "4", AUTH_RATE_GOOGLE_PAIR_LIMIT: "2",
     AUTH_RATE_PASSWORD_IP_LIMIT: "8", AUTH_RATE_PASSWORD_PAIR_LIMIT: "2", AUTH_RATE_PASSWORD_ACCOUNT_LIMIT: "3",
   });
+  if (browserEnabled) {
+    const frontend = createServer().listen(0,host);
+    await once(frontend,"listening");
+    frontendPort=frontend.address().port;
+    await new Promise(resolve=>frontend.close(resolve));
+    process.env.CUSTOMER_SESSION_ORIGINS="http://localhost:5176,http://127.0.0.1:"+frontendPort;
+  }
   globalThis.fetch = () => assert.fail("External fetch is disabled in this fixture");
   originalVerify = OAuth2Client.prototype.verifyIdToken;
   OAuth2Client.prototype.verifyIdToken = async ({ idToken, audience }) => {
@@ -109,7 +124,14 @@ before(async () => {
   };
   pool = (await import("../src/config/database.js")).default;
   const { default: app } = await import("../src/app.js");
-  listener = app.listen(0, host);
+  listener = createHttpServer((incoming,outgoing) => {
+    if (dropRefreshResponse && incoming.url === "/api/auth/session/refresh") {
+      dropRefreshResponse = false;
+      const end = outgoing.end.bind(outgoing);
+      outgoing.end = (...args) => outgoing.statusCode === 200 ? outgoing.destroy() : end(...args);
+    }
+    app(incoming,outgoing);
+  }).listen(0,host);
   await once(listener, "listening");
   origin = "http://" + host + ":" + listener.address().port;
 }, { timeout: 180000 });
@@ -134,17 +156,100 @@ after(async () => {
   }
 }, { timeout: 30000 });
 
-async function request(path, { body, raw, ip = "192.0.2.1", token, target = origin, method = body || raw ? "POST" : "GET" } = {}) {
-  const response = await fetchLocal(target + "/api" + path, {
-    method, headers: {
-      "X-Forwarded-For": ip, Origin: "http://localhost:5176",
-      ...(body || raw ? { "Content-Type": "application/json" } : {}),
-      ...(token ? { Authorization: "Bearer " + token } : {}),
-    },
-    body: raw ?? (body && JSON.stringify(body)),
+async function request(path, {
+  body,
+  raw,
+  ip = "192.0.2.1",
+  token,
+  target = origin,
+  method = body || raw ? "POST" : "GET",
+  cookie,
+  nonce,
+  browserOrigin = "http://localhost:5176",
+  marker = true,
+  authority,
+} = {}) {
+  const headers = {
+    "X-Forwarded-For": ip,
+    ...(browserOrigin && { Origin: browserOrigin }),
+    ...(marker && { "X-EVA-Session": "1" }),
+    ...(cookie && { Cookie: cookie }),
+    ...(nonce && { "X-EVA-Refresh-Nonce": nonce }),
+    ...(authority && { Host: authority }),
+    ...(body || raw ? { "Content-Type": "application/json" } : {}),
+    ...(token ? { Authorization: "Bearer " + token } : {}),
+  };
+
+  const payload = raw ?? (body && JSON.stringify(body));
+  const url = new URL(target + "/api" + path);
+
+  if (authority) {
+    assert.equal(url.protocol, "http:");
+    assert.equal(url.hostname, "127.0.0.1");
+
+    return new Promise((resolve, reject) => {
+      const req = httpRequest(
+        url,
+        { method, headers },
+        res => {
+          const chunks = [];
+
+          res.on("data", chunk => chunks.push(chunk));
+          res.on("error", reject);
+
+          res.on("end", () => {
+            try {
+              const responseHeaders = new Headers();
+
+              for (let i = 0; i < res.rawHeaders.length; i += 2) {
+                responseHeaders.append(
+                  res.rawHeaders[i],
+                  res.rawHeaders[i + 1]
+                );
+              }
+
+              const text = Buffer.concat(chunks).toString("utf8");
+              const content = responseHeaders.get("content-type");
+
+              resolve({
+                status: res.statusCode,
+                headers: responseHeaders,
+                data: content?.includes("json")
+                  ? JSON.parse(text)
+                  : null,
+              });
+            } catch (error) {
+              reject(error);
+            }
+          });
+        }
+      );
+
+      req.on("error", reject);
+
+      req.setTimeout(10000, () => {
+        req.destroy(new Error("Fixture HTTP timeout"));
+      });
+
+      req.end(payload ?? undefined);
+    });
+  }
+
+  const response = await fetchLocal(url, {
+    method,
+    headers,
+    body: payload,
   });
+
   const content = response.headers.get("content-type");
-  return { status: response.status, headers: response.headers, data: content?.includes("json") ? await response.json() : null };
+
+  return {
+    status: response.status,
+    headers: response.headers,
+    data: content?.includes("json")
+      ? await response.json()
+      : null,
+  };
 }
 
 function login(body, ip) { return request("/auth/login", { body, ip }); }
@@ -212,7 +317,7 @@ test("local Admin and Customer JWTs preserve role, signature and expiry checks",
     const signingKey = role === "ADMIN" ? Buffer.from(process.env.ADMIN_MFA_JWT_SECRET, "base64url") : fixtureSecret;
     const claims = jwt.verify(result.data.token, signingKey, { algorithms: ["HS256"] });
     assert.equal(claims.vai_tro, role);
-    assert.equal(claims.exp - claims.iat, role === "ADMIN" ? 1800 : 604800);
+    assert.equal(claims.exp - claims.iat, role === "ADMIN" ? 1800 : 900);
     const me = await request("/auth/me", { token: result.data.token });
     assert.equal(me.status, 200);
     assert.equal(me.data.user.vai_tro, role);
@@ -337,12 +442,14 @@ test("Google uses the verified subject and bounds rejected provider requests", {
   assert.equal(googleOnly.status, 401);
 });
 
-test("password update enforces identity quota, Unicode bytes and legacy session revocation", { skip }, async () => {
+test("password update enforces identity quota, Unicode bytes and invalidates all signed and cookie sessions", { skip }, async () => {
   const loginResponse = await login(credentials("legacy-change", legacy), "203.0.113.20");
   assert.equal(loginResponse.status, 200);
   const token = loginResponse.data.token;
   const oldSession = jwt.sign({ ma_tk: loginResponse.data.user.ma_tk, vai_tro: "CUSTOMER" }, fixtureSecret, { expiresIn: "1h" });
-  assert.equal((await request("/auth/me", { token: oldSession })).status, 200);
+  const second = await login(credentials("legacy-change",legacy),"203.0.113.25");
+  assert.equal(second.status,200);
+  assert.equal((await request("/auth/me", { token: oldSession })).status, 401);
   const change = (old, next, ip) => request("/auth/me/password", { token, ip, method: "PUT",
     body: { mat_khau_cu: old, mat_khau_moi: next, xac_nhan_mat_khau: next } });
   assert.equal((await change(legacy, unicode72 + "a", "203.0.113.21")).status, 400);
@@ -350,6 +457,8 @@ test("password update enforces identity quota, Unicode bytes and legacy session 
   assertLimited(await change(legacy, unicode72, "203.0.113.21"));
   assert.equal((await change(legacy, unicode72, "203.0.113.22")).status, 204);
   assert.equal((await request("/auth/me", { token })).status, 401);
+  assert.equal((await request("/auth/me", { token:second.data.token })).status, 401);
+  assert.equal((await refresh(cookieOf(second))).status,401);
   assert.equal((await request("/auth/me", { token: oldSession })).status, 401);
   assert.equal((await login(credentials("legacy-change", legacy), "203.0.113.23")).status, 401);
   const result = await login(credentials("legacy-change", unicode72), "203.0.113.24");
@@ -619,4 +728,168 @@ test("browser Admin bootstrap, OTP, recovery, rotation and responsive screenshot
 }, async () => {
   const { verifyMfaBrowser } = await import("./fixtures/admin-mfa-browser.js");
   await verifyMfaBrowser({ apiOrigin: origin, admin, password, id: await fixtureId("admin-ui") });
+});
+
+const cookieOf = response => response.headers.getSetCookie()[0]?.split(";")[0];
+const attemptNonce = () => randomBytes(32).toString("base64url");
+const refresh = (cookie, nonce = attemptNonce(), options = {}) => request("/auth/session/refresh", {
+  method:"POST",cookie,nonce,ip:"203.0.113.143",...options,
+});
+const customerLogin = (label, ip = "203.0.113.144") => login(credentials(label),ip);
+const asBinarySid = result => Buffer.from(result.data.sessionId,"hex");
+
+test("migration 015, scoped cookie, CSRF, signed claims and legacy cutover", { skip }, async () => {
+  const [tables] = await admin.query("SELECT TABLE_NAME AS name FROM information_schema.TABLES WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME IN ('auth_sessions','auth_refresh_tokens') ORDER BY TABLE_NAME");
+  assert.deepEqual(tables.map(row=>row.name),["auth_refresh_tokens","auth_sessions"]);
+  const result=await customerLogin("browser-a");
+  assert.equal(result.status,200);
+  const setCookie=result.headers.get("set-cookie");
+  assert.match(setCookie,/^eva_refresh_local=[\w-]{43};/);
+  assert.match(setCookie,/HttpOnly/);
+  assert.match(setCookie,/SameSite=Strict/);
+  assert.match(setCookie,/Path=\/api\/auth/);
+  assert.doesNotMatch(JSON.stringify(result.data),new RegExp(cookieOf(result).split("=")[1]));
+  assert.equal(result.headers.get("access-control-allow-credentials"),"true");
+  const claims=jwt.decode(result.data.token);
+  for (const [patch,key,algorithm] of [
+    [{iss:"other"},fixtureSecret,"HS256"],[{aud:"other"},fixtureSecret,"HS256"],
+    [{},fixtureSecret,"HS384"],[{exp:claims.iat-1},fixtureSecret,"HS256"],[{},"wrong","HS256"],
+    [{sid:undefined},fixtureSecret,"HS256"],
+  ]) {
+    const body={...claims,...patch}; if (!body.sid) delete body.sid;
+    assert.equal((await request("/auth/me",{token:jwt.sign(body,key,{algorithm})})).status,401);
+  }
+  assert.equal((await request("/auth/me",{token:cookieOf(result).split("=")[1]})).status,401);
+  for (const options of [{browserOrigin:"http://invalid.example"}, {browserOrigin:null}, {marker:false}]) {
+    const rejected=await refresh(cookieOf(result),attemptNonce(),options);
+    assert.equal(rejected.status,403);
+    if (options.marker !== false) assert.equal(rejected.headers.get("access-control-allow-credentials"),null);
+    assert.equal(cookieOf(rejected),undefined);
+  }
+  assert.equal((await request("/auth/session/refresh",{cookie:cookieOf(result)})).status,404);
+});
+
+test("production cookie profile is host-only, secure and scoped to the configured same site", { skip }, async t => {
+  const replica=await startReplica(t,{NODE_ENV:"production",CUSTOMER_SESSION_SITE:"eva.example.test",
+    CUSTOMER_SESSION_API_ORIGIN:"https://api.eva.example.test",CUSTOMER_SESSION_ORIGINS:"https://shop.eva.example.test",GEMINI_API_KEY:"fixture-production-only"});
+  const options={body:credentials("browser-b"),target:replica.target,authority:"api.eva.example.test",
+    browserOrigin:"https://shop.eva.example.test",ip:"203.0.113.147"};
+  const rejected=await request("/auth/login",{...options,browserOrigin:"https://unlisted.eva.example.test"});
+  assert.equal(rejected.status,403);
+    const wrongHost = await request("/auth/login", {
+    ...options,
+    authority: "unlisted.eva.example.test",
+  });
+
+  assert.equal(wrongHost.status, 403);
+  assert.equal(wrongHost.data.code, "SESSION_ORIGIN");
+  assert.equal(cookieOf(wrongHost), undefined);
+  const accepted=await request("/auth/login",options);
+  assert.equal(accepted.status,200);
+  const header=accepted.headers.get("set-cookie");
+  assert.match(header,/^__Host-eva-refresh=/);
+  assert.match(header,/; Path=\/(?:;|$)/);
+  assert.match(header,/; Secure(?:;|$)/);
+  assert.match(header,/; HttpOnly(?:;|$)/);
+  assert.doesNotMatch(header,/; Domain=/i);
+  assert.equal(accepted.headers.get("access-control-allow-origin"),options.browserOrigin);
+});
+
+test("durable rotation across two instances, exact retry after lost reply, and old-token reuse", { skip }, async t => {
+  const initial=await customerLogin("rotation","203.0.113.148");
+  assert.equal(initial.status,200);
+  const first=cookieOf(initial), nonce=attemptNonce(), replica=await startReplica(t);
+  dropRefreshResponse=true;
+  await assert.rejects(()=>refresh(first,nonce));
+  const replies=await Promise.all([refresh(first,nonce),refresh(first,nonce,{target:replica.target})]);
+  for(const reply of replies) assert.equal(reply.status,200);
+  const second=cookieOf(replies[0]);
+  assert.notEqual(second,first);
+  assert.equal(cookieOf(replies[1]),second);
+  assert.equal(cookieOf(await refresh(second,nonce)),second);
+  const race=await refresh(first,attemptNonce(),{target:replica.target});
+  assert.equal(race.status,409);
+  assert.equal(cookieOf(race),undefined);
+  await replica.stop();
+  const restarted=await startReplica(t);
+  const third=await refresh(second,attemptNonce(),{target:restarted.target});
+  assert.equal(third.status,200);
+  assert.equal(third.data.sessionId,initial.data.sessionId);
+  assert.equal((await refresh(first,nonce)).status,409);
+  await admin.execute("UPDATE auth_refresh_tokens SET used_at=UTC_TIMESTAMP(6)-INTERVAL 90 SECOND WHERE session_id=? AND generation=0",[asBinarySid(initial)]);
+  assert.equal((await refresh(first)).status,401);
+  assert.equal((await request("/auth/me",{token:third.data.token,target:restarted.target})).status,401);
+  assert.equal((await refresh(cookieOf(third))).status,401);
+});
+
+test("different-tab rotation contention leaves one winner and expired sessions cannot refresh", { skip }, async t => {
+  const initial=await customerLogin("expiry","203.0.113.149"), replica=await startReplica(t);
+  const start=cookieOf(initial);
+  const results=await Promise.all([refresh(start),refresh(start,attemptNonce(),{target:replica.target})]);
+  assert.deepEqual(results.map(r=>r.status).sort(),[200,409]);
+  const next=results.find(r=>r.status===200);
+  await admin.execute("UPDATE auth_sessions SET expires_at=UTC_TIMESTAMP(6)-INTERVAL 1 SECOND WHERE session_id=?",[asBinarySid(initial)]);
+  assert.equal((await request("/auth/me",{token:next.data.token})).status,401);
+  assert.equal((await refresh(cookieOf(next))).status,401);
+});
+
+test("refresh creation failures roll back token consumption, and logout invalidates both credentials", { skip }, async () => {
+  const initial=await customerLogin("rollback","203.0.113.150");
+  await admin.query("CREATE TRIGGER fixture_refresh_failure BEFORE INSERT ON auth_refresh_tokens FOR EACH ROW SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='fixture-write-refused'");
+  const nonce=attemptNonce();
+  try {
+    const failed=await refresh(cookieOf(initial),nonce);
+    assert.equal(failed.status,503);
+    assert.doesNotMatch(JSON.stringify(failed.data),/fixture-write-refused/);
+    assert.equal(cookieOf(failed),undefined);
+    const [[state]]=await admin.execute("SELECT generation,used_at FROM auth_refresh_tokens WHERE session_id=?",[asBinarySid(initial)]);
+    assert.deepEqual(state,{generation:0,used_at:null});
+  } finally { await admin.query("DROP TRIGGER fixture_refresh_failure"); }
+  const next=await refresh(cookieOf(initial),nonce);
+  assert.equal(next.status,200);
+  const logout=await request("/auth/session/logout",{method:"POST",cookie:cookieOf(next),token:next.data.token});
+  assert.equal(logout.status,204);
+  assert.match(logout.headers.get("set-cookie"),/eva_refresh_local=;.*Path=\/api\/auth.*HttpOnly.*SameSite=Strict/);
+  assert.equal((await refresh(cookieOf(next))).status,401);
+  assert.equal((await request("/auth/me",{token:next.data.token})).status,401);
+});
+
+test("account lock and role changes fence old Customer access and refresh even after restore", { skip }, async () => {
+  const result=await customerLogin("revoke","203.0.113.151");
+  const id=await fixtureId("revoke");
+  await admin.execute("UPDATE tai_khoan SET trang_thai='LOCKED' WHERE ma_tk=?",[id]);
+  assert.equal((await request("/auth/me",{token:result.data.token})).status,401);
+  assert.equal((await refresh(cookieOf(result))).status,401);
+  assert.equal((await customerLogin("revoke","203.0.113.151")).status,401);
+  await admin.execute("UPDATE tai_khoan SET trang_thai='ACTIVE' WHERE ma_tk=?",[id]);
+  assert.equal((await refresh(cookieOf(result))).status,401);
+  const again=await customerLogin("revoke","203.0.113.152");
+  await admin.execute("UPDATE tai_khoan SET vai_tro='ADMIN' WHERE ma_tk=?",[id]);
+  assert.equal((await request("/customers/stats",{token:again.data.token})).status,401);
+  assert.equal((await login(credentials("revoke"),"203.0.113.153")).status,202);
+  await admin.execute("UPDATE tai_khoan SET vai_tro='CUSTOMER' WHERE ma_tk=?",[id]);
+  assert.equal((await refresh(cookieOf(again))).status,401);
+});
+
+test("switch revokes the previous browser session and Admin logout remains separate", { skip }, async () => {
+  const a=await customerLogin("switch","203.0.113.154");
+  const b=await request("/auth/login",{body:credentials("next-generation"),cookie:cookieOf(a),ip:"203.0.113.155"});
+  assert.equal(b.status,200);
+  assert.equal((await request("/auth/me",{token:a.data.token})).status,401);
+  assert.equal((await refresh(cookieOf(a))).status,401);
+  assert.equal((await request("/auth/session/admin-logout",{method:"POST",token:b.data.token})).status,403);
+  assert.equal((await request("/auth/me",{token:b.data.token})).status,200);
+  assert.equal((await refresh("eva_refresh_local="+adminAccess)).status,401);
+  const adminToken=adminAccess;
+  assert.equal((await request("/auth/session/admin-logout",{method:"POST",token:adminToken})).status,204);
+  assert.equal((await request("/auth/me",{token:adminToken})).status,401);
+  assert.equal((await request("/auth/me",{token:b.data.token})).status,200);
+});
+
+test("browser cookie reload, single-flight, cross-tab logout, and account isolation", {
+  skip: skip || (!browserEnabled && "Set EVA_SESSION_PLAYWRIGHT_MODULE and EVA_SESSION_CHROME"),
+  timeout: 90000,
+}, async () => {
+  const { verifyCustomerBrowser } = await import("./fixtures/customer-session-browser.js");
+  await verifyCustomerBrowser({frontendPort,apiOrigin:origin,admin,password,playwright:process.env.EVA_SESSION_PLAYWRIGHT_MODULE,chrome:process.env.EVA_SESSION_CHROME});
 });

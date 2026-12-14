@@ -1,6 +1,11 @@
+
 import { isAxiosError } from "axios";
-import api from "./api";
-import type { ClothingRackDirection, ClothingRackItem, ClothingRackVisibility } from "../types/clothingRack";
+import api, { publicApi } from "./api";
+import type {
+  ClothingRackDirection,
+  ClothingRackItem,
+  ClothingRackVisibility,
+} from "../types/clothingRack";
 
 const publicPath = "/clothing-rack";
 const adminPath = `${publicPath}/admin`;
@@ -10,20 +15,26 @@ interface RackListResponse {
   data: ClothingRackItem[];
 }
 
-async function readRack(path: string, signal?: AbortSignal) {
-  const { data } = await api.get<RackListResponse>(path, { signal });
+async function readRack(
+  client: typeof api,
+  path: string,
+  signal?: AbortSignal
+) {
+  const { data } = await client.get<RackListResponse>(path, { signal });
+
   if (!data?.success || !Array.isArray(data.data)) {
     throw new Error("Không thể tải tủ đồ.");
   }
+
   return data.data;
 }
 
 export function getClothingRack(signal?: AbortSignal) {
-  return readRack(publicPath, signal);
+  return readRack(publicApi, publicPath, signal);
 }
 
 export function getAdminClothingRack(signal?: AbortSignal) {
-  return readRack(adminPath, signal);
+  return readRack(api, adminPath, signal);
 }
 
 export async function saveClothingRackItem(form: FormData, id?: number) {
@@ -34,11 +45,17 @@ export async function saveClothingRackItem(form: FormData, id?: number) {
   }
 }
 
-export async function setClothingRackVisibility(id: number, trang_thai: ClothingRackVisibility) {
+export async function setClothingRackVisibility(
+  id: number,
+  trang_thai: ClothingRackVisibility
+) {
   await api.patch(`${adminPath}/${id}/visibility`, { trang_thai });
 }
 
-export async function moveClothingRackItem(id: number, direction: ClothingRackDirection) {
+export async function moveClothingRackItem(
+  id: number,
+  direction: ClothingRackDirection
+) {
   await api.patch(`${adminPath}/${id}/order`, { direction });
 }
 

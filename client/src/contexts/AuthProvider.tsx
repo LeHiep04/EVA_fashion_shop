@@ -1,21 +1,13 @@
 import { useLayoutEffect, useEffect, useState, type ReactNode } from "react";
-import { isAxiosError } from "axios";
 import { useLocation } from "react-router-dom";
-
-import {
-  getCurrentUser,
-  loginAccount,
-  googleLogin,
-  registerAccount,
-  type AdminSession,
-  type AuthUser,
-  type LoginData,
-  type RegisterData,
-} from "../services/authService";
-
+import { googleLogin, loginAccount, registerAccount, type AuthUser } from "../services/authService";
 import { switchOwner } from "../components/chatbot/chatSession";
 import { AuthContext } from "./authContext";
-import { currentAdminToken, setAdminToken } from "../services/api";
+import {
+  cookieAuthApi, currentSession, forgetRefreshAttempt, refreshCustomer, runBrowserAuth, sessionEventKey,
+  setSession, signalBrowserSession, watchSession,
+} from "../services/sessionClient";
+import { publicAuthApi } from "../services/api";
 
 export const AuthProvider = ({ children }: { children: ReactNode }) => {
   const { pathname } = useLocation();
@@ -25,135 +17,108 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
   const [recoveryCodes, setRecoveryCodes] = useState<string[] | null>(null);
 
   useLayoutEffect(() => {
-    switchOwner(loading ? "loading" : user ? `account:${user.ma_tk}` : "guest", user && !loading ? currentAdminToken() ?? localStorage.getItem("eva_token") : null);
-  }, [loading, user]);
+    const current = currentSession();
+    switchOwner(loading ? "loading" : user ? `account:${user.ma_tk}` : "guest", !loading ? current?.sessionId ?? null : null);
+  }, [loading,user]);
 
   useEffect(() => {
-    const timer = window.setTimeout(() => {
-      if (pathname === "/mfa/recovery-codes") {
-        // Keep the UI handoff intact while the revoked Admin session leaves its protected route.
-        if (!currentAdminToken()) setUser(null);
-      } else setRecoveryCodes(null);
-    }, 0);
-    return () => window.clearTimeout(timer);
+    if (pathname !== "/mfa/recovery-codes") return;
+
+    return () => {
+      setRecoveryCodes(null);
+    };
   }, [pathname]);
 
   useEffect(() => {
     let active = true;
-
-    const checkAuth = async () => {
-      const token = localStorage.getItem("eva_token");
-
-      if (token) {
-        try {
-          const currentUser = await getCurrentUser();
-
-          if (active && !currentAdminToken() && localStorage.getItem("eva_token") === token) setUser(currentUser);
-        } catch (error) {
-          if (active && !currentAdminToken() && localStorage.getItem("eva_token") === token) {
-            if (isAxiosError(error) && [401, 403].includes(error.response?.status ?? 0)) localStorage.removeItem("eva_token");
-            setUser(null);
-          }
-        }
-      } else if (active) {
-        setUser(null);
-      }
-
-      if (active) setLoading(false);
-    };
-
-    checkAuth();
-    const synchronize = (event: StorageEvent) => {
-      if (event.key !== "eva_token" || currentAdminToken()) return;
-    switchOwner("transition");
+    let revision = 0;
+    const unwatch = watchSession(() => {
+      const current=currentSession();
+      switchOwner(current ? `account:${current.user.ma_tk}` : "guest",current?.sessionId ?? null);
+      setUser(current?.user ?? null);
+      setAdminExpiry(current?.user.vai_tro === "ADMIN" ? current.deadline : 0);
+    });
+    const restore = async () => {
+      const now = ++revision;
       setLoading(true);
-      setUser(null);
-      void checkAuth();
+      await refreshCustomer();
+      if (active && now === revision) setLoading(false);
+    };
+    for (const storage of ["localStorage","sessionStorage"] as const) {
+      try { window[storage].removeItem("eva_token"); } catch { /* No credentials are loaded from storage. */ }
+    }
+    void restore();
+    const synchronize = (event: StorageEvent) => {
+      if (event.key !== sessionEventKey || currentSession()?.user.vai_tro === "ADMIN") return;
+      let change;
+      try { change = JSON.parse(event.newValue ?? "null")?.change; } catch { return; }
+      if (change !== "customer" && change !== "logout") return;
+      ++revision;
+      forgetRefreshAttempt();
+      setSession(null);
+      if (change === "customer") void restore();
+      else setLoading(false);
     };
     window.addEventListener("storage", synchronize);
-
     return () => {
       active = false;
+      unwatch();
       window.removeEventListener("storage", synchronize);
     };
   }, []);
 
   useEffect(() => {
     if (!adminExpiry) return;
-    const expire = () => {
-      setAdminToken(null);
-      setAdminExpiry(0);
-      setUser(null);
-    };
-    const timer = window.setTimeout(expire, Math.max(0, adminExpiry - Date.now()));
-    window.addEventListener("eva-admin-session-expired", expire);
-    return () => {
-      window.clearTimeout(timer);
-      window.removeEventListener("eva-admin-session-expired", expire);
-    };
+    const timer = window.setTimeout(() => {
+      if (currentSession()?.user.vai_tro === "ADMIN") setSession(null);
+    },Math.max(0,adminExpiry-Date.now()));
+    return () => window.clearTimeout(timer);
   }, [adminExpiry]);
 
-  const login = async (data: LoginData) => {
-    const result = await loginAccount(data);
-    if ("mfaRequired" in result) return result;
-    switchOwner("transition");
-    setAdminToken(null);
-    setAdminExpiry(0);
-    localStorage.setItem("eva_token", result.token);
-    setUser(result.user);
-    return null;
-  };
-
-  const acceptAdmin = (session: AdminSession) => {
-    switchOwner("transition");
-    localStorage.removeItem("eva_token");
-    setAdminToken(session.token);
-    setAdminExpiry(Date.now() + session.expiresIn * 1000);
-    setUser(session.user);
-  };
-
-  const register = async (data: RegisterData) => {
-    await registerAccount(data);
-  };
-
-  const logout = () => {
-    switchOwner("transition");
-    localStorage.removeItem("eva_token");
-    setAdminToken(null);
-    setAdminExpiry(0);
+  const logout = () => runBrowserAuth(async () => {
+    const current = currentSession();
+    if (current?.user.vai_tro === "ADMIN") {
+      await publicAuthApi.post("/auth/session/admin-logout",null,{headers:{Authorization:"Bearer "+current.token}});
+    } else {
+      await cookieAuthApi.post("/auth/session/logout",null,{headers:current ? {Authorization:"Bearer "+current.token} : {}});
+      forgetRefreshAttempt();
+      signalBrowserSession("logout");
+    }
     setRecoveryCodes(null);
-    setUser(null);
-  };
-
+    setSession(null);
+  });
   return (
-    <AuthContext.Provider
-      value={{
-        user,
-        loading,
-        isAuthenticated: !!user,
-        login,
-        acceptAdmin,
-        recoveryCodes,
-        showRecoveryCodes: codes => {
-          localStorage.removeItem("eva_token");
-          setAdminToken(null);
-          setAdminExpiry(0);
-          setRecoveryCodes(codes);
-        },
-        clearRecoveryCodes: () => setRecoveryCodes(null),
-        loginGoogle: async credential => {
-          const result = await googleLogin(credential);
-    switchOwner("transition");
-          setAdminToken(null);
-          setAdminExpiry(0);
-          localStorage.setItem("eva_token", result.token);
-          setUser(result.user);
-        },
-        updateUser: updated => setUser(current => current && String(current.ma_tk) === String(updated.ma_tk) ? updated : current),
-        register,
-        logout,
-      }}
-    >
+    <AuthContext.Provider value={{
+      user, loading, isAuthenticated: !!user,
+      login: data => runBrowserAuth(async () => {
+        const result = await loginAccount(data);
+        if ("mfaRequired" in result) return result;
+        forgetRefreshAttempt();
+        setSession(result);
+        signalBrowserSession("customer");
+        return null;
+      }),
+      acceptAdmin: session => {
+        forgetRefreshAttempt();
+        setSession(session);
+        signalBrowserSession("logout");
+      },
+      recoveryCodes,
+      showRecoveryCodes: codes => {
+        setSession(null);
+        setRecoveryCodes(codes);
+      },
+      clearRecoveryCodes: () => setRecoveryCodes(null),
+      loginGoogle: credential => runBrowserAuth(async () => {
+        const result = await googleLogin(credential);
+        forgetRefreshAttempt();
+        setSession(result);
+        signalBrowserSession("customer");
+      }),
+      updateUser: updated => setUser(current => current && String(current.ma_tk) === String(updated.ma_tk) ? updated : current),
+      register: async data => { await registerAccount(data); },
+      logout,
+    }}>
       {children}
     </AuthContext.Provider>
   );

@@ -1,3 +1,4 @@
+import { fixtureIdentity, selectFixtureCustomer, mockFixtureAuth, loginFixtureAdmin, reloadFixtureAdmin } from "./browser-session-fixture.mjs";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { once } from "node:events";
@@ -107,8 +108,10 @@ async function launch(orders, options = {}) {
   const history = new Map(Object.entries(options.history ?? {}));
   const attempts = new Map();
   context = await browser.newContext({ viewport: options.viewport ?? { width: 1280, height: 900 }, locale: "vi-VN", timezoneId: "Pacific/Honolulu" });
-  await context.addInitScript(({ token, timeout, storageFailure }) => {
-    localStorage.setItem("eva_token", token);
+  const role = options.role ?? "ADMIN";
+  const identity = fixtureIdentity(token, role, 1, "Quản trị viên Mỹ Linh");
+  if (role === "CUSTOMER") await selectFixtureCustomer(context, origin, token);
+  await context.addInitScript(({ timeout, storageFailure }) => {
     if (storageFailure === "write") {
       const setItem = Storage.prototype.setItem;
       Storage.prototype.setItem = function (key, value) {
@@ -135,7 +138,7 @@ async function launch(orders, options = {}) {
         return timeoutProperty.set.call(this, targeted.has(this) ? timeout : value);
       } });
     }
-  }, { token, timeout: options.timeout ?? 0, storageFailure: options.storageFailure });
+  }, { timeout: options.timeout ?? 0, storageFailure: options.storageFailure });
 
   await context.route("**/*", async route => {
     const req = route.request();
@@ -146,6 +149,7 @@ async function launch(orders, options = {}) {
       return route.abort().catch(() => {});
     }
     if (!url.pathname.startsWith("/api/")) return route.continue().catch(() => {});
+    if (await mockFixtureAuth(route, [identity])) return;
     const { pathname: path } = url;
     const method = req.method();
     const captured = { path, method, body: req.postDataJSON(), authenticated: req.headers().authorization === `Bearer ${token}` };
@@ -161,9 +165,7 @@ async function launch(orders, options = {}) {
       }
       return result;
     };
-    if (path === "/api/auth/me") response = { status: 200, json: { success: true, user: {
-      ma_tk: 1, email: "admin@example.invalid", ho_ten: "Quản trị viên Mỹ Linh", vai_tro: options.role ?? "ADMIN" } } };
-    else if (path === "/api/orders") response = ok([...records.values()]);
+    if (path === "/api/orders") response = ok([...records.values()]);
     else if (path === "/api/orders/stats") response = ok(stats);
     else if (attemptMatch) {
       const [, id, sid, uuid, action] = attemptMatch;
@@ -220,7 +222,8 @@ async function launch(orders, options = {}) {
   });
 
   const page = await context.newPage();
-  await page.goto(`${origin}/admin/orders`);
+  if (role === "ADMIN") await loginFixtureAdmin(page, origin, "/admin/orders");
+  else await page.goto(`${origin}/admin/orders`);
   return { page, calls, history };
 }
 
@@ -395,7 +398,7 @@ try {
     await button(page, "Tải lại lịch sử").click();
     await visible(panel(page).getByText("Chưa có lần tạo vận đơn nào."));
     assert.ok(await creation(page).isDisabled());
-    await page.reload(); await openOrder(page, 11);
+    await reloadFixtureAdmin(page, origin, "/admin/orders"); await openOrder(page, 11);
     await visible(panel(page).getByText("Chưa có lần tạo vận đơn nào."));
     assert.ok(await creation(page).isDisabled());
     await closeOrder(page); await openOrder(page, 12);
@@ -591,12 +594,16 @@ try {
   });
   await test([61], "existing auth sends bearer, shows API 401/403, protects Admin route", async () => {
     const { page, calls } = await launch([order(11), order(12)], { create: id => id === "11" ? fail(401, "AUTH_INVALID") : fail(403, "AUTH_FORBIDDEN") });
-    for (const [id, message] of [[11, "Phiên đăng nhập không hợp lệ"], [12, "không có quyền quản lý vận đơn"]]) {
-      await openOrder(page, id); await openConfirm(page); await confirm(page);
-      await text(panel(page).locator(".shipment-feedback"), message);
-      assert.ok(shipmentPosts(calls, id)[0].authenticated);
-      await closeOrder(page);
-    }
+    // A 403 keeps the authenticated Admin; a 401 revokes the in-memory session.
+    await openOrder(page, 12); await openConfirm(page); await confirm(page);
+    await text(panel(page).locator(".shipment-feedback"), "không có quyền quản lý vận đơn");
+    assert.ok(shipmentPosts(calls, 12)[0].authenticated);
+    await closeOrder(page);
+    await openOrder(page, 11); await openConfirm(page); await confirm(page);
+    await page.waitForURL("**/login");
+    postedOnce(calls, 11);
+    assert.ok(shipmentPosts(calls, 11)[0].authenticated);
+    assert.equal(await panel(page).count(), 0);
     const customer = await launch([order(11)], { role: "CUSTOMER" });
     await verify(() => !new URL(customer.page.url()).pathname.startsWith("/admin"));
     assert.ok(!customer.calls.some(call => call.path.startsWith("/api/orders")));
@@ -682,7 +689,7 @@ try {
     await openOrder(page, 11); await openCancel(page); await cancelConfirm(page).click();
     await visible(panel(page).getByText("Chưa xác định kết quả hủy", { exact: true }));
     assert.ok(await creation(page).isDisabled()); assert.equal(await marker(page), "9007199254740993");
-    await page.reload(); await openOrder(page, 11); await visible(reconcile(page));
+    await reloadFixtureAdmin(page, origin, "/admin/orders"); await openOrder(page, 11); await visible(reconcile(page));
     assert.ok(await page.getByRole("combobox", { name: "Chọn trạng thái tiếp theo" }).isDisabled());
     await reconcile(page).click(); await verify(() => creation(page).isEnabled());
     assert.equal(await marker(page), null); assert.equal(cancelPosts(calls, 11).length, 1);
@@ -697,7 +704,7 @@ try {
       await openOrder(page, 11); await openCancel(page); await cancelConfirm(page).click();
       await text(panel(page), "quá thời gian chờ"); await visible(reconcile(page));
       await verify(() => cancelButton(page).isDisabled());
-      await page.reload(); await openOrder(page, 11); await visible(reconcile(page)); await reconcile(page).click();
+      await reloadFixtureAdmin(page, origin, "/admin/orders"); await openOrder(page, 11); await visible(reconcile(page)); await reconcile(page).click();
       await visible(reconcile(page)); await verify(() => reconcile(page).isEnabled());
       assert.equal(await marker(page), "9007199254740993"); assert.ok(await cancelButton(page).isDisabled());
       assert.equal(cancelPosts(calls, 11).length, 1);
@@ -877,7 +884,7 @@ try {
     });
     let holdOldHistory = false, holdNewHistory = false, staleStarted = false, newStarted = false;
     const second = await page.context().newPage();
-    await second.goto(page.url());
+    await loginFixtureAdmin(second, origin, "/admin/orders");
     try {
       await openOrder(page, 11); await openOrder(second, 11); await visible(cancelButton(second));
       holdOldHistory = true;
@@ -910,7 +917,7 @@ try {
       },
     });
     const second = await page.context().newPage();
-    await second.goto(page.url());
+    await loginFixtureAdmin(second, origin, "/admin/orders");
     try {
       await openOrder(page, 11); await openCancel(page); await cancelConfirm(page).click();
       await verify(() => cancelPosts(calls, 11).length === 1);
@@ -982,7 +989,7 @@ try {
       await text(panel(page), "quá thời gian chờ");
       const [{ requestId }] = await trackedMarkers(page);
       assert.equal(requestId, cancelPosts(calls, 11)[0].body.cancel_request_id);
-      await page.reload(); await openOrder(page, 11); await visible(reconcile(page));
+      await reloadFixtureAdmin(page, origin, "/admin/orders"); await openOrder(page, 11); await visible(reconcile(page));
       await verify(() => attemptReads(calls).some(c => c.path.endsWith(requestId)));
       assert.equal(await marker(page), "9007199254740993");
       assert.equal(attemptReconciles(calls).length, 0);
@@ -1013,7 +1020,7 @@ try {
     await text(panel(page), "Mất kết nối");
     assert.equal(await marker(page), "9007199254740993");
     serveProof = true;
-    await page.reload(); await openOrder(page, 11);
+    await reloadFixtureAdmin(page, origin, "/admin/orders"); await openOrder(page, 11);
     await text(panel(page), "GHN đã từ chối");
     assert.equal(await marker(page), null);
     assert.equal(attemptReconciles(calls).length, 0);
@@ -1056,7 +1063,7 @@ try {
       },
     });
     const second = await page.context().newPage();
-    await second.goto(page.url());
+    await loginFixtureAdmin(second, origin, "/admin/orders");
     try {
       await openOrder(page, 11); await openOrder(second, 11);
       await openCancel(page); await openCancel(second);
@@ -1084,7 +1091,7 @@ try {
       },
     });
     await page.evaluate(key => localStorage.setItem(key, "9007199254740993"), cancelKey);
-    await page.reload(); await openOrder(page, 11);
+    await reloadFixtureAdmin(page, origin, "/admin/orders"); await openOrder(page, 11);
     await reconcile(page).click();
     await text(panel(page), "chưa có đủ bằng chứng");
     assert.equal(await marker(page), "9007199254740993");
@@ -1102,7 +1109,7 @@ try {
     });
     await openOrder(page, 11); await openCancel(page); await cancelConfirm(page).click();
     await text(panel(page), "Cơ sở dữ liệu chưa sẵn sàng");
-    await page.reload(); await openOrder(page, 11); await reconcile(page).click();
+    await reloadFixtureAdmin(page, origin, "/admin/orders"); await openOrder(page, 11); await reconcile(page).click();
     await text(panel(page), "Cơ sở dữ liệu chưa sẵn sàng");
     assert.equal(await marker(page), "9007199254740993");
     assert.ok(await statusSelect(page).isDisabled());
@@ -1116,7 +1123,7 @@ try {
     });
     await page.evaluate(({ key, sid, requestId }) => localStorage.setItem(key + ":" + requestId,
       JSON.stringify({ orderId: "11", shipmentId: sid, requestId })), { key: cancelKey, sid, requestId: uuid });
-    await page.reload(); await openOrder(page, 11);
+    await reloadFixtureAdmin(page, origin, "/admin/orders"); await openOrder(page, 11);
     await button(page, `Đối soát yêu cầu hủy vận đơn #${sid}`).click();
     await text(panel(page), "chưa được gửi tới GHN");
     assert.equal(await marker(page), null);

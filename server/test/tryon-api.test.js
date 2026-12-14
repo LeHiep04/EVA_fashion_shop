@@ -13,7 +13,7 @@ import mysql from "mysql2/promise";
 import sharp from "sharp";
 import { inferTryOnCategory } from "../../client/src/utils/tryOnCategory.ts";
 import { normalizeTryOnImage } from "../src/middlewares/tryon-upload.middleware.js";
-import { configureFixtureMfa, fixtureAdminLogin, fixtureMfaRequest } from "./fixtures/admin-mfa.js";
+import { configureFixtureMfa, fixtureAdminLogin, fixtureCustomerSession, fixtureMfaRequest } from "./fixtures/admin-mfa.js";
 
 const mysqld = process.env.EVA_TRYON_MYSQLD;
 const localFetch = globalThis.fetch;
@@ -114,9 +114,8 @@ before(async () => {
   delete process.env.FAL_KEY;
   globalThis.fetch = () => assert.fail("External fetch is disabled for this test");
   pool = (await import("../src/config/database.js")).default;
-  const { issueAuthToken } = await import("../src/services/auth-session.js");
   const [accounts] = await admin.query("SELECT * FROM tai_khoan");
-  for (const account of accounts.filter(value => value.vai_tro === "CUSTOMER")) tokens.set(account.ma_tk, issueAuthToken(account));
+  for (const account of accounts.filter(value => value.vai_tro === "CUSTOMER")) tokens.set(account.ma_tk, await fixtureCustomerSession(admin,account.ma_tk));
   const { createIsolatedTryOnRuntime } = await import("../src/services/tryon-runtime.js");
   const { createPrivateTryOnStorage } = await import("../src/services/tryon-storage.js");
   const { createFalTryOnProvider } = await import("../src/services/tryon-fal.js");

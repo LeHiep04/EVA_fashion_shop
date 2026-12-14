@@ -8,9 +8,8 @@ import { tmpdir } from "node:os";
 import { join, sep } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { promisify } from "node:util";
-import jwt from "jsonwebtoken";
 import mysql from "mysql2/promise";
-import { configureFixtureMfa, fixtureAdminLogin, fixtureMfaRequest } from "../test/fixtures/admin-mfa.js";
+import { configureFixtureMfa, fixtureAdminLogin, fixtureCustomerSession, fixtureMfaRequest } from "../test/fixtures/admin-mfa.js";
 
 const [executable, fixturePath] = process.argv.slice(2);
 assert.ok(executable && fixturePath, "Usage: verify-sepay-payment-requests.mjs <mysqld> <migration-009 schema-only JSON>");
@@ -27,6 +26,7 @@ const ids = { customer: "9007199254740993", other: "9007199254740994", address: 
   otherAddress: "9007199254741002", variant: "9007199254741005", flash: "9007199254741011", voucher: "9007199254741012" };
 let directory, engine, engineExit, admin, pool, http, origin, port, adminToken;
 let safeFixture = false, passed = 0, failed = 0, dropResponse = false;
+const customerTokens = new Map();
 
 async function check(id, title, work) {
   try {
@@ -124,6 +124,7 @@ async function startFixture() {
   const [[connected]] = await pool.query("SELECT DATABASE() AS name, @@port AS port");
   assert.deepEqual(connected, { name, port });
   const { default: app } = await import("../src/app.js");
+  for (const id of ["2",ids.customer,ids.other]) customerTokens.set(id,await fixtureCustomerSession(admin,id));
   http = createServer((req, res) => {
     if (dropResponse && ["/api/checkout", "/api/payment/sepay/webhook"].includes(req.url) && req.method === "POST") {
       dropResponse = false;
@@ -160,7 +161,7 @@ async function seed() {
   for (const sql of statements) await admin.query(sql);
 }
 
-const token = (account, role = "CUSTOMER") => role === "ADMIN" ? adminToken : jwt.sign({ ma_tk: account, vai_tro: role }, secret);
+const token = (account, role = "CUSTOMER") => role === "ADMIN" ? adminToken : customerTokens.get(String(account)) ?? "fixture-invalid";
 async function request(path, { body, key, owner = ids.customer, role, target = origin, method = body === undefined ? "GET" : "POST" } = {}) {
   const headers = { ...(owner && { Authorization: `Bearer ${token(owner, role)}` }),
     ...(key !== undefined && { "Idempotency-Key": key }), ...(body !== undefined && !(body instanceof FormData) && { "Content-Type": "application/json" }) };

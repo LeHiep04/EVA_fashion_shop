@@ -1,4 +1,8 @@
 import api, { publicAuthApi } from "./api";
+import {
+  bearerForSession, cookieAuthApi, forgetRefreshAttempt, runBrowserAuth, sessionEpoch, sessionIs, setSession,
+  signalBrowserSession, type SessionReply,
+} from "./sessionClient";
 
 export interface AuthUser {
   ma_tk: number | string;
@@ -17,12 +21,23 @@ export type ProfileInput = { ho_ten: string; so_dien_thoai: string | null; gioi_
 export type PasswordInput = { mat_khau_cu: string; mat_khau_moi: string; xac_nhan_mat_khau: string };
 
 export const updateProfile = async (data: ProfileInput) => (await api.put<AuthResponse>("/auth/me/profile", data)).data.user;
-export const changePassword = async (data: PasswordInput) => { await api.put("/auth/me/password", data); };
+export const changePassword = async (data: PasswordInput) => {
+  const expected=sessionEpoch();
+  const token=await bearerForSession(expected);
+  await runBrowserAuth(async () => {
+    sessionIs(expected);
+    await cookieAuthApi.put("/auth/me/password",data,{headers:{Authorization:"Bearer "+token}});
+    sessionIs(expected);
+    forgetRefreshAttempt();
+    setSession(null);
+    signalBrowserSession("logout");
+  });
+};
 
 export async function googleLogin(credential: string) {
-  const { data } = await api.post<AuthResponse>("/auth/google", { credential });
+  const { data } = await cookieAuthApi.post<SessionReply & { success: boolean }>("/auth/google", { credential });
   if (!data.success || !data.token) throw new Error("Không thể đăng nhập bằng Google.");
-  return { token: data.token, user: data.user };
+  return data;
 }
 
 interface AuthResponse {
@@ -47,7 +62,7 @@ export interface LoginData {
 export type MfaChallenge = { challenge: string; expiresIn: number };
 export type AdminLoginChallenge = MfaChallenge & { mfaRequired: true; flow: "verify" | "setup"; canRecover: boolean };
 export type MfaEnrollment = MfaChallenge & { qr: string; setupKey: string };
-export type AdminSession = { token: string; user: AuthUser; expiresIn: number };
+export type AdminSession = SessionReply;
 export type MfaManagementAction = "rotate" | "recoveryCodes";
 export type RecoveryCodes = { recoveryCodes: string[] };
 
@@ -62,19 +77,19 @@ export async function registerAccount(data: RegisterData) {
 }
 
 export async function loginAccount(data: LoginData) {
-  const response = await publicAuthApi.post<AuthResponse | AdminLoginChallenge>("/auth/login", data);
+  const response = await cookieAuthApi.post<(SessionReply & { success: boolean; message: string }) | AdminLoginChallenge>("/auth/login", data);
 
   if ("mfaRequired" in response.data && response.data.mfaRequired) return response.data;
-  const result = response.data as AuthResponse;
+  const result = response.data as SessionReply & { success: boolean; message: string };
   if (!result.success || !result.token) {
     throw new Error(result.message || "Đăng nhập thất bại.");
   }
 
-  return { user: result.user, token: result.token };
+  return result;
 }
 
-export const verifyAdminMfa = async (challenge: string, code: string) =>
-  (await publicAuthApi.post<AdminSession>("/auth/mfa/verify", { challenge, code })).data;
+export const verifyAdminMfa = (challenge: string, code: string) =>
+  runBrowserAuth(async () => (await cookieAuthApi.post<AdminSession>("/auth/mfa/verify", { challenge, code })).data);
 export const startMfaEnrollment = async (challenge: string, grant: string) =>
   (await publicAuthApi.post<MfaEnrollment>("/auth/mfa/enroll/start", { challenge, grant })).data;
 export const recoverAdminMfa = async (challenge: string, code: string) =>

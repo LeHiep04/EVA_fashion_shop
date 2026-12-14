@@ -1,5 +1,4 @@
-
-import api from "./api";
+import api, { publicApi } from "./api";
 import type {
   Product,
   ProductVariant,
@@ -7,8 +6,13 @@ import type {
   ProductDetailResponse,
 } from "../types/product";
 
-export async function getProducts(signal?: AbortSignal): Promise<Product[]> {
-  const response = await api.get<ProductListResponse>("/products", { signal });
+export async function getProducts(
+  signal?: AbortSignal
+): Promise<Product[]> {
+  const response = await publicApi.get<ProductListResponse>(
+    "/products",
+    { signal }
+  );
 
   if (!response.data.success) {
     throw new Error("Không thể tải danh sách sản phẩm.");
@@ -16,6 +20,7 @@ export async function getProducts(signal?: AbortSignal): Promise<Product[]> {
 
   return response.data.data;
 }
+
 export async function getAdminProducts(): Promise<Product[]> {
   const response = await api.get<ProductListResponse>("/products/admin");
 
@@ -26,8 +31,14 @@ export async function getAdminProducts(): Promise<Product[]> {
   return response.data.data;
 }
 
-export async function getProductById(id: number, signal?: AbortSignal): Promise<Product> {
-  const response = await api.get<ProductDetailResponse>(`/products/${id}`, { signal });
+export async function getProductById(
+  id: number,
+  signal?: AbortSignal
+): Promise<Product> {
+  const response = await publicApi.get<ProductDetailResponse>(
+    `/products/${id}`,
+    { signal }
+  );
 
   if (!response.data.success) {
     throw new Error("Không thể tải thông tin sản phẩm.");
@@ -112,8 +123,13 @@ export interface ProductOptions {
   }[];
 }
 
-export async function getProductOptions(signal?: AbortSignal): Promise<ProductOptions> {
-  const response = await api.get("/products/options", { signal });
+export async function getProductOptions(
+  signal?: AbortSignal
+): Promise<ProductOptions> {
+  const response = await publicApi.get(
+    "/products/options",
+    { signal }
+  );
 
   if (!response.data.success) {
     throw new Error("Không thể lấy dữ liệu danh mục sản phẩm.");
@@ -121,6 +137,7 @@ export async function getProductOptions(signal?: AbortSignal): Promise<ProductOp
 
   return response.data.data;
 }
+
 export async function createProduct(formData: FormData) {
   const response = await api.post("/products", formData);
 

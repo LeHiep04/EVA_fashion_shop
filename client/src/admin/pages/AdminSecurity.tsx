@@ -15,7 +15,10 @@ export default function AdminSecurity() {
 
   function finish(codes: string[]) {
     showRecoveryCodes(codes);
-    navigate("/mfa/recovery-codes", { replace: true });
+
+    navigate("/mfa/recovery-codes", {
+      replace: true,
+    });
   }
 
   function cancel() {

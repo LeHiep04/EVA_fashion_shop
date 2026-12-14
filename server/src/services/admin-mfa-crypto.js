@@ -20,7 +20,9 @@ function mac(purpose, ...values) {
   return createHmac("sha256", config.macKey).update(encode(purpose, config.environment, ...values)).digest();
 }
 
-export const passwordBinding = (account, purpose) => mac(purpose, String(account.ma_tk), account.mat_khau);
+export const passwordBinding = (account, purpose) => purpose === "challenge"
+  ? mac(purpose, String(account.ma_tk), account.mat_khau, account.auth_version)
+  : mac(purpose, String(account.ma_tk), account.mat_khau);
 export const otpFingerprint = (id, factor, code) => mac("otp", String(id), factor.toString("hex"), code);
 export const equalBuffer = (left, right) => Buffer.isBuffer(left) && Buffer.isBuffer(right) &&
   left.length === right.length && timingSafeEqual(left, right);

@@ -1,5 +1,5 @@
 
-import api from "./api";
+import api, { publicApi } from "./api";
 import type { Category, CategoryPayload } from "../types/category";
 
 interface CategoryResponse {
@@ -18,7 +18,7 @@ export async function getCategories(
   keyword = "",
   signal?: AbortSignal
 ): Promise<Category[]> {
-  const response = await api.get<CategoryResponse>("/categories", {
+  const response = await publicApi.get<CategoryResponse>("/categories", {
     params: keyword ? { keyword } : {},
     signal,
   });

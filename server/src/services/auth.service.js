@@ -2,7 +2,8 @@
 import db from "../config/database.js";
 import bcrypt from "bcrypt";
 import { randomBytes } from "node:crypto";
-import { accountHasPassword, accountIdSql, bcryptHash, canComparePassword, issueAuthToken, localPasswordPrefix } from "./auth-session.js";
+import { accountHasPassword, accountIdSql, bcryptHash, canComparePassword, localPasswordPrefix } from "./auth-session.js";
+import { issueCustomerSession, lockSessionAccount, sessionTransaction, SessionError } from "./customer-session.js";
 import { serializeOrderId } from "../utils/order-id.js";
 import { normalizeAuthEmail } from "../utils/auth-input.js";
 import { startAdminLogin } from "./admin-mfa.service.js";
@@ -102,12 +103,12 @@ export const login = async ({ email, mat_khau }) => {
 
   if (account.vai_tro === "ADMIN") return startAdminLogin(account);
 
-  const token = issueAuthToken({ ...account, ma_tk: serializeOrderId(account.ma_tk) });
-
-  return {
-    token,
-    user: await getCurrentUser(account.ma_tk),
-  };
+  return sessionTransaction(async connection => {
+    const current = await lockSessionAccount(connection,account.ma_tk);
+    if (current?.mat_khau !== account.mat_khau) throw new SessionError(401,"SESSION_INVALID");
+    const session = await issueCustomerSession(connection,current);
+    return { ...session, user: await getCurrentUser(account.ma_tk,connection) };
+  });
 };
 
 export const getCurrentUser = async (ma_tk, connection = db) => {

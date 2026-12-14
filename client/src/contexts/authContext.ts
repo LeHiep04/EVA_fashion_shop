@@ -13,7 +13,7 @@ export interface AuthContextType {
   loginGoogle: (credential: string) => Promise<void>;
   updateUser: (user: AuthUser) => void;
   register: (data: RegisterData) => Promise<void>;
-  logout: () => void;
+  logout: () => Promise<void>;
 }
 
 export const AuthContext = createContext<AuthContextType | undefined>(

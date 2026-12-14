@@ -9,9 +9,8 @@ import { dirname, extname, join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
-import jwt from "jsonwebtoken";
 import mysql from "mysql2/promise";
-import { configureFixtureMfa, fixtureAdminLogin, fixtureMfaRequest } from "../test/fixtures/admin-mfa.js";
+import { configureFixtureMfa, fixtureAdminLogin, fixtureCustomerSession, fixtureMfaRequest } from "../test/fixtures/admin-mfa.js";
 
 const realFetch = globalThis.fetch;
 const address = "127.0.0.1";
@@ -327,6 +326,7 @@ async function setup(executable, ddlPath) {
   const mockPort = await listen(mock.server);
   local = await backend(mockPort, dataDir);
   ({ token: adminToken } = await fixtureAdminLogin({ sql: admin, request: fixtureMfaRequest(`http://${address}:${local.port}`, realFetch) }));
+  customerToken = await fixtureCustomerSession(admin,2);
   return { env, mockPort };
 }
 
@@ -346,7 +346,8 @@ async function order({ id, addressSnapshot = receiver, quoteSnapshot = quote, st
   return ma_dh;
 }
 
-const auth = (role) => role === "ADMIN" ? adminToken : jwt.sign({ ma_tk: 2, vai_tro: role }, secret);
+let customerToken;
+const auth = (role) => role === "ADMIN" ? adminToken : customerToken;
 async function call(method, path, { target = local.port, role = "ADMIN", prefix = "orders/", body, raw, bearer, key } = {}) {
   const headers = role ? { Authorization: `Bearer ${bearer ?? auth(role)}` } : {};
   if (body !== undefined || raw !== undefined) headers["Content-Type"] = "application/json";

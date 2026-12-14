@@ -21,6 +21,7 @@ import voucherRoutes from "./routes/voucher.routes.js";
 import dashboardRoutes from "./routes/dashboard.routes.js";
 import { errorMiddleware } from "./middlewares/error.middleware.js";
 import { readAuthRateConfig } from "./config/auth-rate-limit.js";
+import { customerSessionConfig } from "./config/customer-session.js";
 import path from "path";
 import { fileURLToPath } from "url";
 
@@ -61,6 +62,12 @@ app.use((req, res, next) => {
   next();
 });
 
+app.use("/api/auth", (req, res, next) => {
+  res.vary("Origin");
+  if (customerSessionConfig.origins.has(req.get("Origin"))) res.set("Access-Control-Allow-Credentials","true");
+  next();
+});
+
 app.use(
   cors({
     origin: (origin, callback) => {
@@ -68,7 +75,7 @@ app.use(
         return callback(null, true);
       }
 
-      if (allowedOrigins.includes(origin)) {
+    if (allowedOrigins.includes(origin) || customerSessionConfig.origins.has(origin)) {
         return callback(null, true);
       }
 

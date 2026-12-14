@@ -6,6 +6,7 @@ import {
 } from "../services/admin-mfa.service.js";
 import { MfaError } from "../services/admin-mfa-store.js";
 import { authRateLimited } from "../middlewares/auth-rate-limit.js";
+import { refreshCookie, replaceBrowserCustomer } from "./session.controller.js";
 
 const messages = {
   MFA_INVALID: "Phiên xác thực không hợp lệ. Vui lòng đăng nhập lại.",
@@ -37,12 +38,13 @@ function mfaAction(fields, execute) {
   };
 }
 
-export const verifyAdmin = remember => mfaAction(["challenge", "code"], async ({ challenge, code }, _req, res) => {
-  const { id, token, email, expiresIn } = await verifyAdminLogin(challenge, code);
+export const verifyAdmin = remember => mfaAction(["challenge", "code"], async ({ challenge, code }, req, res) => {
+  const { id, token, email, expiresIn, sessionId } = await verifyAdminLogin(challenge, code);
   const user = await getCurrentUser(id);
   if (user.vai_tro !== "ADMIN") throw new MfaError(401, "MFA_INVALID");
   await remember(res, email);
-  return { user, token, expiresIn };
+  if (refreshCookie(req)) await replaceBrowserCustomer(req,res);
+  return { user, token, expiresIn, sessionId };
 });
 
 export const startEnrollment = mfaAction(["challenge", "grant"], ({ challenge, grant }) => startApprovedEnrollment(challenge, grant));

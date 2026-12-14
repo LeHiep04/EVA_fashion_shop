@@ -1,3 +1,4 @@
+import { fixtureIdentity, selectFixtureCustomer, mockFixtureAuth, loginFixtureAdmin } from "./browser-session-fixture.mjs";
 import assert from "node:assert/strict";
 import { once } from "node:events";
 import { createRequire } from "node:module";
@@ -47,7 +48,8 @@ const success = data => ({ success: true, data });
 
 async function scenario(browser, { role = "CUSTOMER", viewport, acceptFirst = false, complete = false } = {}, run) {
   const context = await browser.newContext({ viewport, serviceWorkers: "block" });
-  await context.addInitScript(() => localStorage.setItem("eva_token", "test-only"));
+  const identity = fixtureIdentity("test-only", role, 1);
+  if (role === "CUSTOMER") await selectFixtureCustomer(context, origin, identity.token);
   const posts = [], lookups = [];
   const current = complete ? { ...job, state: "SUCCEEDED", quotaState: "COUNTED", historyId: job.id } : job;
   await context.route("**/*", async route => {
@@ -56,13 +58,20 @@ async function scenario(browser, { role = "CUSTOMER", viewport, acceptFirst = fa
     if (url.origin !== origin) return route.abort();
     if (url.pathname === "/fixture.jpg") return route.fulfill({ contentType: "image/jpeg", body: image });
     if (!url.pathname.startsWith("/api/")) return route.continue();
+    if (await mockFixtureAuth(route, [identity])) return;
     const ok = data => route.fulfill({ json: success(data) });
     switch (url.pathname) {
-      case "/api/auth/me":
-        return route.fulfill({ json: { success: true, user: {
-          ma_tk: 1, vai_tro: role, ho_ten: "EVA Fixture", email: "customer@example.invalid",
-        } } });
-      case "/api/products/1": return ok(product);
+    case "/api/vouchers/flash-sale":
+      return ok({
+        server_time: Date.now(),
+        price_version: "[]",
+        quota_version: "[]",
+        next_change_at: null,
+        campaigns: [],
+      });
+
+    case "/api/products/1":
+      return ok(product);
       case "/api/try-on/quota": return ok(quota);
       case "/api/try-on": {
         const body = await new Request(req.url(), {
@@ -87,6 +96,19 @@ async function scenario(browser, { role = "CUSTOMER", viewport, acceptFirst = fa
   });
   const page = await context.newPage();
   page.setDefaultTimeout(8000);
+  page.on("pageerror", error => {
+    console.error("[BROWSER ERROR]", error.message);
+  });
+
+  page.on("response", response => {
+    if (response.url().includes("/api/")) {
+      console.log(
+        "[API]",
+        response.status(),
+        new URL(response.url()).pathname
+      );
+    }
+  });
   try { await run(page, posts, lookups); } finally { await context.close(); }
 }
 
@@ -98,16 +120,67 @@ async function checkLocked(page) {
 }
 
 async function start(page) {
-  await page.goto(origin + "/products/1");
-  await page.getByRole("button", { name: "M", exact: true }).click();
+  const productResponse = page.waitForResponse(
+    response =>
+      new URL(response.url()).pathname === "/api/products/1" &&
+      response.status() === 200,
+    { timeout: 15000 }
+  );
+
+  try {
+    await Promise.all([
+      productResponse,
+      page.goto(origin + "/products/1"),
+    ]);
+
+    await page.getByRole("heading", {
+      name: "Sản phẩm mẫu",
+      exact: true,
+    }).waitFor();
+
+    await page.locator(".tryon-trigger-btn").waitFor();
+
+    await page.getByRole("button", {
+      name: "M",
+      exact: true,
+    }).click();
+  } catch (error) {
+    console.log("[DEBUG URL]", page.url());
+    console.log("[DEBUG BODY]", await page.locator("body").innerText());
+
+    await page.screenshot({
+      path: "../backup/tryon-start-debug.png",
+      fullPage: true,
+    });
+
+    throw error;
+  }
+
   await page.locator(".tryon-trigger-btn").click();
-  assert.equal(await page.locator(selectCategory).inputValue(), "bottoms");
-  assert.equal(await page.locator(selectPhotoType).inputValue(), "auto");
+
+  assert.equal(
+    await page.locator(selectCategory).inputValue(),
+    "bottoms"
+  );
+
+  assert.equal(
+    await page.locator(selectPhotoType).inputValue(),
+    "auto"
+  );
+
   await page.locator(selectCategory).selectOption("one-pieces");
   await page.locator(selectPhotoType).selectOption("model");
+
   await page.getByLabel("Chọn ảnh cá nhân").setInputFiles(upload);
-  await page.getByRole("checkbox", { name: /Tôi đồng ý/ }).check();
-  await page.getByRole("button", { name: "Bắt đầu thử đồ ảo" }).click();
+
+  await page.getByRole("checkbox", {
+    name: /Tôi đồng ý/
+  }).check();
+
+  await page.getByRole("button", {
+    name: "Bắt đầu thử đồ ảo"
+  }).click();
+
   await checkLocked(page);
 }
 
@@ -119,7 +192,31 @@ try {
     await start(page);
     await page.getByRole("heading", { name: /AI đang mặc thử/ }).waitFor();
     await page.reload();
-    await page.getByRole("heading", { name: /AI đang mặc thử/ }).waitFor();
+
+    try {
+      await page.getByRole("heading", {
+        name: /AI đang mặc thử/
+      }).waitFor();
+    } catch (error) {
+      console.log("[DEBUG URL]", page.url());
+
+      console.log(
+        "[DEBUG BODY]",
+        await page.locator("body").innerText()
+      );
+
+      console.log(
+        "[DEBUG STORAGE KEYS]",
+        await page.evaluate(() => Object.keys(sessionStorage))
+      );
+
+      await page.screenshot({
+        path: "../backup/tryon-reload-debug.png",
+        fullPage: true,
+      });
+
+      throw error;
+    }
     await checkLocked(page);
     assert.equal(posts.length, 1);
     assert.equal(lookups[0], posts[0].key);
@@ -163,7 +260,8 @@ try {
 
   for (const role of ["ADMIN", "CUSTOMER"]) {
     await scenario(browser, { role }, async page => {
-      await page.goto(origin + "/products/1");
+      if (role === "ADMIN") await loginFixtureAdmin(page, origin, "/products/1");
+      else await page.goto(origin + "/products/1");
       await page.getByRole("button", { name: "Tùy chọn tài khoản" }).click();
       await page.locator(".account-dropdown").waitFor();
       const link = page.getByRole("link", { name: "Quản lý sản phẩm" });

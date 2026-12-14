@@ -1,7 +1,8 @@
 import { OAuth2Client } from "google-auth-library";
 import db from "../config/database.js";
 import { getCurrentUser } from "./auth.service.js";
-import { accountIdSql, googleOnlyPassword, issueAuthToken } from "./auth-session.js";
+import { accountIdSql, googleOnlyPassword } from "./auth-session.js";
+import { issueCustomerSession, lockSessionAccount } from "./customer-session.js";
 import { AccountError } from "./profile.service.js";
 
 const google = new OAuth2Client();
@@ -55,9 +56,9 @@ export async function loginWithGoogle(payload) {
     }
     const user = await getCurrentUser(account.id, connection);
     if (!user.ma_kh) throw new AccountError(403, "Hồ sơ khách hàng không khả dụng.");
-    const token = issueAuthToken({ ...account, ma_tk: user.ma_tk });
+    const session = await issueCustomerSession(connection,await lockSessionAccount(connection,account.id));
     await connection.commit();
-    return { token, user };
+    return { ...session, user };
   } catch (error) {
     await connection.rollback();
     if (["ER_DUP_ENTRY", "ER_LOCK_DEADLOCK"].includes(error.code)) throw new AccountError(409, "Tài khoản đã tồn tại hoặc đang được tạo. Vui lòng đăng nhập lại.");

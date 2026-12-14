@@ -12,7 +12,7 @@ const message = (error: unknown) => isAxiosError(error) && typeof error.response
   ? error.response.data.message : "Không thể thực hiện thao tác. Vui lòng thử lại.";
 
 function ProfileForm({ user }: { user: AuthUser }) {
-  const { updateUser, logout } = useAuth();
+  const { updateUser } = useAuth();
   const navigate = useNavigate();
   const [name, setName] = useState(user.ho_ten ?? "");
   const [phone, setPhone] = useState(user.so_dien_thoai ?? "");
@@ -61,7 +61,6 @@ function ProfileForm({ user }: { user: AuthUser }) {
         await changePassword({ mat_khau_cu: old, mat_khau_moi: next, xac_nhan_mat_khau: confirmation });
         form.reset();
         try { sessionStorage.setItem("eva_password_changed", "1"); } catch { /* Session revocation still applies. */ }
-        logout();
         navigate("/login", { replace: true, state: { message: "Đã đổi mật khẩu. Vui lòng đăng nhập lại." } });
       } finally { running.current = false; setBusy(null); }
     }, "Không thể đổi mật khẩu. Vui lòng thử lại.");

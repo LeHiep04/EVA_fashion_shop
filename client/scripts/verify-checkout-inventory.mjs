@@ -1,3 +1,4 @@
+import { fixtureIdentity, selectFixtureCustomer, mockFixtureAuth, loginFixtureAdmin } from "./browser-session-fixture.mjs";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { once } from "node:events";
@@ -32,24 +33,24 @@ const inventory = { ma_bien_the: 40, ma_sp: 40, ten_sp: "Áo mẫu", ten_mau: "T
 async function fixture({ token = "customer-a", method = "COD" } = {}) {
   const context = await browser.newContext({ serviceWorkers: "block" });
   const page = await context.newPage();
-  await context.addInitScript(({ token, fixtureCart }) => {
-    if (!localStorage.getItem("eva_token")) localStorage.setItem("eva_token", token);
+  const identities = token === "admin-fixture"
+    ? [fixtureIdentity(token, "ADMIN", 11)]
+    : [fixtureIdentity("customer-a", "CUSTOMER", 11), fixtureIdentity("customer-b", "CUSTOMER", 12)];
+  if (token !== "admin-fixture") await selectFixtureCustomer(context, origin, token);
+  await context.addInitScript(({ fixtureCart }) => {
     if (!localStorage.getItem("eva_cart")) localStorage.setItem("eva_cart", JSON.stringify(fixtureCart));
-  }, { token, fixtureCart });
+  }, { fixtureCart });
   const orders = [], recoveries = [], updates = [];
   await context.route("**/*", async route => {
     const request = route.request();
     const url = new URL(request.url());
     if (url.origin !== origin) return route.abort();
     if (!url.pathname.startsWith("/api/")) return route.continue();
+    if (await mockFixtureAuth(route, identities)) return;
     const ok = data => route.fulfill({ json: { success: true, data } });
     const key = request.headers()["idempotency-key"];
     const auth = request.headers().authorization;
     switch (url.pathname) {
-      case "/api/auth/me": return route.fulfill({ json: { success: true, user: {
-        ma_tk: auth === "Bearer customer-b" ? 12 : 11, email: "fixture@example.invalid", ho_ten: "EVA fixture",
-        vai_tro: auth === "Bearer admin-fixture" ? "ADMIN" : "CUSTOMER",
-      } } });
       case "/api/vouchers/quote": return ok(pricing);
       case "/api/vouchers/flash-sale": return route.fulfill({ json: { data: null, price_version: "[]", quota_version: "[]" } });
       case "/api/checkout/addresses": return route.fulfill({ json: { success: true, data: [address], capabilities: {
@@ -103,13 +104,13 @@ try {
       await page.goto(origin + "/checkout");
       await submit(page).click();
       await recover(page).waitFor();
-      await page.evaluate(() => localStorage.setItem("eva_token", "customer-b"));
+      await selectFixtureCustomer(context, origin, "customer-b");
       await page.reload();
       await submit(page).waitFor();
       assert.equal(await recover(page).count(), 0);
       assert.equal(recoveries.length, 0);
+      await selectFixtureCustomer(context, origin, "customer-a");
       await page.evaluate(() => {
-        localStorage.setItem("eva_token", "customer-a");
         const cart = JSON.parse(localStorage.getItem("eva_cart"));
         cart[0].quantity = 3;
         localStorage.setItem("eva_cart", JSON.stringify(cart));
@@ -138,7 +139,7 @@ try {
   {
     const { context, page, updates } = await fixture({ token: "admin-fixture" });
     try {
-      await page.goto(origin + "/admin/inventory");
+      await loginFixtureAdmin(page, origin, "/admin/inventory");
       const quantity = page.getByRole("spinbutton");
       const save = named(page, "Lưu");
       await quantity.fill("12");

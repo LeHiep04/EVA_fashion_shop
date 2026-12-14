@@ -5,6 +5,7 @@ import db from "../config/database.js";
 import { adminAccessSeconds, adminAudience, adminMfaConfig as config } from "../config/admin-mfa.js";
 import { isExistingPassword } from "../utils/auth-input.js";
 import { accountHasPassword, accountIdSql, bcryptHash, canComparePassword } from "./auth-session.js";
+import { insertAuthSession } from "./customer-session.js";
 import {
   digestChallenge, findTotpStep, newRecoveryCode, newTotpSecret, openTotp,
   otpFingerprint, passwordBinding, recoveryHash, sealTotp, setupQr,
@@ -57,14 +58,15 @@ export async function verifyAdminLogin(token, code) {
     if (failure) return recordFailure(ctx, ctx.challenge, "LOGIN_TOTP", failure);
     await consumeChallenge(ctx, ctx.challenge);
     await audit(ctx, "LOGIN_TOTP");
-    return { account: ctx.account, version: ctx.state.version };
+    const sessionId = (await insertAuthSession(ctx.dbConn,ctx.account,adminAccessSeconds)).toString("hex");
+    return { account: ctx.account, version: ctx.state.version, sessionId };
   });
-  const { account, version } = proof;
+  const { account, version, sessionId } = proof;
   const tokenValue = jwt.sign({
-    ma_tk: account.ma_tk, vai_tro: "ADMIN", token_use: "admin_access", amr: ["pwd", "otp"],
+    ma_tk: account.ma_tk, sid: sessionId, vai_tro: "ADMIN", token_use: "admin_access", amr: ["pwd", "otp"],
     mfa_at: Math.floor(Date.now() / 1000), mfa_version: version, session: passwordBinding(account, "access").toString("hex"),
   }, config.jwtKey, { algorithm: "HS256", issuer: config.issuer, audience: adminAudience, expiresIn: adminAccessSeconds });
-  return { id: account.ma_tk, email: account.email, token: tokenValue, expiresIn: adminAccessSeconds };
+  return { id: account.ma_tk, email: account.email, token: tokenValue, sessionId, expiresIn: adminAccessSeconds };
 }
 
 async function issueEnrollment(ctx, mode, approval) {

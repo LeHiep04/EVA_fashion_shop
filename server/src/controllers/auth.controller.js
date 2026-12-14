@@ -10,6 +10,8 @@ import { authRateLimited } from "../middlewares/auth-rate-limit.js";
 import { isExistingPassword, isNewPassword } from "../utils/auth-input.js";
 import { sendMfaError } from "./admin-mfa.controller.js";
 import { MfaError } from "../services/admin-mfa-store.js";
+import { revokeCustomerCookie, SessionError } from "../services/customer-session.js";
+import { clearRefreshCookie, refreshCookie, sendCustomerSession } from "./session.controller.js";
 
 export const registerAccount = async (req, res) => {
   try {
@@ -69,15 +71,12 @@ export const loginAccount = async (req, res) => {
     const result = await login({ email, mat_khau });
 
     if (result.mfaRequired) return res.status(202).json({ success: true, ...result });
-    return res.json({
-      success: true,
-      message: "Đăng nhập thành công.",
-      ...result,
-    });
+    await revokeCustomerCookie(refreshCookie(req));
+    return sendCustomerSession(res,result);
   } catch (error) {
     if (error instanceof MfaError && error.status !== 401) return sendMfaError(res, error);
     const invalid = error.status === 401;
-    return res.status(invalid ? 401 : 500).json({
+    return res.status(invalid ? 401 : error instanceof SessionError ? error.status : 500).json({
       success: false,
       message: invalid ? "Email hoặc mật khẩu không chính xác." : "Không thể đăng nhập.",
     });
@@ -109,13 +108,10 @@ export const googleLogin = async (req, res, limitIdentity) => {
     if (retry) return authRateLimited(res, retry);
     const result = await loginWithGoogle(identity);
 
-    return res.json({
-      success: true,
-      message: "Đăng nhập Google thành công.",
-      ...result,
-    });
+    await revokeCustomerCookie(refreshCookie(req));
+    return sendCustomerSession(res,result);
   } catch (error) {
-    const status = error instanceof AccountError ? error.status : 500;
+    const status = error instanceof AccountError || error instanceof SessionError ? error.status : 500;
     const publicStatus = [403, 409].includes(status) ? 401 : status;
     return res.status(publicStatus).json({ success: false,
       message: "Không thể đăng nhập bằng Google. Vui lòng thử lại hoặc dùng phương thức đăng nhập đã đăng ký." });
@@ -137,6 +133,7 @@ export const updateProfile = async (req, res) => {
 export const changePassword = async (req, res) => {
   try {
     await changeCustomerPassword(req.user.ma_tk, req.body);
+    clearRefreshCookie(res);
     return res.sendStatus(204);
   } catch (error) {
     return res.status(error instanceof AccountError ? error.status : 500).json({ success: false,

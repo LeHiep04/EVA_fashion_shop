@@ -33,6 +33,8 @@ const Header = () => {
   const [searchOpen, setSearchOpen] = useState(false);
   const [searchKeyword, setSearchKeyword] = useState("");
   const [accountMenuOpen, setAccountMenuOpen] = useState(false);
+  const [logoutError, setLogoutError] = useState("");
+  const [leaving, setLeaving] = useState(false);
 
   const categoryMenuRef = useRef<HTMLDetailsElement>(null);
   const categoryTriggerRef = useRef<HTMLElement>(null);
@@ -74,10 +76,15 @@ const Header = () => {
     closeMenu();
   };
 
-  const handleLogout = () => {
-    logout();
-    setAccountMenuOpen(false);
-    navigate("/");
+  const handleLogout = async () => {
+    setLogoutError("");
+    setLeaving(true);
+    try {
+      await logout();
+      setAccountMenuOpen(false);
+      navigate("/");
+    } catch { setLogoutError("Chưa thể đăng xuất. Vui lòng thử lại."); }
+    finally { setLeaving(false); }
   };
 
   return (
@@ -256,10 +263,12 @@ const Header = () => {
                     type="button"
                     className="account-logout"
                     onClick={handleLogout}
+                    disabled={leaving}
                   >
                     <LogOut size={16} />
                     Đăng xuất
                   </button>
+                  {logoutError && <p className="account-dropdown-link" role="alert">{logoutError}</p>}
                 </div>
               )}
             </div>
