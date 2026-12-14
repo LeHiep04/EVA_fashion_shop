@@ -1,3 +1,9 @@
+/**
+ * [File]: About.tsx
+ * [Khu vực]: Trang Thông tin
+ * [Mô tả]: Trang giới thiệu thương hiệu EVA Fashion Shop
+ * [Hàm / Thành phần chính]: About
+ */
 import { Link } from "react-router-dom";
 import { ArrowRight, Heart, Sparkles, Shirt } from "lucide-react";
 import "../styles/about-page.css";

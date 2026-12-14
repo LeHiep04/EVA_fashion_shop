@@ -1,3 +1,9 @@
+/**
+ * [File]: shippingService.ts
+ * [Khu vực]: Service Vận chuyển GHN
+ * [Mô tả]: Gọi API Giao Hàng Nhanh (GHN): tỉnh/huyện/xã, tính phí ship và tra cứu vận đơn
+ * [Hàm / Thành phần chính]: calculateShippingFee, response
+ */
 import api from "./api";
 
 export interface CalculateFeeParams {

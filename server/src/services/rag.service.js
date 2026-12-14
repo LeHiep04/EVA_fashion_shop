@@ -1,3 +1,9 @@
+/**
+ * [File]: rag.service.js
+ * [Khu vực]: Backend Service AI
+ * [Mô tả]: Tạo vector embedding 768 chiều (Gemini) và truy xuất Top 3 tài liệu liên quan từ Qdrant
+ * [Hàm / Thành phần chính]: EMBEDDING_MODEL, VECTOR_SIZE, createEmbedding, response, vector, searchQdrant, detail, data
+ */
 
 import { GoogleGenAI } from "@google/genai";
 

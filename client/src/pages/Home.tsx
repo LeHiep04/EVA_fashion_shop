@@ -1,3 +1,9 @@
+/**
+ * [File]: Home.tsx
+ * [Khu vực]: Trang Khách hàng
+ * [Mô tả]: Trang chủ: HeroSlider, FlashSaleBanner, danh mục, StyleSection, ClothingRack và 8 sản phẩm nổi bật
+ * [Hàm / Thành phần chính]: getCuratedCategoryCover, lower, getFallbackCategoryImage, Home, section, loadHomeData, activeProducts, curatedCover
+ */
 import { useEffect, useState } from "react";
 
 import {
@@ -10,7 +16,7 @@ import { getActiveCategories } from "../services/categoryService";
 
 import type { Category } from "../types/category";
 import type { Product } from "../types/product";
-import { Link, useLocation } from "react-router-dom";
+import { Link, useLocation, useNavigate } from "react-router-dom";
 import {
   ArrowRight,
   ArrowUpRight,
@@ -52,7 +58,9 @@ const Home = () => {
   const [allActiveProducts, setAllActiveProducts] = useState<Product[]>([]);
   const [categories, setCategories] = useState<Category[]>([]);
   const [loadingProducts, setLoadingProducts] = useState(true);
+  const [newsletterEmail, setNewsletterEmail] = useState("");
   const { hash, key } = useLocation();
+  const navigate = useNavigate();
 
   useEffect(() => {
     if (hash === "#phong-cach") {
@@ -295,9 +303,20 @@ const Home = () => {
 
         <form
           className="newsletter-form"
-          onSubmit={(event) => event.preventDefault()}
+          onSubmit={(event) => {
+            event.preventDefault();
+            const trimmedEmail = newsletterEmail.trim();
+            navigate("/register", {
+              state: trimmedEmail ? { email: trimmedEmail } : undefined,
+            });
+          }}
         >
-          <input type="email" placeholder="Nhập email của bạn" />
+          <input
+            type="email"
+            placeholder="Nhập email của bạn"
+            value={newsletterEmail}
+            onChange={(event) => setNewsletterEmail(event.target.value)}
+          />
           <button type="submit">ĐĂNG KÝ</button>
         </form>
       </section>

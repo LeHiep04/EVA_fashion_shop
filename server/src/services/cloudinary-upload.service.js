@@ -1,3 +1,9 @@
+/**
+ * [File]: cloudinary-upload.service.js
+ * [Khu vực]: Backend Service Upload
+ * [Mô tả]: Upload avatar/ảnh sản phẩm lên Cloudinary và dọn ảnh rác khi Transaction rollback
+ * [Hàm / Thành phần chính]: uploadImageToCloudinary, stream, uploadAvatarToCloudinary, uploadProductImages, images, result, cleanupUploadedImages
+ */
 
 import cloudinary from "../config/cloudinary.js";
 

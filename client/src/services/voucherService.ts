@@ -1,3 +1,9 @@
+/**
+ * [File]: voucherService.ts
+ * [Khu vực]: Service Khuyến mãi
+ * [Mô tả]: Gọi API Flash Sale, áp dụng Voucher (/api/vouchers/apply) và CRUD Voucher Admin
+ * [Hàm / Thành phần chính]: getFeaturedFlashSale, response, applyVoucher, serverMessage, getAdminVouchers, createAdminVoucher, updateAdminVoucher, toggleAdminVoucherStatus
+ */
 import axios from "axios";
 import api from "./api";
 

@@ -1,3 +1,9 @@
+/**
+ * [File]: ClothingRack.tsx
+ * [Khu vực]: Component Trang chủ
+ * [Mô tả]: Giá treo đồ tương tác trên trang chủ, liên kết trực tiếp sản phẩm thật từ Database
+ * [Hàm / Thành phần chính]: ClothingRack, loadRack, data, items, matchedProduct, safeIndex, current, currentLink
+ */
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { ArrowUpRight, ChevronLeft, ChevronRight } from "lucide-react";

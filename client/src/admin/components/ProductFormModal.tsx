@@ -1,3 +1,9 @@
+/**
+ * [File]: ProductFormModal.tsx
+ * [Khu vực]: Admin Modal
+ * [Mô tả]: Modal thêm/sửa sản phẩm: upload 10 ảnh, tự sinh ma trận Màu×Size/SKU và bảng size tư vấn
+ * [Hàm / Thành phần chính]: ProductFormModal, buildVariantSku, baseSku, colorObj, colorCode, sizeObj, sizeCode, resolvedVariants
+ */
 import { useEffect, useMemo, useState } from "react";
 import axios from "axios";
 import {

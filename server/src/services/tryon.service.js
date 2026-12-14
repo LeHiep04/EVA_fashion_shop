@@ -1,3 +1,9 @@
+/**
+ * [File]: tryon.service.js
+ * [Khu vực]: Backend Service AI
+ * [Mô tả]: Xử lý Thử đồ ảo Fal.ai (fashn/tryon/v1.6), kiểm soát quota 3 lượt/ngày user & 1 lượt guest
+ * [Hàm / Thành phần chính]: __filename, __dirname, CLIENT_PUBLIC_DIR, SERVER_ROOT_DIR, VALID_CATEGORIES, VALID_PHOTO_TYPES, VALID_MODES, TRYON_TIMEOUT_MS
+ */
 import crypto from "crypto";
 import fs from "fs/promises";
 import path from "path";

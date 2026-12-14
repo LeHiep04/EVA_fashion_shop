@@ -1,3 +1,9 @@
+/**
+ * [File]: SepayPayment.tsx
+ * [Khu vực]: Trang Thanh toán
+ * [Mô tả]: Trang thanh toán VietQR SePay: hiển thị mã QR, đếm ngược 15 phút và polling trạng thái mỗi 3s
+ * [Hàm / Thành phần chính]: PAYMENT_TIMEOUT_SECONDS, formatCountdown, SepayPayment, location, navigate, initialOrder, orderId, checkStatus
+ */
 import { useCallback, useEffect, useState } from "react";
 import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
 import {

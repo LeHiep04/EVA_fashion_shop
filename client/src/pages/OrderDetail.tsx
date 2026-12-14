@@ -1,3 +1,9 @@
+/**
+ * [File]: OrderDetail.tsx
+ * [Khu vực]: Trang Đơn hàng
+ * [Mô tả]: Trang chi tiết đơn hàng: timeline 6 bước GHN, danh sách món, thanh toán và hủy đơn hoàn tiền
+ * [Hàm / Thành phần chính]: trackingSteps, OrderDetail, fetchOrder, data, formatDate, currentStepIndex, currentStepNum, expectedDate
+ */
 import { useEffect, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import {

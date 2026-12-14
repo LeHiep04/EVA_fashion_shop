@@ -1,3 +1,9 @@
+/**
+ * [File]: AdminBanners.tsx
+ * [Khu vực]: Admin Page
+ * [Mô tả]: Trang quản lý Banner trang chủ (upload ảnh, bật/tắt, thứ tự)
+ * [Hàm / Thành phần chính]: AdminBanners, loadData, data, handleOpenCreate, handleOpenEdit, handleFileChange, file, handleSubmit
+ */
 import { useEffect, useState } from "react";
 import {
   Plus,

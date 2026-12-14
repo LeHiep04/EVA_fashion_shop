@@ -1,3 +1,9 @@
+/**
+ * [File]: product.service.js
+ * [Khu vực]: Backend Service Sản phẩm
+ * [Mô tả]: Truy vấn sản phẩm nổi bật, lọc giá danh mục và bảng size tư vấn cho Chatbot AI
+ * [Hàm / Thành phần chính]: getFeaturedProducts, buildProductContext, getProductSizeContext, productIds, placeholders, getProductsByPriceFilter, categoryMap, categories
+ */
 
 import db from "../config/database.js";
 import { ensureSizeGuideTable } from "../utils/product-helpers.js";

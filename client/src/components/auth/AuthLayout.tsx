@@ -1,3 +1,9 @@
+/**
+ * [File]: AuthLayout.tsx
+ * [Khu vực]: Layout Xác thực
+ * [Mô tả]: Khung giao diện dùng chung cho trang Đăng nhập và Đăng ký
+ * [Hàm / Thành phần chính]: AuthLayout
+ */
 
 import { Link } from "react-router-dom";
 import type { ReactNode } from "react";

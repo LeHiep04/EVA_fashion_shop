@@ -1,3 +1,9 @@
+/**
+ * [File]: orderService.ts
+ * [Khu vực]: Service Đơn hàng
+ * [Mô tả]: Gọi API đơn hàng của khách (/api/orders/my), hủy đơn và API duyệt/hoàn tiền của Admin
+ * [Hàm / Thành phần chính]: getMyOrders, response, getMyOrderById, cancelMyOrder, getOrders, getOrderById, getOrderStats, updateOrderStatus
+ */
 
 import api from "./api";
 

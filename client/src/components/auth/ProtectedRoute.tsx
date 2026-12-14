@@ -1,3 +1,9 @@
+/**
+ * [File]: ProtectedRoute.tsx
+ * [Khu vực]: Bảo vệ Route UI
+ * [Mô tả]: Chốt chặn Route ở Frontend: kiểm tra đăng nhập và vai_tro (CUSTOMER / ADMIN)
+ * [Hàm / Thành phần chính]: ProtectedRoute, location
+ */
 
 import { Navigate, Outlet, useLocation } from "react-router-dom";
 import { useAuth } from "../../contexts/useAuth";

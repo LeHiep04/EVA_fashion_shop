@@ -1,3 +1,9 @@
+/**
+ * [File]: OrderSuccess.tsx
+ * [Khu vực]: Trang Thanh toán
+ * [Mô tả]: Trang thông báo đặt hàng thành công kèm mã đơn, mã vận đơn GHN và trạng thái thanh toán
+ * [Hàm / Thành phần chính]: OrderSuccess, location, order
+ */
 
 import { Link, useLocation } from "react-router-dom";
 import { CheckCircle2, PackageCheck } from "lucide-react";

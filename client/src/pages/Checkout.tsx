@@ -1,3 +1,9 @@
+/**
+ * [File]: Checkout.tsx
+ * [Khu vực]: Trang Thanh toán
+ * [Mô tả]: Trang đặt hàng: chọn địa chỉ, tính phí ship GHN, áp Voucher, chọn COD/SePay và gửi đơn
+ * [Hàm / Thành phần chính]: Checkout, navigate, fetchAddresses, data, defaultAddress, fetchFee, result, handleMapSelect
+ */
 
 import { useEffect, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";

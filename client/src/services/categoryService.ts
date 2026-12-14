@@ -1,3 +1,9 @@
+/**
+ * [File]: categoryService.ts
+ * [Khu vực]: Service Danh mục
+ * [Mô tả]: Gọi API lấy và quản lý danh mục sản phẩm (/api/categories)
+ * [Hàm / Thành phần chính]: getCategories, response, getActiveCategories, categories, createCategory, updateCategory, deleteCategory, serverMsg
+ */
 
 import axios from "axios";
 import api from "./api";

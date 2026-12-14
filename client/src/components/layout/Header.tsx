@@ -1,3 +1,9 @@
+/**
+ * [File]: Header.tsx
+ * [Khu vực]: Layout Dùng chung
+ * [Mô tả]: Thanh đầu trang: thông báo động, logo, dropdown danh mục, ô tìm kiếm, menu tài khoản và badge giỏ hàng
+ * [Hàm / Thành phần chính]: Header, categoryMenuRef, categoryTriggerRef, navigate, categoryParam, activeCategory, menu, closeOnOutsideClick
+ */
 
 import { useEffect, useRef, useState } from "react";
 import { Link, NavLink, useLocation, useNavigate } from "react-router-dom";

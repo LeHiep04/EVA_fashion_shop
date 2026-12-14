@@ -1,3 +1,9 @@
+/**
+ * [File]: tryOnService.ts
+ * [Khu vực]: Service Thử đồ ảo AI
+ * [Mô tả]: Gọi API Thử đồ ảo (/api/try-on), kiểm tra quota 3 lượt/ngày, lịch sử và validate ảnh <= 5MB
+ * [Hàm / Thành phần chính]: MAX_DIMENSION, ALLOWED_MIME_TYPES, MAX_FILE_SIZE_BYTES, validateTryOnFile, compressImageIfNeeded, objectUrl, img, needsResize
+ */
 import axios from "axios";
 import api from "./api";
 import { normalizeVietnamese } from "../utils/text";

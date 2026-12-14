@@ -1,3 +1,9 @@
+/**
+ * [File]: aiService.ts
+ * [Khu vực]: Service AI
+ * [Mô tả]: Gọi API Chatbot AI (/api/ai/chat) gửi câu hỏi và lịch sử hội thoại
+ * [Hàm / Thành phần chính]: sendMessage, response, aiService
+ */
 
 import api from "./api";
 

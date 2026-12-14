@@ -1,3 +1,9 @@
+/**
+ * [File]: auth.service.js
+ * [Khu vực]: Backend Service Auth
+ * [Mô tả]: Nghiệp vụ đăng ký, đăng nhập bcrypt, ký JWT, cập nhật hồ sơ và đổi mật khẩu
+ * [Hàm / Thành phần chính]: SALT_ROUNDS, ensurePasswordFlagColumn, register, connection, normalizedEmail, error, hashedPassword, ma_tk
+ */
 
 import db from "../config/database.js";
 import bcrypt from "bcrypt";

@@ -1,3 +1,9 @@
+/**
+ * [File]: FlashSaleBanner.tsx
+ * [Khu vực]: Component Trang chủ
+ * [Mô tả]: Banner Flash Sale đếm ngược thời gian thực và nút copy nhanh mã giảm giá
+ * [Hàm / Thành phần chính]: parseCountdown, totalSeconds, days, hours, minutes, seconds, FlashSaleBanner, fetchSale
+ */
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { Flame, Copy, Check, ArrowRight, Clock } from "lucide-react";

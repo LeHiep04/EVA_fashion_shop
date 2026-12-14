@@ -1,3 +1,9 @@
+/**
+ * [File]: product-sale.service.js
+ * [Khu vực]: Backend Service Sale
+ * [Mô tả]: Áp dụng tự động chiến dịch Voucher/Flash Sale đang chạy lên giá sản phẩm
+ * [Hàm / Thành phần chính]: getActiveSaleCampaigns, applyActiveSaleToProduct, originalPrice, discountVal, maxDiscount, salePrice, applyActiveSaleToProducts
+ */
 import db from "../config/database.js";
 
 /**

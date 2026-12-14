@@ -1,3 +1,9 @@
+/**
+ * [File]: AdminOrders.tsx
+ * [Khu vực]: Admin Page
+ * [Mô tả]: Trang quản lý đơn hàng: duyệt 7 trạng thái, tạo vận đơn GHN và xác nhận hoàn tiền REFUNDED
+ * [Hàm / Thành phần chính]: formatCurrency, formatDate, AdminOrders, loadData, timer, handleViewDetail, detail, handleUpdateStatus
+ */
 
 import { useCallback, useEffect, useState } from "react";
 import {

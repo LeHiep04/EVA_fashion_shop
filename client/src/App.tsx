@@ -1,3 +1,9 @@
+/**
+ * [File]: App.tsx
+ * [Khu vực]: Điều hướng & Cấu trúc App
+ * [Mô tả]: Định nghĩa toàn bộ Route (Khách hàng, Đăng nhập, Thanh toán, /admin) và bọc 3 Context toàn cục
+ * [Hàm / Thành phần chính]: App
+ */
 
 import { BrowserRouter, Navigate, Routes, Route } from "react-router-dom";
 

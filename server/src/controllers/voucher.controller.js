@@ -1,3 +1,9 @@
+/**
+ * [File]: voucher.controller.js
+ * [Khu vực]: Hệ thống
+ * [Mô tả]: Module voucher.controller.js trong hệ thống EVA Fashion Shop
+ * [Hàm / Thành phần chính]: getActiveVouchers, now, enriched, endTime, getFeaturedFlashSale, sale, startTime, isRunning
+ */
 import db from "../config/database.js";
 
 /**

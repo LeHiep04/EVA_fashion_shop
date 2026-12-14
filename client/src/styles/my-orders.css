@@ -35,6 +35,7 @@
 
 .my-orders-heading > span,
 .order-detail-heading > span {
+  display: block;
   color: #a58b70;
   font-size: 11px;
   letter-spacing: 2px;

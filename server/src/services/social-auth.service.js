@@ -1,3 +1,9 @@
+/**
+ * [File]: social-auth.service.js
+ * [Khu vực]: Backend Service Auth
+ * [Mô tả]: Xác thực Google ID Token và liên kết/tạo tài khoản trong tai_khoan_mang_xa_hoi
+ * [Hàm / Thành phần chính]: googleClient, loginWithGoogle, error, ticket, googleId, email, hoTen, connection
+ */
 import db from "../config/database.js";
 import bcrypt from "bcrypt";
 import jwt from "jsonwebtoken";

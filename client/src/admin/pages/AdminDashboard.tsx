@@ -1,3 +1,9 @@
+/**
+ * [File]: AdminDashboard.tsx
+ * [Khu vực]: Admin Page
+ * [Mô tả]: Trang tổng quan Admin: 4 thẻ KPI, biểu đồ doanh thu 6 tháng, top sản phẩm & đơn mới nhất
+ * [Hàm / Thành phần chính]: AdminDashboard, getStatusBadge, maxVal, heightPct
+ */
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import {

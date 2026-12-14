@@ -1,3 +1,9 @@
+/**
+ * [File]: customer.controller.js
+ * [Khu vực]: Hệ thống
+ * [Mô tả]: Module customer.controller.js trong hệ thống EVA Fashion Shop
+ * [Hàm / Thành phần chính]: getCustomerStats, getCustomers, params, getCustomerById
+ */
 
 import db from "../config/database.js";
 

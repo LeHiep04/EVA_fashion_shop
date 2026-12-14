@@ -1,3 +1,9 @@
+/**
+ * [File]: AdminSettings.tsx
+ * [Khu vực]: Admin Page
+ * [Mô tả]: Trang cài đặt thương hiệu (tên shop, logo, header/footer) đồng bộ tức thì StoreSettingsContext
+ * [Hàm / Thành phần chính]: normalizeSettings, AdminSettings, fileInputRef, loadSettings, data, handleFieldChange, handleFileChange, file
+ */
 import { useEffect, useRef, useState } from "react";
 import {
   DEFAULT_STORE_SETTINGS,

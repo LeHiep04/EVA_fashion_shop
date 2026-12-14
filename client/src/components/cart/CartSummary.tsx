@@ -1,3 +1,9 @@
+/**
+ * [File]: CartSummary.tsx
+ * [Khu vực]: Component Giỏ hàng
+ * [Mô tả]: Khối tóm tắt tạm tính giỏ hàng và nút chuyển sang trang Thanh toán
+ * [Hàm / Thành phần chính]: CartSummary, navigate
+ */
 
 import { ArrowRight, ShieldCheck, Truck } from "lucide-react";
 import { formatPrice } from "../../services/productService";

@@ -1,3 +1,9 @@
+/**
+ * [File]: store-settings-context.ts
+ * [Khu vực]: Context toàn cục
+ * [Mô tả]: Khai báo React Context cho StoreSettings
+ * [Hàm / Thành phần chính]: StoreSettingsContext, useStoreSettings
+ */
 import { createContext, useContext } from "react";
 import {
   DEFAULT_STORE_SETTINGS,

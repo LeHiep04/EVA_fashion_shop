@@ -1,3 +1,9 @@
+/**
+ * [File]: ghn.service.js
+ * [Khu vực]: Backend Service GHN
+ * [Mô tả]: Tích hợp Giao Hàng Nhanh (GHN): cache tỉnh/huyện/xã, tính phí ship, tạo & tra cứu vận đơn
+ * [Hàm / Thành phần chính]: GHN_API_URL, GHN_TOKEN, GHN_SHOP_ID, FROM_DISTRICT_ID, FROM_WARD_CODE, FROM_NAME, FROM_PHONE, FROM_ADDRESS
+ */
 import { normalizeVietnamese } from "../utils/text.js";
 
 const GHN_API_URL =

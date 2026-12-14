@@ -1,3 +1,9 @@
+/**
+ * [File]: Login.tsx
+ * [Khu vực]: Trang Xác thực
+ * [Mô tả]: Trang đăng nhập Email/Mật khẩu và tích hợp nút đăng nhập Google
+ * [Hàm / Thành phần chính]: Login, navigate, handleSubmit, error, location, successMessage
+ */
 
 import { useState, type FormEvent } from "react";
 import { Link, useNavigate, useLocation } from "react-router-dom";

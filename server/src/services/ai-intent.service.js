@@ -1,3 +1,9 @@
+/**
+ * [File]: ai-intent.service.js
+ * [Khu vực]: Backend Service AI
+ * [Mô tả]: Phân loại ý định câu hỏi Chatbot bằng regex tiếng Việt (hỏi danh sách, lọc giá, hỏi size)
+ * [Hàm / Thành phần chính]: formatVnd, isProductListQuestion, normalized, patterns, buildProductListReply, productList, price, originalPrice
+ */
 import {
   normalizeAlphanumeric,
   normalizeVietnamese,

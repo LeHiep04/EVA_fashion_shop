@@ -1,3 +1,9 @@
+/**
+ * [File]: product-admin.controller.js
+ * [Khu vực]: Hệ thống
+ * [Mô tả]: Module product-admin.controller.js trong hệ thống EVA Fashion Shop
+ * [Hàm / Thành phần chính]: createProduct, uploadedAssetIds, sizeGuide, parsedUrl, files, parsedVariants, productPrice, salePrice
+ */
 import db from "../config/database.js";
 import {
   uploadProductImages,

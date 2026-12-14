@@ -1,3 +1,9 @@
+/**
+ * [File]: category.controller.js
+ * [Khu vực]: Hệ thống
+ * [Mô tả]: Module category.controller.js trong hệ thống EVA Fashion Shop
+ * [Hàm / Thành phần chính]: getCategories, keyword, createCategory, updateCategory, deleteCategory, activeCount
+ */
 
 import db from "../config/database.js";
 

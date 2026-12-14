@@ -1,3 +1,9 @@
+/**
+ * [File]: EmptyCart.tsx
+ * [Khu vực]: Component Giỏ hàng
+ * [Mô tả]: Giao diện thông báo khi giỏ hàng đang trống
+ * [Hàm / Thành phần chính]: EmptyCart
+ */
 
 import { Link } from "react-router-dom";
 import { ArrowRight, ShoppingBag } from "lucide-react";

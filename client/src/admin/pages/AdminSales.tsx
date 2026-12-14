@@ -1,3 +1,9 @@
+/**
+ * [File]: AdminSales.tsx
+ * [Khu vực]: Admin Page
+ * [Mô tả]: Trang quản lý Voucher & Flash Sale (chuẩn hóa giờ UTC+7 sang UTC trước khi gửi Railway)
+ * [Hàm / Thành phần chính]: formatMsToCountdown, totalSeconds, days, hours, minutes, seconds, pad, parseCountdownParts
+ */
 import { useCallback, useEffect, useState } from "react";
 import {
   Flame,

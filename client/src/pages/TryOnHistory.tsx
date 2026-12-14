@@ -1,3 +1,9 @@
+/**
+ * [File]: TryOnHistory.tsx
+ * [Khu vực]: Trang AI
+ * [Mô tả]: Trang xem lại lịch sử ảnh Thử đồ ảo AI, thanh trượt so sánh Trước/Sau, tải và xóa ảnh
+ * [Hàm / Thành phần chính]: TryOnHistory, loadHistory, data, handleDelete, confirmed, handleDownload, response, blob
+ */
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import {

@@ -1,3 +1,9 @@
+/**
+ * [File]: Addresses.tsx
+ * [Khu vực]: Trang Khách hàng (Đăng nhập)
+ * [Mô tả]: Trang sổ địa chỉ: thêm/sửa/xóa/đặt mặc định kèm đồng bộ bản đồ Leaflet 2 chiều
+ * [Hàm / Thành phần chính]: Addresses, fetchAddresses, data, openAddForm, openEditForm, handleChange, handleMapSelect, handleSubmit
+ */
 
 import { useEffect, useState } from "react";
 import {

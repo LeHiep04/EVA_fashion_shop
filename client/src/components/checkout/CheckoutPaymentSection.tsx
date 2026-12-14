@@ -1,3 +1,9 @@
+/**
+ * [File]: CheckoutPaymentSection.tsx
+ * [Khu vực]: Component Thanh toán
+ * [Mô tả]: Khối chọn phương thức thanh toán (COD hoặc SePay VietQR) và nhập ghi chú đơn
+ * [Hàm / Thành phần chính]: CheckoutPaymentSection
+ */
 import { CreditCard, ShoppingBag, Truck } from "lucide-react";
 import { formatPrice } from "../../services/productService";
 import type { PaymentMethod } from "../../services/checkoutService";

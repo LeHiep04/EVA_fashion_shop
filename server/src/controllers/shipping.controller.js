@@ -1,3 +1,9 @@
+/**
+ * [File]: shipping.controller.js
+ * [Khu vực]: Hệ thống
+ * [Mô tả]: Module shipping.controller.js trong hệ thống EVA Fashion Shop
+ * [Hàm / Thành phần chính]: getProvinces, data, getDistricts, getWards, calculateFee, preview, trackOrder, detail
+ */
 import db from "../config/database.js";
 import ghnService from "../services/ghn.service.js";
 

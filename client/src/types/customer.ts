@@ -1,3 +1,9 @@
+/**
+ * [File]: customer.ts
+ * [Khu vực]: Hệ thống
+ * [Mô tả]: Module customer.ts trong hệ thống EVA Fashion Shop
+ * [Hàm / Thành phần chính]: Module cấu hình / kiểu dữ liệu
+ */
 
 export interface Customer {
   ma_kh: number;

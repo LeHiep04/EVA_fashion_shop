@@ -1,3 +1,9 @@
+/**
+ * [File]: AdminProducts.tsx
+ * [Khu vực]: Admin Page
+ * [Mô tả]: Trang quản lý danh sách sản phẩm, tìm kiếm, lọc trạng thái và mở ProductFormModal
+ * [Hàm / Thành phần chính]: AdminProducts, loadProducts, data, handleRefresh, reloadProducts, handleDelete, confirmed, result
+ */
 
 import { useEffect, useMemo, useState } from "react";
 import {

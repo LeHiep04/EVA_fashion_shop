@@ -1,3 +1,9 @@
+/**
+ * [File]: SupportPage.tsx
+ * [Khu vực]: Trang Thông tin
+ * [Mô tả]: Trang nội dung hỗ trợ: hướng dẫn mua hàng, đổi trả, vận chuyển, liên hệ, điều khoản
+ * [Hàm / Thành phần chính]: SupportPage, brandName, email, phone, address, current
+ */
 import { Link } from "react-router-dom";
 import {
   ArrowRight,

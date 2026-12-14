@@ -1,3 +1,9 @@
+/**
+ * [File]: Products.tsx
+ * [Khu vực]: Trang Khách hàng
+ * [Mô tả]: Trang danh sách sản phẩm: tìm kiếm IME tiếng Việt, lọc danh mục/giá, sắp xếp và phân trang 12 SP
+ * [Hàm / Thành phần chính]: PRODUCTS_PER_PAGE, hasVietnameseDiacritics, splitWords, Products, urlSearch, categoryParam, selectedCategory, legacyCategory
+ */
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Search, SlidersHorizontal, X } from "lucide-react";
 import { Link, useLocation, useSearchParams } from "react-router-dom";

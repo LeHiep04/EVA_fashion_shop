@@ -1,3 +1,9 @@
+/**
+ * [File]: payment.controller.js
+ * [Khu vực]: Hệ thống
+ * [Mô tả]: Module payment.controller.js trong hệ thống EVA Fashion Shop
+ * [Hàm / Thành phần chính]: handleSepayWebhook, authHeader, result, checkOrderPaymentStatus, data, getPublicSepayStatus, cfg
+ */
 import {
   getOrderPaymentStatus,
   getSepayConfig,

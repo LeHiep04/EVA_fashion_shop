@@ -1,3 +1,9 @@
+/**
+ * [File]: media-storage.js
+ * [Khu vực]: Backend Utils
+ * [Mô tả]: Lưu ảnh kép (ưu tiên Cloudinary CDN kèm đường dẫn local dự phòng) cho CMS
+ * [Hàm / Thành phần chính]: __filename, __dirname, LOCAL_ASSETS_DIR, saveImageDualStorage, ext, uniqueSuffix, localFileName, localFilePath
+ */
 import path from "path";
 import fs from "fs/promises";
 import { fileURLToPath } from "url";

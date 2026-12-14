@@ -1,3 +1,9 @@
+/**
+ * [File]: ai.controller.js
+ * [Khu vực]: Hệ thống
+ * [Mô tả]: Module ai.controller.js trong hệ thống EVA Fashion Shop
+ * [Hàm / Thành phần chính]: checkAIHealth, response, data, chat, validHistory, normalizedHistory, result
+ */
 
 import {
   OLLAMA_URL,

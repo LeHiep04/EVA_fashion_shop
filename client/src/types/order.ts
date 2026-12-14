@@ -1,3 +1,9 @@
+/**
+ * [File]: order.ts
+ * [Khu vực]: Hệ thống
+ * [Mô tả]: Module order.ts trong hệ thống EVA Fashion Shop
+ * [Hàm / Thành phần chính]: Module cấu hình / kiểu dữ liệu
+ */
 
 export type OrderStatus =
   | "PENDING"

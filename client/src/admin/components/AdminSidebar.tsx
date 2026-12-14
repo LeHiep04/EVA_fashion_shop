@@ -1,3 +1,9 @@
+/**
+ * [File]: AdminSidebar.tsx
+ * [Khu vực]: Admin Layout
+ * [Mô tả]: Menu điều hướng bên trái của khu vực /admin
+ * [Hàm / Thành phần chính]: menuGroups, AdminSidebar, brandName, brandSubtitle, Icon
+ */
 import { NavLink } from "react-router-dom";
 import {
   LayoutDashboard,

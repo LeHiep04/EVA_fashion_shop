@@ -1,3 +1,9 @@
+/**
+ * [File]: clothing-rack.controller.js
+ * [Khu vực]: Hệ thống
+ * [Mô tả]: Module clothing-rack.controller.js trong hệ thống EVA Fashion Shop
+ * [Hàm / Thành phần chính]: DEFAULT_RACK_ITEMS, saveImageFile, saved, ensureClothingRackTable, matched, getClothingRack, createClothingRackItem, frontFile
+ */
 import db from "../config/database.js";
 import { saveImageDualStorage } from "../utils/media-storage.js";
 import { normalizeAlphanumeric } from "../utils/text.js";

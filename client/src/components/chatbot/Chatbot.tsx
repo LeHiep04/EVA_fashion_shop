@@ -1,3 +1,9 @@
+/**
+ * [File]: Chatbot.tsx
+ * [Khu vực]: Component AI
+ * [Mô tả]: Widget Chatbot AI nổi ở góc dưới phải màn hình, gửi câu hỏi + 10 tin nhắn lịch sử gần nhất
+ * [Hàm / Thành phần chính]: Chatbot, messagesEndRef, handleSendMessage, content, history, response, handleKeyDown
+ */
 
 import { useEffect, useRef, useState, type KeyboardEvent,} from "react";
 import { MessageCircle, X, Send, Bot, User } from "lucide-react";

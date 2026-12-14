@@ -1,3 +1,9 @@
+/**
+ * [File]: auth.controller.js
+ * [Khu vực]: Hệ thống
+ * [Mô tả]: Module auth.controller.js trong hệ thống EVA Fashion Shop
+ * [Hàm / Thành phần chính]: registerAccount, emailRegex, user, loginAccount, result, getMe, googleLogin, updateUserProfile
+ */
 
 import {
   register,

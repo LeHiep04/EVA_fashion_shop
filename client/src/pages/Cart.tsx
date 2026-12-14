@@ -1,3 +1,9 @@
+/**
+ * [File]: Cart.tsx
+ * [Khu vực]: Trang Khách hàng
+ * [Mô tả]: Trang giỏ hàng: hiển thị danh sách món, tăng/giảm số lượng, xóa món và tóm tắt thanh toán
+ * [Hàm / Thành phần chính]: Cart
+ */
 
 import { Link } from "react-router-dom";
 import { ArrowLeft } from "lucide-react";

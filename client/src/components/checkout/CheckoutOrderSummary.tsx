@@ -1,3 +1,9 @@
+/**
+ * [File]: CheckoutOrderSummary.tsx
+ * [Khu vực]: Component Thanh toán
+ * [Mô tả]: Khối tóm tắt đơn hàng, nhập mã Voucher, hiển thị phí ship GHN và nút Đặt hàng
+ * [Hàm / Thành phần chính]: CheckoutOrderSummary, price
+ */
 import { Tag, X } from "lucide-react";
 import { formatPrice } from "../../services/productService";
 import type { ApplyVoucherResult } from "../../services/voucherService";

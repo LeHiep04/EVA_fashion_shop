@@ -1,3 +1,9 @@
+/**
+ * [File]: StatCard.tsx
+ * [Khu vực]: Admin Component
+ * [Mô tả]: Thẻ hiển thị số liệu thống kê (doanh thu, đơn hàng, khách hàng...)
+ * [Hàm / Thành phần chính]: StatCard
+ */
 import type { LucideIcon } from "lucide-react";
 
 interface StatCardProps {

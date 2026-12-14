@@ -1,3 +1,9 @@
+/**
+ * [File]: AdminCategories.tsx
+ * [Khu vực]: Admin Page
+ * [Mô tả]: Trang quản lý danh mục sản phẩm (CRUD)
+ * [Hàm / Thành phần chính]: AdminCategories, loadCategories, data, fetchCategories, handleRefresh, filteredCategories, handleSubmit, payload
+ */
 
 import { useEffect, useMemo, useState } from "react";
 import {

@@ -1,3 +1,9 @@
+/**
+ * [File]: VariantMatrixSection.tsx
+ * [Khu vực]: Admin Product Form
+ * [Mô tả]: Phần chọn nhiều Màu × nhiều Size để tự động sinh biến thể và mã SKU
+ * [Hàm / Thành phần chính]: VariantMatrixSection, validVariants, totalStock, colorId, isSelected, sizeId, val
+ */
 import { useState } from "react";
 import { ChevronDown, ChevronUp, Plus, Trash2, CheckCircle2 } from "lucide-react";
 import type { ProductOptions } from "../../../services/productService";

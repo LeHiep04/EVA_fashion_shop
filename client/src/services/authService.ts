@@ -1,3 +1,9 @@
+/**
+ * [File]: authService.ts
+ * [Khu vực]: Service Xác thực
+ * [Mô tả]: Gọi API đăng ký, đăng nhập, lấy /me, cập nhật hồ sơ, đổi mật khẩu và upload avatar
+ * [Hàm / Thành phần chính]: registerAccount, response, loginAccount, getCurrentUser, updateProfile, uploadAvatar, formData, changePassword
+ */
 import axios from "axios";
 import api from "./api";
 

@@ -1,3 +1,9 @@
+/**
+ * [File]: SizeGuideSection.tsx
+ * [Khu vực]: Admin Product Form
+ * [Mô tả]: Phần nhập/tự điền nhanh Bảng size tư vấn (quần áo, nón, dép) cho Chatbot AI
+ * [Hàm / Thành phần chính]: isAccessorySizeName, normalized, SizeGuideSection, accessorySize, notePlaceholder, selected
+ */
 import { Plus, Sparkles, Trash2 } from "lucide-react";
 import type {
   AdminProductSizeGuide,

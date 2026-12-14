@@ -1,3 +1,9 @@
+/**
+ * [File]: product.ts
+ * [Khu vực]: Hệ thống
+ * [Mô tả]: Module product.ts trong hệ thống EVA Fashion Shop
+ * [Hàm / Thành phần chính]: Module cấu hình / kiểu dữ liệu
+ */
 export interface ProductVariant {
   ma_bien_the: number;
   ma_sp: number;

@@ -1,3 +1,9 @@
+/**
+ * [File]: MyOrders.tsx
+ * [Khu vực]: Trang Đơn hàng
+ * [Mô tả]: Trang danh sách đơn hàng của tôi kèm nút hủy đơn (PENDING/CONFIRMED)
+ * [Hàm / Thành phần chính]: MyOrders, fetchOrders, data, formatDate, handleConfirmCancel, updatedOrders
+ */
 
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";

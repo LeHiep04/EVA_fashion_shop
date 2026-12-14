@@ -1,3 +1,9 @@
+/**
+ * [File]: CartContext.tsx
+ * [Khu vực]: Context giỏ hàng
+ * [Mô tả]: Quản lý giỏ hàng (thêm/sửa/xóa/tính tổng tiền), lưu localStorage('eva_cart') và đồng bộ giá mới nhất
+ * [Hàm / Thành phần chính]: CartProvider, savedCart, productMap, updatedItems, serverProd, oldSale, newSale, oldPrice
+ */
 import { useEffect, useState, type ReactNode } from "react";
 import type { Product, ProductVariant } from "../types/product";
 import { CartContext, type CartItem } from "./cart-context";

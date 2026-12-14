@@ -1,3 +1,9 @@
+/**
+ * [File]: settings.controller.js
+ * [Khu vực]: Hệ thống
+ * [Mô tả]: Module settings.controller.js trong hệ thống EVA Fashion Shop
+ * [Hàm / Thành phần chính]: DEFAULT_SETTINGS, ensureSettingsTable, normalizeSettingsRow, getStoreSettings, data, updateStoreSettings, file, current
+ */
 import db from "../config/database.js";
 import { saveImageDualStorage } from "../utils/media-storage.js";
 

@@ -1,3 +1,9 @@
+/**
+ * [File]: SaleFormModal.tsx
+ * [Khu vực]: Admin Modal
+ * [Mô tả]: Modal tạo/sửa Voucher & Flash Sale (phạm vi ALL/CATEGORY, giới hạn giảm tối đa)
+ * [Hàm / Thành phần chính]: SaleFormModal, scope
+ */
 import { AlertCircle, X } from "lucide-react";
 import type { CreateVoucherData } from "../../services/voucherService";
 import type { Category } from "../../types/category";

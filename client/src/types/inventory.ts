@@ -1,3 +1,9 @@
+/**
+ * [File]: inventory.ts
+ * [Khu vực]: Hệ thống
+ * [Mô tả]: Module inventory.ts trong hệ thống EVA Fashion Shop
+ * [Hàm / Thành phần chính]: Module cấu hình / kiểu dữ liệu
+ */
 
 export interface InventoryItem {
   ma_bien_the: number;

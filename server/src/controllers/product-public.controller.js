@@ -1,3 +1,9 @@
+/**
+ * [File]: product-public.controller.js
+ * [Khu vực]: Hệ thống
+ * [Mô tả]: Module product-public.controller.js trong hệ thống EVA Fashion Shop
+ * [Hàm / Thành phần chính]: getProducts, activeCampaigns, pricedProducts, getProductById, product, getProductOptions
+ */
 import db from "../config/database.js";
 import { ensureSizeGuideTable } from "../utils/product-helpers.js";
 import {

@@ -1,3 +1,9 @@
+/**
+ * [File]: AddressMapPicker.tsx
+ * [Khu vực]: Component Bản đồ
+ * [Mô tả]: Bản đồ Leaflet tương tác 2 chiều + Nominatim OpenStreetMap tự dịch tọa độ <-> địa chỉ
+ * [Hàm / Thành phần chính]: createEvaMarkerIcon, parseAddressFromNominatim, addr, streetParts, phuong_xa, quan_huyen, tinh_thanh, AddressMapPicker
+ */
 import { useEffect, useRef, useState, useCallback } from "react";
 import L from "leaflet";
 import "leaflet/dist/leaflet.css";

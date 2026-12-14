@@ -1,3 +1,9 @@
+/**
+ * [File]: ProductDetail.tsx
+ * [Khu vực]: Trang Khách hàng
+ * [Mô tả]: Trang chi tiết sản phẩm: chọn Màu×Size, zoom ảnh 2.6×, bảng size, thêm giỏ và nút Thử đồ ảo (ẩn phụ kiện)
+ * [Hàm / Thành phần chính]: DEFAULT_CARE_INSTRUCTIONS, formatRange, hasMin, hasMax, formatMeasure, ZOOM_FACTOR, ZOOM_PREVIEW_WIDTH, ZOOM_PREVIEW_HEIGHT
+ */
 import { useEffect, useRef, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import {

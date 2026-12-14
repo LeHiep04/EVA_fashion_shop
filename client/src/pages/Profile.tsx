@@ -1,3 +1,9 @@
+/**
+ * [File]: Profile.tsx
+ * [Khu vực]: Trang Khách hàng (Đăng nhập)
+ * [Mô tả]: Trang hồ sơ cá nhân: đổi thông tin, upload avatar Cloudinary và đổi/tạo mật khẩu
+ * [Hàm / Thành phần chính]: Profile, fileInputRef, requiresCurrentPassword, handleAvatarChange, file, msg, handleSubmit, updated
+ */
 import { useState, useRef } from "react";
 import {
   User,

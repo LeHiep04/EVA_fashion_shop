@@ -1,3 +1,9 @@
+/**
+ * [File]: AdminClothingRack.tsx
+ * [Khu vực]: Admin Page
+ * [Mô tả]: Trang quản lý Giá treo đồ trang chủ (liên kết SP, 2 góc ảnh, sắp xếp thứ tự)
+ * [Hàm / Thành phần chính]: AdminClothingRack, loadData, resetModal, openCreateModal, openEditModal, handleProductChange, found, handleMove
+ */
 import { useEffect, useState } from "react";
 import { ArrowDown, ArrowUp, Plus, X } from "lucide-react";
 import {

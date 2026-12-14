@@ -1,3 +1,9 @@
+/**
+ * [File]: checkout.controller.js
+ * [Khu vực]: Hệ thống
+ * [Mô tả]: Module checkout.controller.js trong hệ thống EVA Fashion Shop
+ * [Hàm / Thành phần chính]: getMyAddresses, addresses, addMyAddress, address, editMyAddress, removeMyAddress, chooseDefaultAddress, createOrder
+ */
 
 import {
   createCheckoutOrder,

@@ -1,3 +1,9 @@
+/**
+ * [File]: clothingRackService.ts
+ * [Khu vực]: Service CMS
+ * [Mô tả]: Gọi API lấy và quản trị Giá treo đồ trang chủ (/api/clothing-rack)
+ * [Hàm / Thành phần chính]: getPublicClothingRack, response, getAdminClothingRack, createClothingRackItem, updateClothingRackItem, toggleClothingRackItem, reorderClothingRackItems, deleteClothingRackItem
+ */
 import api from "./api";
 
 export interface ClothingRackItem {

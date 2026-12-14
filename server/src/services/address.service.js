@@ -1,3 +1,9 @@
+/**
+ * [File]: address.service.js
+ * [Khu vực]: Backend Service Địa chỉ
+ * [Mô tả]: CRUD sổ địa chỉ (dia_chi), khóa FOR UPDATE khi đặt mặc định/xóa
+ * [Hàm / Thành phần chính]: getCustomerId, error, defaultName, validateAddress, requiredFields, getAddresses, ma_kh, createAddress
+ */
 
 import db from "../config/database.js";
 

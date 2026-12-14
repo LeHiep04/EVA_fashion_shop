@@ -1,3 +1,9 @@
+/**
+ * [File]: checkoutService.ts
+ * [Khu vực]: Service Đặt hàng & Địa chỉ
+ * [Mô tả]: Gọi API sổ địa chỉ (/api/checkout/addresses), đặt hàng (/api/checkout) và kiểm tra trạng thái SePay
+ * [Hàm / Thành phần chính]: getOrderPaymentStatus, response, getMyAddresses, createCheckoutOrder, serverMessage, addAddress, updateAddress, deleteAddress
+ */
 
 import axios from "axios";
 import api from "./api";

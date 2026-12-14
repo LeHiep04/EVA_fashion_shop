@@ -1,3 +1,9 @@
+/**
+ * [File]: shopCategories.ts
+ * [Khu vực]: Dữ liệu tĩnh dự phòng
+ * [Mô tả]: Dữ liệu danh mục mẫu dự phòng cho Trang chủ khi API chưa phản hồi
+ * [Hàm / Thành phần chính]: shopCategories
+ */
 export const shopCategories = [
   {
     slug: "ao",

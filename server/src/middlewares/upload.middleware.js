@@ -1,3 +1,9 @@
+/**
+ * [File]: upload.middleware.js
+ * [Khu vực]: Backend Middleware
+ * [Mô tả]: Middleware Multer memoryStorage: chỉ nhận ảnh JPG/PNG/WEBP, tối đa 5MB và 10 ảnh/lần
+ * [Hàm / Thành phần chính]: storage, fileFilter, allowedTypes, upload
+ */
 
 import multer from "multer";
 

@@ -1,3 +1,9 @@
+/**
+ * [File]: AdminCustomers.tsx
+ * [Khu vực]: Admin Page
+ * [Mô tả]: Trang quản lý danh sách khách hàng, xem sổ địa chỉ và lịch sử mua hàng
+ * [Hàm / Thành phần chính]: formatCurrency, formatDate, AdminCustomers, loadData, fetchData, handleViewDetail, data
+ */
 
 import { useCallback, useEffect, useState } from "react";
 import {

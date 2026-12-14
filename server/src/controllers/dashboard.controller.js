@@ -1,3 +1,9 @@
+/**
+ * [File]: dashboard.controller.js
+ * [Khu vực]: Hệ thống
+ * [Mô tả]: Module dashboard.controller.js trong hệ thống EVA Fashion Shop
+ * [Hàm / Thành phần chính]: getDashboardStats
+ */
 import db from "../config/database.js";
 
 /**

@@ -1,3 +1,9 @@
+/**
+ * [File]: dashboardService.ts
+ * [Khu vực]: Service Dashboard & Banner
+ * [Mô tả]: Gọi API thống kê Dashboard (/api/admin/dashboard) và quản lý Banner
+ * [Hàm / Thành phần chính]: getDashboardStats, response, getPublicBanners, getAdminBanners, createAdminBanner, updateAdminBanner, toggleAdminBanner, deleteAdminBanner
+ */
 import api from "./api";
 
 export interface DashboardStats {

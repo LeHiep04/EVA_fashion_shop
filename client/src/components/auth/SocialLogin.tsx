@@ -1,3 +1,9 @@
+/**
+ * [File]: SocialLogin.tsx
+ * [Khu vực]: Xác thực Google
+ * [Mô tả]: Nút Đăng nhập bằng Google (@react-oauth/google) gửi credential lên /api/auth/google
+ * [Hàm / Thành phần chính]: SocialLoginContent, handleGoogleSuccess, response, requestError, SocialLogin, clientId
+ */
 import { useState } from "react";
 import {
   GoogleLogin,

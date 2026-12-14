@@ -1,3 +1,9 @@
+/**
+ * [File]: ProductImagesSection.tsx
+ * [Khu vực]: Admin Product Form
+ * [Mô tả]: Phần quản lý upload file ảnh, nhập URL ảnh và chọn ảnh đại diện chính (la_anh_chinh)
+ * [Hàm / Thành phần chính]: ProductImagesSection, apiOrigin, hasAnyImage, imageUrl
+ */
 import { ImagePlus, Plus, X } from "lucide-react";
 import type { AdminProductImage } from "../../../services/productService";
 import type { MainImageTarget } from "./types";

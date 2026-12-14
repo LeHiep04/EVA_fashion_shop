@@ -1,3 +1,9 @@
+/**
+ * [File]: AuthProvider.tsx
+ * [Khu vực]: Context xác thực
+ * [Mô tả]: Quản lý phiên đăng nhập (user, login, register, logout), đọc/lưu eva_token ở localStorage
+ * [Hàm / Thành phần chính]: AuthProvider, checkAuth, token, currentUser, login, result, register, logout
+ */
 import { useEffect, useState, type ReactNode } from "react";
 
 import {

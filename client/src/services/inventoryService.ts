@@ -1,3 +1,9 @@
+/**
+ * [File]: inventoryService.ts
+ * [Khu vực]: Service Tồn kho
+ * [Mô tả]: Gọi API xem thống kê và cập nhật số lượng tồn kho biến thể (/api/inventory)
+ * [Hàm / Thành phần chính]: getInventory, response, getInventoryStats, updateInventory
+ */
 import api from "./api";
 import type { InventoryItem, InventoryStats } from "../types/inventory";
 

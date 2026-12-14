@@ -1,3 +1,9 @@
+/**
+ * [File]: checkout.service.js
+ * [Khu vực]: Backend Service Checkout
+ * [Mô tả]: Nghiệp vụ đặt hàng ACID Transaction: khóa kho FOR UPDATE, tính giá Server, GHN, Voucher, Snapshot
+ * [Hàm / Thành phần chính]: createError, error, toMySqlDatetime, parsed, createCheckoutOrder, paymentMethod, normalizedItems, variantId
+ */
 
 import db from "../config/database.js";
 import ghnService from "./ghn.service.js";
@@ -101,6 +107,7 @@ export const createCheckoutOrder = async (ma_tk, data) => {
     const orderItems = [];
     let tam_tinh = 0;
 
+    // Khóa dòng từng biến thể (FOR UPDATE) để chống nhiều khách mua cùng lúc sản phẩm cuối cùng
     for (const [variantId, quantity] of normalizedItems) {
       const [variants] = await connection.query(
         `SELECT
@@ -286,6 +293,7 @@ export const createCheckoutOrder = async (ma_tk, data) => {
         ]
       );
 
+      // Trừ tồn kho nguyên tử (kiểm tra so_luong_ton >= ? để tuyệt đối không bị âm kho)
       const [stockResult] = await connection.query(
         `UPDATE bien_the_san_pham
          SET so_luong_ton = so_luong_ton - ?

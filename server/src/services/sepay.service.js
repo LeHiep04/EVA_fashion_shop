@@ -1,3 +1,9 @@
+/**
+ * [File]: sepay.service.js
+ * [Khu vực]: Backend Service SePay
+ * [Mô tả]: Tạo VietQR SePay, xác thực Webhook Apikey, chống trùng sepay_tx_id và cập nhật PAID
+ * [Hàm / Thành phần chính]: ensureSepayLogTable, getSepayConfig, bankCode, accountNumber, accountName, prefix, webhookApiKey, buildSepayPaymentInfo
+ */
 import db from "../config/database.js";
 
 let sepayTableReady = false;
@@ -232,6 +238,7 @@ export async function processSepayWebhook(payload) {
 
     const transactionRef = String(referenceCode || `SEPAY-${txId}`).slice(0, 150);
 
+    // Chuyển thanh toán sang PAID và tự động xác nhận đơn (CONFIRMED) nếu tiền đủ & đơn chưa hủy
     const [updateResult] = await connection.query(
       `
         UPDATE thanh_toan tt

@@ -1,3 +1,9 @@
+/**
+ * [File]: Footer.tsx
+ * [Khu vực]: Layout Dùng chung
+ * [Mô tả]: Chân trang: logo, slogan, link chính sách hỗ trợ, thông tin liên hệ và bản quyền từ StoreSettings
+ * [Hàm / Thành phần chính]: Footer, brandName, tagline, description, email, phone, address, copyright
+ */
 import { useState } from "react";
 import { Link } from "react-router-dom";
 import { useStoreSettings } from "../../contexts/store-settings-context";

@@ -1,3 +1,9 @@
+/**
+ * [File]: HeroSlider.tsx
+ * [Khu vực]: Component Trang chủ
+ * [Mô tả]: Slider ảnh bìa đầu trang chủ tự trượt 5 giây/lần, lấy dữ liệu động từ /api/banners
+ * [Hàm / Thành phần chính]: defaultSlides, HeroSlider, activeSlides, timer, nextSlide, prevSlide
+ */
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { ArrowRight, ChevronLeft, ChevronRight } from "lucide-react";

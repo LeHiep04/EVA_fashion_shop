@@ -1,3 +1,9 @@
+/**
+ * [File]: productService.ts
+ * [Khu vực]: Service Sản phẩm
+ * [Mô tả]: Gọi API sản phẩm công khai/admin, biến thể, bảng size, thêm nhanh thuộc tính và format giá
+ * [Hàm / Thành phần chính]: getProducts, response, getAdminProducts, getProductById, getProductPrice, formatPrice, resolveProductImageUrl, apiBaseUrl
+ */
 
 import api from "./api";
 import type {

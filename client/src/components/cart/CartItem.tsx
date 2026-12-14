@@ -1,3 +1,9 @@
+/**
+ * [File]: CartItem.tsx
+ * [Khu vực]: Component Giỏ hàng
+ * [Mô tả]: Hiển thị 1 dòng sản phẩm trong giỏ hàng kèm nút tăng/giảm số lượng và xóa
+ * [Hàm / Thành phần chính]: CartItem, price
+ */
 
 import { Link } from "react-router-dom";
 import { Minus, Plus, Trash2 } from "lucide-react";

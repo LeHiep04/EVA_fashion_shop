@@ -1,3 +1,9 @@
+/**
+ * [File]: authContext.ts
+ * [Khu vực]: Context xác thực
+ * [Mô tả]: Khai báo React Context cho Auth
+ * [Hàm / Thành phần chính]: AuthContext
+ */
 import { createContext } from "react";
 import type { AuthUser, LoginData, RegisterData } from "../services/authService";
 

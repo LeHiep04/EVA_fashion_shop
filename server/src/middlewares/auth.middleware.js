@@ -1,3 +1,9 @@
+/**
+ * [File]: auth.middleware.js
+ * [Khu vực]: Backend Middleware
+ * [Mô tả]: Middleware xác thực JWT (authenticateToken, optionalAuthenticateToken) và phân quyền (authorizeRoles)
+ * [Hàm / Thành phần chính]: authenticateToken, authHeader, token, decoded, optionalAuthenticateToken, authorizeRoles
+ */
 
 import jwt from "jsonwebtoken";
 

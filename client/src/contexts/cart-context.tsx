@@ -1,3 +1,9 @@
+/**
+ * [File]: cart-context.tsx
+ * [Khu vực]: Context giỏ hàng
+ * [Mô tả]: Khai báo React Context cho Cart
+ * [Hàm / Thành phần chính]: CartContext
+ */
 import { createContext } from "react";
 import type { Product, ProductVariant } from "../types/product";
 

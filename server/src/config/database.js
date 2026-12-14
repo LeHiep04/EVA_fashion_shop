@@ -1,3 +1,9 @@
+/**
+ * [File]: database.js
+ * [Khu vực]: Backend Config
+ * [Mô tả]: Khởi tạo MySQL Pool kết nối (mysql2/promise) dùng chung cho toàn Backend
+ * [Hàm / Thành phần chính]: Module cấu hình / kiểu dữ liệu
+ */
 
 import mysql from "mysql2/promise";
 

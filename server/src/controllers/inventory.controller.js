@@ -1,3 +1,9 @@
+/**
+ * [File]: inventory.controller.js
+ * [Khu vực]: Hệ thống
+ * [Mô tả]: Module inventory.controller.js trong hệ thống EVA Fashion Shop
+ * [Hàm / Thành phần chính]: getInventory, keyword, status, search, params, getInventoryStats, updateInventory, rawQuantity
+ */
 
 import db from "../config/database.js";
 

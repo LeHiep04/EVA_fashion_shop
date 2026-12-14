@@ -1,3 +1,9 @@
+/**
+ * [File]: customerService.ts
+ * [Khu vực]: Service Quản trị Khách hàng
+ * [Mô tả]: Gọi API thống kê và xem chi tiết khách hàng cho Admin (/api/customers)
+ * [Hàm / Thành phần chính]: getCustomers, response, getCustomerStats, getCustomerById, customerService
+ */
 
 import api from "./api";
 import type {

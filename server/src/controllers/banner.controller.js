@@ -1,3 +1,9 @@
+/**
+ * [File]: banner.controller.js
+ * [Khu vực]: Hệ thống
+ * [Mô tả]: Module banner.controller.js trong hệ thống EVA Fashion Shop
+ * [Hàm / Thành phần chính]: getBanners, createBanner, file, saved, updateBanner, currentBanner, toggleBanner, deleteBanner
+ */
 import db from "../config/database.js";
 import { saveImageDualStorage } from "../utils/media-storage.js";
 

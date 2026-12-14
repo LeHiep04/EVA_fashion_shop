@@ -1,3 +1,9 @@
+/**
+ * [File]: app.js
+ * [Khu vực]: Backend Core
+ * [Mô tả]: Cấu hình Express pipeline: Security Headers, CORS, JSON limit, Rate Limiter, 16 Routes và errorMiddleware
+ * [Hàm / Thành phần chính]: __filename, __dirname, envOrigins, allowedOrigins, normalizedOrigin, isEvaVercelDeployment, authLimiter, aiChatLimiter
+ */
 
 import express from "express";
 import cors from "cors";

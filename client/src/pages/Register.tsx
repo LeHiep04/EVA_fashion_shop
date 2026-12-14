@@ -1,6 +1,12 @@
+/**
+ * [File]: Register.tsx
+ * [Khu vực]: Trang Xác thực
+ * [Mô tả]: Trang đăng ký tài khoản mới kèm kiểm tra mật khẩu >= 8 ký tự và xác nhận khớp
+ * [Hàm / Thành phần chính]: Register, navigate, handleSubmit, error
+ */
 
 import { useState, type FormEvent } from "react";
-import { useNavigate } from "react-router-dom";
+import { useLocation, useNavigate } from "react-router-dom";
 
 import AuthLayout from "../components/auth/AuthLayout";
 import { useAuth } from "../contexts/useAuth";
@@ -8,9 +14,12 @@ import { useAuth } from "../contexts/useAuth";
 const Register = () => {
   const { register } = useAuth();
   const navigate = useNavigate();
+  const location = useLocation();
 
   const [hoTen, setHoTen] = useState("");
-  const [email, setEmail] = useState("");
+  const [email, setEmail] = useState(
+    () => (location.state as { email?: string } | null)?.email || ""
+  );
   const [soDienThoai, setSoDienThoai] = useState("");
   const [matKhau, setMatKhau] = useState("");
   const [xacNhanMatKhau, setXacNhanMatKhau] = useState("");

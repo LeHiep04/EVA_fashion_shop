@@ -1,3 +1,9 @@
+/**
+ * [File]: VirtualTryOnModal.tsx
+ * [Khu vực]: Component AI
+ * [Mô tả]: Modal Thử đồ ảo AI: kiểm tra quota, upload ảnh, gọi Fal.ai và kéo thanh trượt Trước/Sau
+ * [Hàm / Thành phần chính]: VirtualTryOnModal, GUEST_TRYON_STORAGE_KEY, fileInputRef, onKeyDown, timer, handleSelectFile, validationError, handleFileInputChange
+ */
 import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import {

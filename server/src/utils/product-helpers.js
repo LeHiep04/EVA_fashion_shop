@@ -1,3 +1,9 @@
+/**
+ * [File]: product-helpers.js
+ * [Khu vực]: Backend Utils
+ * [Mô tả]: Helper kiểm tra/tạo bảng bang_size_san_pham và chuẩn hóa dữ liệu sản phẩm
+ * [Hàm / Thành phần chính]: ensureSizeGuideTable, parseSizeGuide, sizeIds, sizeId, value, saveProductSizeGuide
+ */
 let sizeGuideTableReady = false;
 
 export async function ensureSizeGuideTable(dbPool) {

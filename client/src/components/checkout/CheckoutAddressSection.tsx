@@ -1,3 +1,9 @@
+/**
+ * [File]: CheckoutAddressSection.tsx
+ * [Khu vực]: Component Thanh toán
+ * [Mô tả]: Khối chọn địa chỉ có sẵn hoặc thêm nhanh địa chỉ mới ngay trong trang Checkout
+ * [Hàm / Thành phần chính]: CheckoutAddressSection
+ */
 import { Link } from "react-router-dom";
 import { MapPin, Plus, Save } from "lucide-react";
 import type { AddressFormData, ShippingAddress } from "../../services/checkoutService";

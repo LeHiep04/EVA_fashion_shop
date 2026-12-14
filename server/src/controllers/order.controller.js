@@ -1,3 +1,9 @@
+/**
+ * [File]: order.controller.js
+ * [Khu vực]: Hệ thống
+ * [Mô tả]: Module order.controller.js trong hệ thống EVA Fashion Shop
+ * [Hàm / Thành phần chính]: ORDER_STATUSES, ensureOrderStatusSchema, colType, getOrders, search, params, getOrderById, orderData
+ */
 
 import db from "../config/database.js";
 import ghnService from "../services/ghn.service.js";

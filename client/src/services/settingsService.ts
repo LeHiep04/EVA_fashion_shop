@@ -1,3 +1,9 @@
+/**
+ * [File]: settingsService.ts
+ * [Khu vực]: Service Cài đặt
+ * [Mô tả]: Gọi API lấy và cập nhật cài đặt thương hiệu cửa hàng (/api/settings)
+ * [Hàm / Thành phần chính]: getPublicStoreSettings, response, getAdminStoreSettings, updateAdminStoreSettings
+ */
 import api from "./api";
 
 export interface StoreSettings {

@@ -1,3 +1,9 @@
+/**
+ * [File]: StyleSection.tsx
+ * [Khu vực]: Component Trang chủ
+ * [Mô tả]: Khối giới thiệu 4 phong cách thời trang (Tối giản, Đường phố, Y2K, Công sở)
+ * [Hàm / Thành phần chính]: styles, StyleSection
+ */
 import { ArrowRight } from "lucide-react";
 import { Link } from "react-router-dom";
 import "../../styles/style-section.css";

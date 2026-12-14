@@ -1,3 +1,9 @@
+/**
+ * [File]: ai.service.js
+ * [Khu vực]: Backend Service AI
+ * [Mô tả]: Điều phối Chatbot Hybrid RAG: chặn sớm câu hỏi giá về MySQL, kết hợp Qdrant + Gemini retry
+ * [Hàm / Thành phần chính]: GEMINI_MODEL, sleep, generateWithRetry, maxRetries, match, isRetryable, delay, buildSystemPrompt
+ */
 import { GoogleGenAI } from "@google/genai";
 import { retrieveRelevantDocuments } from "./rag.service.js";
 import {

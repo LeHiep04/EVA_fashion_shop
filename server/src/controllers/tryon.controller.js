@@ -1,3 +1,9 @@
+/**
+ * [File]: tryon.controller.js
+ * [Khu vực]: Hệ thống
+ * [Mô tả]: Module tryon.controller.js trong hệ thống EVA Fashion Shop
+ * [Hàm / Thành phần chính]: extractClientIp, forwarded, handleVirtualTryOn, userFile, primaryGarmentUrl, resolvedGarmentInputUrl, clientIp, result
+ */
 import {
   assertTryOnQuotaAvailable,
   consumeTryOnQuota,

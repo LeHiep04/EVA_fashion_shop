@@ -1,3 +1,9 @@
+/**
+ * [File]: CancelOrderModal.tsx
+ * [Khu vực]: Component Đơn hàng
+ * [Mô tả]: Modal xác nhận hủy đơn hàng; bắt buộc nhập STK hoàn tiền nếu đơn đã thanh toán SePay
+ * [Hàm / Thành phần chính]: PRESET_REASONS, CancelOrderModal, handleSubmit, baseReason, finalReason
+ */
 import { useState } from "react";
 import { AlertTriangle, X } from "lucide-react";
 import "../../styles/order-cancel.css";

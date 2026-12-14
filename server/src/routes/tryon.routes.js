@@ -1,3 +1,9 @@
+/**
+ * [File]: tryon.routes.js
+ * [Khu vực]: Hệ thống
+ * [Mô tả]: Module tryon.routes.js trong hệ thống EVA Fashion Shop
+ * [Hàm / Thành phần chính]: isTooLarge
+ */
 import express from "express";
 import upload from "../middlewares/upload.middleware.js";
 import {

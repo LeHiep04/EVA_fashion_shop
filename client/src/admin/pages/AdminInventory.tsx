@@ -1,3 +1,9 @@
+/**
+ * [File]: AdminInventory.tsx
+ * [Khu vực]: Admin Page
+ * [Mô tả]: Trang quản lý tồn kho từng biến thể SKU và cập nhật số lượng trực tiếp
+ * [Hàm / Thành phần chính]: AdminInventory, loadData, timer, handleQuantityChange, handleUpdate, value, quantity, getStockStatus
+ */
 
 import { useCallback, useEffect, useState } from "react";
 import {

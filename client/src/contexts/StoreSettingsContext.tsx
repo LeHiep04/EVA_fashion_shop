@@ -1,3 +1,9 @@
+/**
+ * [File]: StoreSettingsContext.tsx
+ * [Khu vực]: Context toàn cục
+ * [Mô tả]: Quản lý cấu hình thương hiệu động (tên shop, logo, favicon, header/footer) từ /api/settings
+ * [Hàm / Thành phần chính]: buildBrandSvgFavicon, initial, svg, updateBrowserFavicon, trimmedLogo, isImageLogo, href, existingIcons
+ */
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import {
   DEFAULT_STORE_SETTINGS,
