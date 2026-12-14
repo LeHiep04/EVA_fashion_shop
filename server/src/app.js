@@ -36,12 +36,24 @@ app.use(
   express.static(path.resolve(__dirname, "../uploads"))
 );
 
-const allowedOrigins = [
-  "http://localhost:5173",
-  "http://localhost:5174",
-  "http://localhost:5176",
-  "https://eva-fashion-shop.vercel.app",
-];
+const allowedOrigins = customerSessionConfig.production
+  ? ["https://eva-fashion-shop.vercel.app"]
+  : [
+      "http://localhost:5173",
+      "http://localhost:5174",
+      "http://localhost:5176",
+      "http://127.0.0.1:5173",
+      "http://127.0.0.1:5174",
+      "http://127.0.0.1:5176",
+      "https://eva-fashion-shop.vercel.app",
+    ];
+
+app.use("/api", (_req, res, next) => {
+  res.set("Cache-Control", "private, no-store");
+  res.set("CDN-Cache-Control", "no-store");
+  res.set("Vercel-CDN-Cache-Control", "no-store");
+  next();
+});
 
 app.use("/api/payment/sepay", sepayWebhookRoutes);
 
@@ -76,15 +88,6 @@ app.use(
       }
 
     if (allowedOrigins.includes(origin) || customerSessionConfig.origins.has(origin)) {
-        return callback(null, true);
-      }
-
-      const isEvaVercelDeployment =
-        /^https:\/\/eva-fashion-shop-[a-z0-9-]+-lehiep04\.vercel\.app$/.test(
-          origin
-        );
-
-      if (isEvaVercelDeployment) {
         return callback(null, true);
       }
 

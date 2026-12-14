@@ -23,6 +23,7 @@ export function readCustomerSessionConfig(env = process.env) {
   const origins = new Set((env.CUSTOMER_SESSION_ORIGINS ?? (production ? "" : devOrigins.join(","))).split(",").map(s => s.trim()).filter(Boolean));
   const site = env.CUSTOMER_SESSION_SITE;
   const api = env.CUSTOMER_SESSION_API_ORIGIN;
+  const proxy = env.CUSTOMER_SESSION_PROXY_ORIGIN;
   const parseOrigin = text => {
     const url = new URL(text);
     if (url.origin !== text) throw new Error("Invalid session origin");
@@ -30,6 +31,23 @@ export function readCustomerSessionConfig(env = process.env) {
   };
   const belongs = url => url.protocol === "https:" && (url.hostname === site || url.hostname.endsWith("." + site));
   const apiUrl = api ? parseOrigin(api) : null;
+  const proxyUrl = proxy ? parseOrigin(proxy) : null;
+
+  if (proxyUrl) {
+    if (
+      !production ||
+      !apiUrl ||
+      !site ||
+      proxyUrl.protocol !== "https:" ||
+      proxyUrl.origin !== "https://eva-fashion-api.onrender.com" ||
+      apiUrl.origin !== "https://eva-fashion-shop.vercel.app" ||
+      site !== apiUrl.hostname ||
+      origins.size !== 1 ||
+      !origins.has(apiUrl.origin)
+    ) {
+      throw new Error("Invalid customer session reverse proxy");
+    }
+  }
   if (production && (site || api || origins.size) &&
       (!site || !/^[a-z\d-]+(?:\.[a-z\d-]+)+$/.test(site) || !apiUrl || !belongs(apiUrl) || !origins.size)) {
     throw new Error("Invalid production customer session site");
@@ -41,8 +59,28 @@ export function readCustomerSessionConfig(env = process.env) {
     }
   }
   if (env.CUSTOMER_SESSION_KEY && (!key || env.CUSTOMER_SESSION_KEY === env.JWT_SECRET)) throw new Error("Invalid CUSTOMER_SESSION_KEY");
-  return { key, production, origins, apiHost: apiUrl?.host, accessSeconds, sessionSeconds, retrySeconds,
-    enabled: Boolean(key && env.JWT_SECRET && (!production || (apiUrl && origins.size && Buffer.byteLength(env.JWT_SECRET) >= 32))) };
+  return {
+    key,
+    production,
+    origins,
+    apiHost: apiUrl?.host,
+    proxyHost: proxyUrl?.host ?? null,
+    accessSeconds,
+    sessionSeconds,
+    retrySeconds,
+    enabled: Boolean(
+      key &&
+      env.JWT_SECRET &&
+      (
+        !production ||
+        (
+          apiUrl &&
+          origins.size &&
+          Buffer.byteLength(env.JWT_SECRET) >= 32
+        )
+      )
+    ),
+  };
 }
 
 export const customerSessionConfig = readCustomerSessionConfig();

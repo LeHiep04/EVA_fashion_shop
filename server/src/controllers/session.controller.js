@@ -13,10 +13,26 @@ export function refreshCookie(req) {
 }
 
 export function requireSessionOrigin(req, res, next) {
-  if (!config.origins.has(req.get("Origin")) || req.get("X-EVA-Session") !== "1" ||
-      (config.production && req.get("Host") !== config.apiHost)) {
-    return res.status(403).json({ success:false, code:"SESSION_ORIGIN", message:"Nguồn yêu cầu phiên đăng nhập không hợp lệ." });
+  const origin = req.get("Origin");
+  const host = req.get("Host");
+  const sessionHeader = req.get("X-EVA-Session");
+
+  const validHost =
+    !config.production ||
+    host === (config.proxyHost || config.apiHost);
+
+  if (
+    !config.origins.has(origin) ||
+    sessionHeader !== "1" ||
+    !validHost
+  ) {
+    return res.status(403).json({
+      success: false,
+      code: "SESSION_ORIGIN",
+      message: "Nguồn yêu cầu phiên đăng nhập không hợp lệ.",
+    });
   }
+
   next();
 }
 
